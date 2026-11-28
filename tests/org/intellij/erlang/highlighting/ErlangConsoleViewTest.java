@@ -29,10 +29,12 @@ import com.intellij.psi.PsiElement;
 import com.intellij.psi.PsiFile;
 import com.intellij.psi.PsiReference;
 import com.intellij.psi.impl.DebugUtil;
+import com.intellij.psi.text.BlockSupport;
 import com.intellij.psi.util.PsiTreeUtil;
 import com.intellij.refactoring.rename.RenameProcessor;
 import org.intellij.erlang.console.ErlangConsoleView;
 import org.intellij.erlang.inspection.ErlangUnboundVariableInspection;
+import org.intellij.erlang.psi.ErlangParenthesizedExpression;
 import org.intellij.erlang.psi.ErlangQVar;
 import org.intellij.erlang.psi.impl.ErlangElementFactory;
 import org.intellij.erlang.psi.impl.ErlangVarProcessor;
@@ -168,6 +170,28 @@ public class ErlangConsoleViewTest extends DaemonAnalyzerTestCase {
     assertNotNull(remembered);
     assertTrue(remembered.isValid());
     assertEquals("X", remembered.getText());
+  }
+
+  public void testCopyOfDeeplyNestedExpressionKeepsConsoleGrammar() {
+    myView.append("(".repeat(3000) + "1" + ")".repeat(3000) + ".");
+    PsiFile file = myView.getFile();
+    PsiDocumentManager.getInstance(getProject()).commitDocument(myView.getConsoleEditor().getDocument());
+    assertInstanceOf(file.getFirstChild(), ErlangParenthesizedExpression.class);
+    assertTrue(BlockSupport.isTooDeep(file));
+
+    PsiFile copy = (PsiFile) file.copy();
+
+    assertEquals(file.getText(), copy.getText());
+    assertInstanceOf(copy.getFirstChild(), ErlangParenthesizedExpression.class);
+    assertEquals(elementTypes(file), elementTypes(copy));
+  }
+
+  private static String elementTypes(PsiFile file) {
+    StringBuilder result = new StringBuilder();
+    for (PsiElement child = file.getFirstChild(); child != null; child = child.getNextSibling()) {
+      result.append(child.getNode().getElementType()).append('\n');
+    }
+    return result.toString();
   }
 
   private void attachToFakeProcess(ByteArrayOutputStream processInput) {
