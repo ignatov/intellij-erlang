@@ -22,14 +22,19 @@ import org.intellij.erlang.parser.macro.ErlangMacroExpander;
 import org.intellij.erlang.psi.ErlangArgumentDefinition;
 import org.intellij.erlang.psi.ErlangArgumentDefinitionList;
 import org.intellij.erlang.psi.ErlangAtomAttribute;
+import org.intellij.erlang.psi.ErlangAttrVal;
 import org.intellij.erlang.psi.ErlangAttribute;
+import org.intellij.erlang.psi.ErlangExpression;
 import org.intellij.erlang.psi.ErlangFile;
 import org.intellij.erlang.psi.ErlangFunction;
 import org.intellij.erlang.psi.ErlangInclude;
 import org.intellij.erlang.psi.ErlangIncludeLib;
+import org.intellij.erlang.psi.ErlangIncludeString;
+import org.intellij.erlang.psi.ErlangListExpression;
 import org.intellij.erlang.psi.ErlangMacrosDefinition;
 import org.intellij.erlang.psi.ErlangMacrosName;
 import org.intellij.erlang.psi.ErlangMaxExpression;
+import org.intellij.erlang.psi.ErlangTupleExpression;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
@@ -195,9 +200,7 @@ public final class ErlangMacroResolve {
    */
   public static @Nullable ErlangFunction preferActiveBranch(@NotNull ErlangFile module, @NotNull List<ErlangFunction> functions) {
     if (functions.size() <= 1) return functions.isEmpty() ? null : functions.get(0);
-    Map<ErlangFunction, Integer> states = CachedValuesManager.getCachedValue(module, () -> CachedValueProvider.Result.create(
-      new FunctionBranches().walk(module).states, PsiModificationTracker.MODIFICATION_COUNT,
-      ProjectRootManager.getInstance(module.getProject())));
+    Map<ErlangFunction, Integer> states = branches(module).states;
     ErlangFunction best = null;
     int bestRank = Integer.MAX_VALUE;
     for (ErlangFunction f : functions) {
@@ -208,6 +211,22 @@ public final class ErlangMacroResolve {
       }
     }
     return best;
+  }
+
+  /**
+   * Whether epp, compiling the file, reaches a {@code -compile({parse_transform, eunit_autoexport})}: the walk of
+   * {@link #preferActiveBranch}, where an attribute in an unknown branch counts. An {@code -include_lib} of
+   * {@code eunit/include/eunit.hrl} counts as that header does: unless {@code EUNIT_NOAUTO} is defined, or
+   * {@code NOTEST} is and {@code TEST} is not.
+   */
+  public static boolean isEunitAutoexported(@NotNull ErlangFile module) {
+    return branches(module).eunitAutoexport;
+  }
+
+  private static @NotNull FunctionBranches branches(@NotNull ErlangFile module) {
+    return CachedValuesManager.getCachedValue(module, () -> CachedValueProvider.Result.create(
+      new FunctionBranches().walk(module), PsiModificationTracker.MODIFICATION_COUNT,
+      ProjectRootManager.getInstance(module.getProject())));
   }
 
   private static int rank(int state) {
@@ -228,6 +247,7 @@ public final class ErlangMacroResolve {
     }
 
     final Map<ErlangFunction, Integer> states = new HashMap<>();
+    boolean eunitAutoexport;
     private final Set<String> defined = new HashSet<>(), maybeDefined = new HashSet<>();
     private final Deque<Frame> stack = new ArrayDeque<>();
     private final Set<ErlangFile> open = new HashSet<>();
@@ -271,6 +291,10 @@ public final class ErlangMacroResolve {
         ErlangIncludeLib includeLib = c instanceof ErlangIncludeLib i ? i : PsiTreeUtil.getChildOfType(c, ErlangIncludeLib.class);
         if (include != null || includeLib != null) {
           if (state == INACTIVE) continue;
+          if (includeLib != null && isEunitHrl(includeLib) && test("EUNIT_NOAUTO", true) != ACTIVE &&
+              (test("NOTEST", true) != ACTIVE || test("TEST", true) != INACTIVE)) {
+            eunitAutoexport = true;
+          }
           List<ErlangFile> headers = include != null ? ErlangPsiImplUtil.getDirectlyIncludedFiles(include, file)
                                                      : ErlangPsiImplUtil.getDirectlyIncludedFiles(includeLib, file);
           for (ErlangFile h : headers) walk(h);
@@ -307,12 +331,31 @@ public final class ErlangMacroResolve {
             else if (defined.contains(macro)) maybeDefined.add(macro);
             defined.remove(macro);
           }
+          case "compile" -> {
+            if (state != INACTIVE && declaresParseTransform(atom, "eunit_autoexport")) eunitAutoexport = true;
+          }
           default -> {
           }
         }
       }
       open.remove(file);
       return this;
+    }
+
+    private static boolean isEunitHrl(@NotNull ErlangIncludeLib include) {
+      ErlangIncludeString string = include.getIncludeStringSafe();
+      return string != null && "eunit/include/eunit.hrl".equals(StringUtil.unquoteString(string.getText()));
+    }
+
+    private static boolean declaresParseTransform(@NotNull ErlangAtomAttribute compile, @NotNull String transform) {
+      ErlangAttrVal attrVal = compile.getAttrVal();
+      if (attrVal == null) return false;
+      Set<String> transforms = new HashSet<>();
+      for (ErlangExpression expression : attrVal.getExpressionList()) {
+        if (expression instanceof ErlangListExpression list) ErlangPsiImplUtil.extractParseTransforms(list, transforms);
+        if (expression instanceof ErlangTupleExpression tuple) ErlangPsiImplUtil.extractParseTransforms(tuple, transforms);
+      }
+      return transforms.contains(transform);
     }
   }
 

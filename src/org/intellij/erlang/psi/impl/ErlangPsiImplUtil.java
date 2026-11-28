@@ -1975,22 +1975,7 @@ public class ErlangPsiImplUtil {
   }
 
   public static boolean isEunitImported(@NotNull ErlangFile file) {
-    return isEunitDirectlyImported(file) ||
-           ContainerUtil.find(getIncludedFiles(file), ErlangPsiImplUtil::isEunitDirectlyImported) != null;
-  }
-
-  private static boolean isEunitDirectlyImported(@NotNull ErlangFile file) {
-    List<ErlangIncludeLib> includes = file.getIncludeLibs();
-    for (ErlangIncludeLib include : includes) {
-      ErlangIncludeString string = include.getIncludeStringSafe();
-      if (string != null && StringUtil.equals(StringUtil.unquoteString(string.getText()), "eunit/include/eunit.hrl")) {
-        return true;
-      }
-    }
-    // eunit.hrl declares this parse transform, so a file that includes it with -include counts too
-    Set<String> parseTransforms = new HashSet<>();
-    file.addDeclaredParseTransforms(parseTransforms);
-    return parseTransforms.contains("eunit_autoexport");
+    return ErlangMacroResolve.isEunitAutoexported(file);
   }
 
   @NotNull
