@@ -415,6 +415,31 @@ public class ErlangMacroLayerDefects5Test extends ErlangLightPlatformCodeInsight
     }
   }
 
+  /**
+   * #1792: the build of {@link #testWaitingForAnotherThreadsBuildIsCancellable} starts also when a background write
+   * action (as the index scanning of 2026.3 runs) waits for the write-intent lock while the test waits for the build.
+   */
+  public void testBuildStartsWhileABackgroundWriteActionWaits() throws Exception {
+    PsiFile f = myFixture.addFileToProject("d6c/a.erl", "-module(a).\n-define(B(X), X = 1).\n-export([f/0]).\nf() -> ?B(Q), Q.\n");
+    java.util.concurrent.CountDownLatch entered = new java.util.concurrent.CountDownLatch(1);
+    ErlangMacroLayer.setBuildHookForTests(entered::countDown, getTestRootDisposable());
+    com.intellij.openapi.application.ex.ApplicationEx app = com.intellij.openapi.application.ex.ApplicationManagerEx.getApplicationEx();
+    java.util.concurrent.Future<Object> write = pooled(() -> kotlinx.coroutines.BuildersKt.runBlocking(
+      kotlin.coroutines.EmptyCoroutineContext.INSTANCE,
+      (scope, cont) -> com.intellij.openapi.application.CoroutinesKt.backgroundWriteAction(() -> null, cont)));
+    long until = System.nanoTime() + 10_000_000_000L;
+    while (!app.isWriteActionPending() && !write.isDone() && System.nanoTime() < until) Thread.sleep(1);
+    out("D6c write pending=" + app.isWriteActionPending() + " write done=" + write.isDone());
+    java.util.concurrent.Future<String> builder = askUnder(new com.intellij.openapi.progress.util.ProgressIndicatorBase(), f);
+    try {
+      assertTrue("the build did not start", entered.await(30, java.util.concurrent.TimeUnit.SECONDS));
+    }
+    finally {
+      waitForTask(write);
+      out("D6c builder: " + waitForTask(builder));
+    }
+  }
+
   /** When the building thread is cancelled, a waiting thread builds the copy itself; 8 threads at once build once. */
   public void testCancelledBuildIsTakenOverAndConcurrentAsksBuildOnce() throws Exception {
     PsiFile f = myFixture.addFileToProject("d6b/a.erl", "-module(a).\n-define(B(X), X = 1).\n-export([f/0]).\nf() -> ?B(Q), Q.\n");
