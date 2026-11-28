@@ -45,7 +45,8 @@ concurrency:
 
 jobs:
   watch:
-    if: github.repository == 'ignatov/intellij-erlang'
+    # Master only: a manual run on another branch would run the script of that branch with the right to write issues.
+    if: github.repository == 'ignatov/intellij-erlang' && github.ref == 'refs/heads/master'
     runs-on: ubuntu-24.04
     # Reading three days of runs takes about four minutes.
     timeout-minutes: 20

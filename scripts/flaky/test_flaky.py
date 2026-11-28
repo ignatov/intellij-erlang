@@ -88,6 +88,10 @@ class ParseTest(unittest.TestCase):
         log = '> Task :test FAILED\nA > b c FAILED\n@ignatov > test FAILED\nA > testB FAILED and more\n'
         self.assertEqual([], flaky.parse_failures(log))
 
+    def test_many_failed_lines_are_read_in_linear_time(self):
+        log = ''.join('A > test%d FAILED\n' % index for index in range(20000))
+        self.assertEqual(20000, len(flaky.parse_failures(log)))
+
     def test_excerpt_is_cut(self):
         log = 'A > testB FAILED\n' + ('    ' + 'x' * 500 + '\n') * 40
         (_, excerpt), = flaky.parse_failures(log)
@@ -164,6 +168,22 @@ class PlanTest(unittest.TestCase):
         self.assertEqual(('update', 5, [31]), (action.kind, action.number, [o.job for o in action.new]))
         self.assertEqual([11, 31], [o.job for o in flaky.read_state(action.body())])
 
+    def test_failure_found_late_keeps_the_order_and_the_newest_exception(self):
+        issue = {'number': 5, 'state': 'open', 'body': flaky.render_body(TEST, PATH, [self.later()], ['boom'])}
+        action, = self.plan([issue])
+        body = action.body()
+        self.assertEqual([11, 31], [o.job for o in flaky.read_state(body)])
+        self.assertIn('```text\nboom\n```', body)
+        self.assertNotIn('NullPointerException', body)
+
+    def test_full_state_does_not_count_its_dropped_failures_again(self):
+        found = [flaky.Observation(TEST, 8, 1, 100 + index, 'build', flaky.RERUN, '2026-11-28T10:00:%02dZ' % index)
+                 for index in range(flaky.STATE_LIMIT + 1)]
+        action, = self.plan([], found)
+        issue = {'number': 5, 'state': 'open', 'body': action.body()}
+        self.assertEqual(flaky.STATE_LIMIT, len(flaky.read_state(issue['body'])))
+        self.assertEqual([], self.plan([issue], found))
+
     def test_closed_issue_is_reopened_only_by_a_later_failure(self):
         closed = self.issue('closed', 'completed', '2026-11-28T00:00:00Z')
         early = self.later('2026-11-27T23:00:00Z')
@@ -196,7 +216,8 @@ class PlanTest(unittest.TestCase):
     def test_state_that_is_not_ours_is_dropped(self):
         body = ('<!-- flaky-test: A.testB -->\n<!-- flaky-test-state: {"seen":[[1,1,2,"build","rerun",'
                 '"2026-11-27T03:23:10Z"],[1,1,3,"[x](http://evil)","rerun","2026-11-27T03:23:10Z"],[1,true,4,"b",'
-                '"rerun","2026-11-27T03:23:10Z"],"x",[1,1,5,"b","other","2026-11-27T03:23:10Z"]]} -->')
+                '"rerun","2026-11-27T03:23:10Z"],"x",[1,1,5,"b","other","2026-11-27T03:23:10Z"],[1,1,6,"b",[],'
+                '"2026-11-27T03:23:10Z"],[1,1,7,"b",{},"2026-11-27T03:23:10Z"]]} -->')
         self.assertEqual([2], [o.job for o in flaky.read_state(body)])
         self.assertEqual([], flaky.read_state('<!-- flaky-test: A.testB -->\n<!-- flaky-test-state: {"seen":1} -->'))
 

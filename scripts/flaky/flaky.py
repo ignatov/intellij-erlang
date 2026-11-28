@@ -89,6 +89,7 @@ TIME = re.compile(r'[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z')
 LOG_TIMESTAMP = re.compile(r'^\ufeff?[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:.]+Z ?')
 KEY_MARKER = re.compile(r'<!-- flaky-test: (%s\.%s) -->' % (NAME, NAME))
 STATE_MARKER = re.compile(r'<!-- flaky-test-state: (\{[^<>]*\}) -->')
+EXCERPT = re.compile(r'\n```text\n(.*?)\n```\n', re.DOTALL)
 TEST_ROOTS = ('tests', os.path.join('jps-plugin', 'tests'))
 
 
@@ -227,7 +228,9 @@ class Observation:
         run, attempt, job, job_name, kind, at = item
         if not all(isinstance(value, int) and not isinstance(value, bool) and value > 0 for value in (run, attempt, job)):
             return None
-        if not isinstance(job_name, str) or not JOB_NAME.fullmatch(job_name) or kind not in KIND_TEXT:
+        if not isinstance(job_name, str) or not JOB_NAME.fullmatch(job_name):
+            return None
+        if not isinstance(kind, str) or kind not in KIND_TEXT:
             return None
         if not isinstance(at, str) or not TIME.fullmatch(at):
             return None
@@ -251,8 +254,8 @@ def parse_failures(log):
         if test in found:
             continue
         excerpt = []
-        for following in lines[index + 1:]:
-            if not following.startswith('    ') or len(excerpt) == EXCERPT_LINES:
+        for following in lines[index + 1:index + 1 + EXCERPT_LINES]:
+            if not following.startswith('    '):
                 break
             excerpt.append(clean_line(following[4:]))
         found[test] = excerpt
@@ -337,6 +340,16 @@ def read_state(body):
     return [observation for observation in observations if observation]
 
 
+def read_excerpt(body):
+    """The exception that an issue body shows."""
+    match = EXCERPT.search(body or '')
+    return [clean_line(line) for line in match.group(1).split('\n')[:EXCERPT_LINES]] if match else []
+
+
+def order(observation):
+    return observation.at, observation.job
+
+
 def listed(observation):
     url = 'https://github.com/%s/actions/runs/%d/job/%d' % (REPOSITORY, observation.run, observation.job)
     return '- %s, job [%s](%s), attempt %d: %s' % (observation.at.replace('T', ' ').replace('Z', ' UTC'),
@@ -345,7 +358,8 @@ def listed(observation):
 
 
 def render_body(test, path, observations, excerpt):
-    """The body of the issue of a test. observations: oldest first; the newest STATE_LIMIT are kept."""
+    """The body of the issue of a test. observations: oldest first; the newest STATE_LIMIT are kept. plan counts on
+    that: see "a full state" there."""
     kept = observations[-STATE_LIMIT:]
     state = json.dumps({'seen': [observation.stored() for observation in kept]}, separators=(',', ':'))
     newest_first = kept[::-1]
@@ -380,20 +394,23 @@ def render_comment(new, reopened):
 
 
 class Action:
-    def __init__(self, kind, test, path, observations, new, number=None):
+    def __init__(self, kind, test, path, observations, new, number=None, shown=()):
         self.kind = kind  # 'new', 'update' or 'reopen'
         self.test = test
         self.path = path
-        self.observations = observations
+        self.observations = sorted(observations, key=order)  # oldest first
         self.new = new
         self.number = number
+        self.shown = list(shown)  # the exception that the body of the issue shows now
 
     @property
     def title(self):
         return TITLE_PREFIX + self.test
 
     def body(self):
-        return render_body(self.test, self.path, self.observations, self.new[-1].excerpt)
+        # the exception of the newest failure; a failure found late can be older than the ones the issue has
+        newest = self.observations[-1]
+        return render_body(self.test, self.path, self.observations, newest.excerpt if newest in self.new else self.shown)
 
     def describe(self):
         what = 'new issue' if self.kind == 'new' else '%s #%d' % (self.kind, self.number)
@@ -413,7 +430,7 @@ def plan(observations, issues, files, max_new, max_updates, counts):
         if not other or rank > (other.get('state') == 'open', other['number']):
             known[key.group(1)] = issue
     by_test = {}
-    for observation in sorted(observations, key=lambda item: (item.at, item.job)):
+    for observation in sorted(observations, key=order):
         by_test.setdefault(observation.test, []).append(observation)
     actions = []
     for test, found in by_test.items():
@@ -428,6 +445,10 @@ def plan(observations, issues, files, max_new, max_updates, counts):
         before = read_state(issue.get('body'))
         seen = {observation.job for observation in before}
         new = [observation for observation in found if observation.job not in seen]
+        if len(before) >= STATE_LIMIT:
+            # a full state dropped its oldest failures: one that is older than all it keeps was counted before
+            oldest = min(order(observation) for observation in before)
+            new = [observation for observation in new if order(observation) > oldest]
         kind = 'update'
         if issue.get('state') != 'open':
             closed_at = issue.get('closed_at') or ''
@@ -437,7 +458,7 @@ def plan(observations, issues, files, max_new, max_updates, counts):
                 continue
             kind = 'reopen'
         if new:
-            actions.append(Action(kind, test, path, before + new, new, issue['number']))
+            actions.append(Action(kind, test, path, before + new, new, issue['number'], read_excerpt(issue.get('body'))))
     actions.sort(key=lambda action: (-len(action.new), action.test))
     chosen = [action for action in actions if action.kind == 'new'][:max_new]
     chosen += [action for action in actions if action.kind != 'new'][:max_updates]
