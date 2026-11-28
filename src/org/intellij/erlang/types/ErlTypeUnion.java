@@ -33,8 +33,12 @@ public class ErlTypeUnion {
   }
 
   public void add(ErlType newMember) {
+    if (members.stream().anyMatch(newMember::isSubtypeOf)) return; // Already covered by a member
     members.removeIf(t -> t.isSubtypeOf(newMember)); // Adding a supertype drops subtypes
     members.add(newMember);
+    if (members.contains(ErlType.INTEGER_TYPE) && members.contains(ErlType.FLOAT_TYPE)) {
+      add(ErlType.NUMBER_TYPE); // integer() | float() is number()
+    }
   }
 
   public String toString() {

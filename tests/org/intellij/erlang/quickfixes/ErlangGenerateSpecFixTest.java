@@ -37,6 +37,7 @@ public class ErlangGenerateSpecFixTest extends ErlangQuickFixTestBase {
   public void testReturnStringThenList() { doGenerateSpecTest(); }
   public void testReturnIntegerThenFloat() { doGenerateSpecTest(); }
   public void testArgListThenString() { doGenerateSpecTest(); }
+  public void testReturnIntegerFloatInteger() { doGenerateSpecTest(); }
 
   public void testNoActionIfSpecExists() {
     String testName = getTestName(true);
