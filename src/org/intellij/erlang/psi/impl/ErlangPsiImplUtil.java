@@ -1974,9 +1974,21 @@ public class ErlangPsiImplUtil {
     return StringUtil.endsWith(functionName, "_test_");
   }
 
-  /** Whether eunit_autoexport exports the test functions of the module, so that EUnit can run them. */
+  /**
+   * Whether EUnit can run the test functions of the module: eunit_autoexport exports them, or, with EUNIT_NOAUTO, the
+   * module exports one itself.
+   */
   public static boolean isEunitImported(@NotNull ErlangFile file) {
-    return isEunitIncluded(file) && (!definesEunitSwitch(file) || ErlangMacroResolve.isEunitAutoexported(file));
+    if (!isEunitIncluded(file)) return false;
+    if (!definesEunitSwitch(file) || ErlangMacroResolve.isEunitAutoexported(file)) return true;
+    return !ErlangMacroResolve.isEunitParseTransformed(file) && exportsEunitTest(file);
+  }
+
+  private static boolean exportsEunitTest(@NotNull ErlangFile file) {
+    for (ErlangFunction function : file.getFunctions()) {
+      if (function.getArity() == 0 && isEunitTestFunction(function) && function.isExported()) return true;
+    }
+    return false;
   }
 
   /** Whether an EUnit parse transform exports or strips the test functions, so that erlc reports none of them as unused. */

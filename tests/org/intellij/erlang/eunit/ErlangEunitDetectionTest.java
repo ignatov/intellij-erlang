@@ -84,6 +84,26 @@ public class ErlangEunitDetectionTest extends ErlangLightPlatformCodeInsightFixt
     assertFalse(ErlangPsiImplUtil.isEunitImported((ErlangFile) myFixture.getFile()));
   }
 
+  public void testEunitNoAutoWithExportedTestIsEunit() { // issue 1775: EUnit runs tests exported by hand
+    myFixture.configureByFile("eunit_noauto_exported_tests.erl");
+    doEunitDetectionTest();
+  }
+
+  public void testEunitNoAutoWithExportAllIsEunit() { // issue 1775
+    myFixture.configureByFile("eunit_noauto_export_all_tests.erl");
+    doEunitDetectionTest();
+  }
+
+  public void testNoTestBeforeIncludeIsNotEunit() { // issue 1775: the header applies eunit_striptests
+    myFixture.configureByFiles("include_eunit_hrl_notest_tests.erl", "eunit.hrl");
+    assertFalse(ErlangPsiImplUtil.isEunitImported((ErlangFile) myFixture.getFile()));
+  }
+
+  public void testNoTestWithExplicitAutoexportIsEunit() { // issue 1775
+    myFixture.configureByFile("notest_explicit_autoexport_tests.erl");
+    doEunitDetectionTest();
+  }
+
   public void testIncludeInIfdefTestIsEunit() { // issue 1775: TEST may come from -DTEST
     myFixture.configureByFile("ifdef_test_include_tests.erl");
     doEunitDetectionTest();
