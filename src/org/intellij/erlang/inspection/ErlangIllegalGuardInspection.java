@@ -180,8 +180,7 @@ public class ErlangIllegalGuardInspection extends ErlangInspectionBase {
       if (!"erlang".equals(moduleName)) {
         registerProblem(myHolder, o, ERROR);
       }
-      else if (!isAllowedInGuard(functionPresentation, o) &&
-               !ErlangOperatorTable.canBeInvokedAsFunction(moduleName, functionPresentation)) {
+      else if (!isGuardBif(moduleName, functionPresentation, o)) {
         registerProblem(myHolder, function, ERROR);
       }
       else {
