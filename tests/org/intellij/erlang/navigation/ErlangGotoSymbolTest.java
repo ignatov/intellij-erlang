@@ -83,6 +83,14 @@ public class ErlangGotoSymbolTest extends BasePlatformTestCase {
     assertSameElements(gotoSymbol("module1:test"), "module1.erl:test/0", "module1.erl:test/0", "module1.erl:test/0");
   }
 
+  public void testExactModuleQualifierWithoutMatchingSymbol() {
+    myFixture.addFileToProject("app.erl", "-module(app).\nstart(_Type, _Args) -> ok.\n");
+    myFixture.addFileToProject("app_sup.erl", "-module(app_sup).\nstart_link() -> ok.\ninit(_Args) -> ok.\n");
+    assertSameElements(gotoSymbol("app:start_link"), "app_sup.erl:start_link/0");
+    assertSameElements(gotoSymbol("app:init"), "app_sup.erl:init/1");
+    assertSameElements(gotoSymbol("app:start"), "app.erl:start/2");
+  }
+
   public void testUnknownModule() {
     assertEmpty(gotoSymbol("module3:test"));
   }
