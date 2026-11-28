@@ -45,6 +45,8 @@ defaults:
 
 jobs:
   tick:
+    # A fork has neither the secrets nor the environments, and its schedule and pushes still start the workflow.
+    if: github.repository == 'ignatov/intellij-erlang'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     # Re-arming the timer: GITHUB_TOKEN starts factory-timer.yml with workflow_dispatch.
