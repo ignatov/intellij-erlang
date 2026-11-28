@@ -16,6 +16,9 @@
 
 package org.intellij.erlang.eunit;
 
+import com.intellij.openapi.vfs.VirtualFile;
+import com.intellij.psi.PsiManager;
+import com.intellij.psi.impl.source.PsiFileImpl;
 import org.intellij.erlang.psi.ErlangFile;
 import org.intellij.erlang.psi.impl.ErlangPsiImplUtil;
 import org.intellij.erlang.utils.ErlangLightPlatformCodeInsightFixtureTestCase;
@@ -79,6 +82,22 @@ public class ErlangEunitDetectionTest extends ErlangLightPlatformCodeInsightFixt
   public void testEunitNoAutoBeforeIncludeIsNotEunit() { // issue 1775
     myFixture.configureByFiles("include_eunit_hrl_noauto_tests.erl", "eunit.hrl");
     assertFalse(ErlangPsiImplUtil.isEunitImported((ErlangFile) myFixture.getFile()));
+  }
+
+  public void testIncludeInIfdefTestIsEunit() { // issue 1775: TEST may come from -DTEST
+    myFixture.configureByFile("ifdef_test_include_tests.erl");
+    doEunitDetectionTest();
+  }
+
+  public void testTestFileDetectionDoesNotLoadUnopenedFiles() { // issue 1775
+    VirtualFile module = myFixture.copyFileToProject("unopened/q_tests.erl", "q_tests.erl");
+    VirtualFile header = myFixture.copyFileToProject("unopened/h.hrl", "h.hrl");
+    PsiManager manager = PsiManager.getInstance(getProject());
+    PsiFileImpl moduleFile = (PsiFileImpl) manager.findFile(module);
+    PsiFileImpl headerFile = (PsiFileImpl) manager.findFile(header);
+    assertTrue(ErlangPsiImplUtil.isEunitTestFile((ErlangFile) moduleFile));
+    assertFalse(moduleFile.isContentsLoaded());
+    assertFalse(headerFile.isContentsLoaded());
   }
 
   public void testNoEunitInclusion() {

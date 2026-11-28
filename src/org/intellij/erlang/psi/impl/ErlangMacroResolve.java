@@ -200,7 +200,9 @@ public final class ErlangMacroResolve {
    */
   public static @Nullable ErlangFunction preferActiveBranch(@NotNull ErlangFile module, @NotNull List<ErlangFunction> functions) {
     if (functions.size() <= 1) return functions.isEmpty() ? null : functions.get(0);
-    Map<ErlangFunction, Integer> states = branches(module).states;
+    Map<ErlangFunction, Integer> states = CachedValuesManager.getCachedValue(module, () -> CachedValueProvider.Result.create(
+      new FunctionBranches(false).walk(module).states, PsiModificationTracker.MODIFICATION_COUNT,
+      ProjectRootManager.getInstance(module.getProject())));
     ErlangFunction best = null;
     int bestRank = Integer.MAX_VALUE;
     for (ErlangFunction f : functions) {
@@ -214,18 +216,27 @@ public final class ErlangMacroResolve {
   }
 
   /**
-   * Whether epp, compiling the file, reaches a {@code -compile({parse_transform, eunit_autoexport})}: the walk of
-   * {@link #preferActiveBranch}, where an attribute in an unknown branch counts. An {@code -include_lib} of
+   * Whether epp, compiling the file, may reach a {@code -compile({parse_transform, eunit_autoexport})}: the walk of
+   * {@link #preferActiveBranch}, where an attribute in an unknown branch counts and a branch on a macro that nothing
+   * has defined or undefined before it is unknown (it may come from {@code -DTEST}). An {@code -include_lib} of
    * {@code eunit/include/eunit.hrl} counts as that header does: unless {@code EUNIT_NOAUTO} is defined, or
    * {@code NOTEST} is and {@code TEST} is not.
    */
   public static boolean isEunitAutoexported(@NotNull ErlangFile module) {
-    return branches(module).eunitAutoexport;
+    return eunitWalk(module).eunitAutoexport;
   }
 
-  private static @NotNull FunctionBranches branches(@NotNull ErlangFile module) {
+  /**
+   * As {@link #isEunitAutoexported}, for {@code eunit_autoexport} or {@code eunit_striptests}: with {@code NOTEST},
+   * eunit.hrl strips the test functions, so erlc reports none of them as unused.
+   */
+  public static boolean isEunitParseTransformed(@NotNull ErlangFile module) {
+    return eunitWalk(module).eunitTransformed;
+  }
+
+  private static @NotNull FunctionBranches eunitWalk(@NotNull ErlangFile module) {
     return CachedValuesManager.getCachedValue(module, () -> CachedValueProvider.Result.create(
-      new FunctionBranches().walk(module), PsiModificationTracker.MODIFICATION_COUNT,
+      new FunctionBranches(true).walk(module), PsiModificationTracker.MODIFICATION_COUNT,
       ProjectRootManager.getInstance(module.getProject())));
   }
 
@@ -247,10 +258,15 @@ public final class ErlangMacroResolve {
     }
 
     final Map<ErlangFunction, Integer> states = new HashMap<>();
-    boolean eunitAutoexport;
-    private final Set<String> defined = new HashSet<>(), maybeDefined = new HashSet<>();
+    private final boolean eunit;
+    boolean eunitAutoexport, eunitTransformed;
+    private final Set<String> defined = new HashSet<>(), maybeDefined = new HashSet<>(), seen = new HashSet<>();
     private final Deque<Frame> stack = new ArrayDeque<>();
     private final Set<ErlangFile> open = new HashSet<>();
+
+    FunctionBranches(boolean eunit) {
+      this.eunit = eunit;
+    }
 
     private int current() {
       int state = ACTIVE;
@@ -263,6 +279,7 @@ public final class ErlangMacroResolve {
 
     private int test(@Nullable String macro, boolean ifdef) {
       if (macro == null || maybeDefined.contains(macro) || ErlangMacroExpander.PREDEFINED.contains(macro)) return UNKNOWN_BRANCH;
+      if (eunit && !seen.contains(macro)) return UNKNOWN_BRANCH;
       return defined.contains(macro) == ifdef ? ACTIVE : INACTIVE;
     }
 
@@ -278,6 +295,7 @@ public final class ErlangMacroResolve {
         if (c instanceof ErlangMacrosDefinition d) {
           String name = d.getName();
           if (name == null || state == INACTIVE) continue;
+          seen.add(name);
           if (state == ACTIVE) {
             defined.add(name);
             maybeDefined.remove(name);
@@ -291,9 +309,12 @@ public final class ErlangMacroResolve {
         ErlangIncludeLib includeLib = c instanceof ErlangIncludeLib i ? i : PsiTreeUtil.getChildOfType(c, ErlangIncludeLib.class);
         if (include != null || includeLib != null) {
           if (state == INACTIVE) continue;
-          if (includeLib != null && isEunitHrl(includeLib) && test("EUNIT_NOAUTO", true) != ACTIVE &&
-              (test("NOTEST", true) != ACTIVE || test("TEST", true) != INACTIVE)) {
-            eunitAutoexport = true;
+          if (eunit && includeLib != null && isEunitHrl(includeLib)) {
+            if (test("EUNIT_NOAUTO", true) != ACTIVE) {
+              eunitTransformed = true;
+              if (test("NOTEST", true) != ACTIVE || defined.contains("TEST") || maybeDefined.contains("TEST")) eunitAutoexport = true;
+            }
+            continue;
           }
           List<ErlangFile> headers = include != null ? ErlangPsiImplUtil.getDirectlyIncludedFiles(include, file)
                                                      : ErlangPsiImplUtil.getDirectlyIncludedFiles(includeLib, file);
@@ -327,12 +348,16 @@ public final class ErlangMacroResolve {
           case "endif" -> stack.poll();
           case "undef" -> {
             if (macro == null || state == INACTIVE) continue;
+            seen.add(macro);
             if (state == ACTIVE) maybeDefined.remove(macro);
             else if (defined.contains(macro)) maybeDefined.add(macro);
             defined.remove(macro);
           }
           case "compile" -> {
-            if (state != INACTIVE && declaresParseTransform(atom, "eunit_autoexport")) eunitAutoexport = true;
+            if (!eunit || state == INACTIVE) continue;
+            Set<String> transforms = parseTransforms(atom);
+            if (transforms.contains("eunit_autoexport")) eunitAutoexport = eunitTransformed = true;
+            if (transforms.contains("eunit_striptests")) eunitTransformed = true;
           }
           default -> {
           }
@@ -347,15 +372,15 @@ public final class ErlangMacroResolve {
       return string != null && "eunit/include/eunit.hrl".equals(StringUtil.unquoteString(string.getText()));
     }
 
-    private static boolean declaresParseTransform(@NotNull ErlangAtomAttribute compile, @NotNull String transform) {
-      ErlangAttrVal attrVal = compile.getAttrVal();
-      if (attrVal == null) return false;
+    private static @NotNull Set<String> parseTransforms(@NotNull ErlangAtomAttribute compile) {
       Set<String> transforms = new HashSet<>();
+      ErlangAttrVal attrVal = compile.getAttrVal();
+      if (attrVal == null) return transforms;
       for (ErlangExpression expression : attrVal.getExpressionList()) {
         if (expression instanceof ErlangListExpression list) ErlangPsiImplUtil.extractParseTransforms(list, transforms);
         if (expression instanceof ErlangTupleExpression tuple) ErlangPsiImplUtil.extractParseTransforms(tuple, transforms);
       }
-      return transforms.contains(transform);
+      return transforms;
     }
   }
 

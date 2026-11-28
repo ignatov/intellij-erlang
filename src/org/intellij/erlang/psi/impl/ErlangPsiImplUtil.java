@@ -1974,8 +1974,46 @@ public class ErlangPsiImplUtil {
     return StringUtil.endsWith(functionName, "_test_");
   }
 
+  /** Whether eunit_autoexport exports the test functions of the module, so that EUnit can run them. */
   public static boolean isEunitImported(@NotNull ErlangFile file) {
-    return ErlangMacroResolve.isEunitAutoexported(file);
+    return isEunitIncluded(file) && (!definesEunitSwitch(file) || ErlangMacroResolve.isEunitAutoexported(file));
+  }
+
+  /** Whether an EUnit parse transform exports or strips the test functions, so that erlc reports none of them as unused. */
+  public static boolean isEunitParseTransformed(@NotNull ErlangFile file) {
+    return isEunitIncluded(file) && (!definesEunitSwitch(file) || ErlangMacroResolve.isEunitParseTransformed(file));
+  }
+
+  private static boolean isEunitIncluded(@NotNull ErlangFile file) {
+    return isEunitDirectlyImported(file) ||
+           ContainerUtil.find(getIncludedFiles(file), ErlangPsiImplUtil::isEunitDirectlyImported) != null;
+  }
+
+  private static boolean isEunitDirectlyImported(@NotNull ErlangFile file) {
+    List<ErlangIncludeLib> includes = file.getIncludeLibs();
+    for (ErlangIncludeLib include : includes) {
+      ErlangIncludeString string = include.getIncludeStringSafe();
+      if (string != null && StringUtil.equals(StringUtil.unquoteString(string.getText()), "eunit/include/eunit.hrl")) {
+        return true;
+      }
+    }
+    // eunit.hrl declares this parse transform, so a file that includes it with -include counts too
+    Set<String> parseTransforms = new HashSet<>();
+    file.addDeclaredParseTransforms(parseTransforms);
+    return parseTransforms.contains("eunit_autoexport");
+  }
+
+  /** EUNIT_NOAUTO and NOTEST turn the autoexport of eunit.hrl off; only when a file defines one is its AST walked. */
+  private static boolean definesEunitSwitch(@NotNull ErlangFile file) {
+    List<ErlangFile> files = new ArrayList<>(getIncludedFiles(file));
+    files.add(file);
+    for (ErlangFile f : files) {
+      for (ErlangMacrosDefinition d : f.getMacroses()) {
+        String name = d.getName();
+        if ("EUNIT_NOAUTO".equals(name) || "NOTEST".equals(name)) return true;
+      }
+    }
+    return false;
   }
 
   @NotNull
