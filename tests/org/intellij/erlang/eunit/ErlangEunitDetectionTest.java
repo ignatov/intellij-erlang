@@ -16,6 +16,9 @@
 
 package org.intellij.erlang.eunit;
 
+import com.intellij.openapi.vfs.VirtualFile;
+import com.intellij.psi.PsiManager;
+import com.intellij.psi.impl.source.PsiFileImpl;
 import org.intellij.erlang.psi.ErlangFile;
 import org.intellij.erlang.psi.impl.ErlangPsiImplUtil;
 import org.intellij.erlang.utils.ErlangLightPlatformCodeInsightFixtureTestCase;
@@ -54,6 +57,67 @@ public class ErlangEunitDetectionTest extends ErlangLightPlatformCodeInsightFixt
   public void testOwnEunitHrlWithoutAutoexportIsNotEunit() {
     myFixture.configureByFiles("own/own_eunit_hrl_tests.erl", "own/eunit.hrl");
     assertFalse(ErlangPsiImplUtil.isEunitImported((ErlangFile) myFixture.getFile()));
+  }
+
+  public void testEunitNoAutoIsNotEunit() { // issue 1775
+    myFixture.configureByFile("eunit_noauto_tests.erl");
+    assertFalse(ErlangPsiImplUtil.isEunitImported((ErlangFile) myFixture.getFile()));
+  }
+
+  public void testNoTestIsNotEunit() { // issue 1775
+    myFixture.configureByFile("eunit_notest_tests.erl");
+    assertFalse(ErlangPsiImplUtil.isEunitImported((ErlangFile) myFixture.getFile()));
+  }
+
+  public void testNoTestOverriddenByTestIsEunit() { // issue 1775
+    myFixture.configureByFile("eunit_notest_with_test_tests.erl");
+    doEunitDetectionTest();
+  }
+
+  public void testEunitNoAutoUndefinedIsEunit() { // issue 1775
+    myFixture.configureByFile("eunit_noauto_undef_tests.erl");
+    doEunitDetectionTest();
+  }
+
+  public void testEunitNoAutoBeforeIncludeIsNotEunit() { // issue 1775
+    myFixture.configureByFiles("include_eunit_hrl_noauto_tests.erl", "eunit.hrl");
+    assertFalse(ErlangPsiImplUtil.isEunitImported((ErlangFile) myFixture.getFile()));
+  }
+
+  public void testEunitNoAutoWithExportedTestIsEunit() { // issue 1775: EUnit runs tests exported by hand
+    myFixture.configureByFile("eunit_noauto_exported_tests.erl");
+    doEunitDetectionTest();
+  }
+
+  public void testEunitNoAutoWithExportAllIsEunit() { // issue 1775
+    myFixture.configureByFile("eunit_noauto_export_all_tests.erl");
+    doEunitDetectionTest();
+  }
+
+  public void testNoTestBeforeIncludeIsNotEunit() { // issue 1775: the header applies eunit_striptests
+    myFixture.configureByFiles("include_eunit_hrl_notest_tests.erl", "eunit.hrl");
+    assertFalse(ErlangPsiImplUtil.isEunitImported((ErlangFile) myFixture.getFile()));
+  }
+
+  public void testNoTestWithExplicitAutoexportIsEunit() { // issue 1775
+    myFixture.configureByFile("notest_explicit_autoexport_tests.erl");
+    doEunitDetectionTest();
+  }
+
+  public void testIncludeInIfdefTestIsEunit() { // issue 1775: TEST may come from -DTEST
+    myFixture.configureByFile("ifdef_test_include_tests.erl");
+    doEunitDetectionTest();
+  }
+
+  public void testTestFileDetectionDoesNotLoadUnopenedFiles() { // issue 1775
+    VirtualFile module = myFixture.copyFileToProject("unopened/q_tests.erl", "q_tests.erl");
+    VirtualFile header = myFixture.copyFileToProject("unopened/h.hrl", "h.hrl");
+    PsiManager manager = PsiManager.getInstance(getProject());
+    PsiFileImpl moduleFile = (PsiFileImpl) manager.findFile(module);
+    PsiFileImpl headerFile = (PsiFileImpl) manager.findFile(header);
+    assertTrue(ErlangPsiImplUtil.isEunitTestFile((ErlangFile) moduleFile));
+    assertFalse(moduleFile.isContentsLoaded());
+    assertFalse(headerFile.isContentsLoaded());
   }
 
   public void testNoEunitInclusion() {

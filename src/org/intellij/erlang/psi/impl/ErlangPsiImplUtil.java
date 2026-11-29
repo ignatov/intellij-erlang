@@ -1974,7 +1974,29 @@ public class ErlangPsiImplUtil {
     return StringUtil.endsWith(functionName, "_test_");
   }
 
+  /**
+   * Whether EUnit can run the test functions of the module: eunit_autoexport exports them, or, with EUNIT_NOAUTO, the
+   * module exports one itself.
+   */
   public static boolean isEunitImported(@NotNull ErlangFile file) {
+    if (!isEunitIncluded(file)) return false;
+    if (!definesEunitSwitch(file) || ErlangMacroResolve.isEunitAutoexported(file)) return true;
+    return !ErlangMacroResolve.isEunitParseTransformed(file) && exportsEunitTest(file);
+  }
+
+  private static boolean exportsEunitTest(@NotNull ErlangFile file) {
+    for (ErlangFunction function : file.getFunctions()) {
+      if (function.getArity() == 0 && isEunitTestFunction(function) && function.isExported()) return true;
+    }
+    return false;
+  }
+
+  /** Whether an EUnit parse transform exports or strips the test functions, so that erlc reports none of them as unused. */
+  public static boolean isEunitParseTransformed(@NotNull ErlangFile file) {
+    return isEunitIncluded(file) && (!definesEunitSwitch(file) || ErlangMacroResolve.isEunitParseTransformed(file));
+  }
+
+  private static boolean isEunitIncluded(@NotNull ErlangFile file) {
     return isEunitDirectlyImported(file) ||
            ContainerUtil.find(getIncludedFiles(file), ErlangPsiImplUtil::isEunitDirectlyImported) != null;
   }
@@ -1991,6 +2013,19 @@ public class ErlangPsiImplUtil {
     Set<String> parseTransforms = new HashSet<>();
     file.addDeclaredParseTransforms(parseTransforms);
     return parseTransforms.contains("eunit_autoexport");
+  }
+
+  /** EUNIT_NOAUTO and NOTEST turn the autoexport of eunit.hrl off; only when a file defines one is its AST walked. */
+  private static boolean definesEunitSwitch(@NotNull ErlangFile file) {
+    List<ErlangFile> files = new ArrayList<>(getIncludedFiles(file));
+    files.add(file);
+    for (ErlangFile f : files) {
+      for (ErlangMacrosDefinition d : f.getMacroses()) {
+        String name = d.getName();
+        if ("EUNIT_NOAUTO".equals(name) || "NOTEST".equals(name)) return true;
+      }
+    }
+    return false;
   }
 
   @NotNull
