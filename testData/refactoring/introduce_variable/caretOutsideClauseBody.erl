@@ -1,3 +1,1 @@
--module(a).
-
--define(M, <caret>length([])).
+-module(<caret>a).

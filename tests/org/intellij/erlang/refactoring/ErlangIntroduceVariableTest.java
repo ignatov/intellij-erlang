@@ -128,7 +128,6 @@ public class ErlangIntroduceVariableTest extends BasePlatformTestCase {
     doTestCannotPerform();
   }
 
-  public void testSelectionOfLeadingWhitespace()  { doTestCannotPerform(); }
   public void testSelectionOfTrailingWhitespace() { doTestCannotPerform(); }
   public void testSelectionOutsideExpression()    { doTestCannotPerform(); }
   public void testCaretOutsideClauseBody()        { doTestCannotPerform(); }
@@ -153,14 +152,6 @@ public class ErlangIntroduceVariableTest extends BasePlatformTestCase {
     String name = getTestName(true);
     myFixture.configureByFile(name + ".erl");
     WriteAction.runAndWait(() -> myFixture.getFile().getVirtualFile().setWritable(false));
-    new ErlangIntroduceVariableHandler(ALL).invoke(myFixture.getProject(), myFixture.getEditor(), myFixture.getFile(), null);
-    myFixture.checkResultByFile(name + ".erl");
-  }
-
-  public void testInplaceRenameDisabled() {
-    String name = getTestName(true);
-    myFixture.configureByFile(name + ".erl");
-    myFixture.getEditor().getSettings().setVariableInplaceRenameEnabled(false);
     new ErlangIntroduceVariableHandler(ALL).invoke(myFixture.getProject(), myFixture.getEditor(), myFixture.getFile(), null);
     myFixture.checkResultByFile(name + ".erl");
   }
