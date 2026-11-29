@@ -22,6 +22,7 @@ import com.intellij.psi.util.PsiTreeUtil;
 import com.intellij.util.ObjectUtils;
 import org.intellij.erlang.bif.ErlangOperatorTable;
 import org.intellij.erlang.psi.*;
+import org.intellij.erlang.psi.impl.ErlangMacroResolve;
 import org.intellij.erlang.psi.impl.ErlangPsiImplUtil;
 import org.intellij.erlang.sdk.ErlangSdkRelease;
 import org.intellij.erlang.sdk.ErlangSdkType;
@@ -200,8 +201,7 @@ public class ErlangIllegalGuardInspection extends ErlangInspectionBase {
       String functionPresentation = ErlangPsiImplUtil.createFunctionPresentation(functionName, functionArity);
 
       ErlangFile file = (ErlangFile) o.getContainingFile();
-      if (file.getFunction(functionName, functionArity) != null ||
-          isImportedFromOtherThanErlang(file, functionName, functionArity)) {
+      if (isLocalOrImportedFromOtherThanErlang(file, functionName, functionArity)) {
         registerProblem(myHolder, o, "Call to local/imported function " + functionPresentation + " is illegal in guard");
       }
       else if (ErlangPsiImplUtil.isMsTransformPseudoFunctionCall(o, functionName, functionArity)) {
@@ -217,9 +217,24 @@ public class ErlangIllegalGuardInspection extends ErlangInspectionBase {
     }
   }
 
-  static boolean isImportedFromOtherThanErlang(@NotNull ErlangFile file, @NotNull String name, int arity) {
+  static boolean isLocalOrImportedFromOtherThanErlang(@NotNull ErlangFile file, @NotNull String name, int arity) {
+    if (file.getFunction(name, arity) != null || isImportedFromOtherThanErlang(file, null, name, arity)) return true;
+    for (ErlangFile included : ErlangPsiImplUtil.getIncludedFiles(file)) {
+      ErlangFunction function = included.getFunction(name, arity);
+      if (function != null && ErlangMacroResolve.isTakenInHeader(file, function) ||
+          isImportedFromOtherThanErlang(included, file, name, arity)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /** With a module, an import of a header counts only in a branch that the module surely takes ({@link ErlangMacroResolve#isTakenInHeader}). */
+  private static boolean isImportedFromOtherThanErlang(@NotNull ErlangFile file, @Nullable ErlangFile module, @NotNull String name, int arity) {
     for (ErlangImportFunction importFunction : file.getImportedFunctions()) {
       if (!name.equals(ErlangPsiImplUtil.getName(importFunction)) || arity != ErlangPsiImplUtil.getArity(importFunction)) continue;
+      ErlangAttribute attribute = PsiTreeUtil.getParentOfType(importFunction, ErlangAttribute.class);
+      if (module != null && (attribute == null || !ErlangMacroResolve.isTakenInHeader(module, attribute))) continue;
       ErlangImportDirective directive = PsiTreeUtil.getParentOfType(importFunction, ErlangImportDirective.class);
       ErlangModuleRef moduleRef = directive != null ? directive.getModuleRef() : null;
       if (moduleRef == null || !"erlang".equals(ErlangPsiImplUtil.getName(moduleRef.getQAtom()))) return true;

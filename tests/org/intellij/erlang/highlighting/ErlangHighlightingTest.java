@@ -141,6 +141,11 @@ public class ErlangHighlightingTest extends ErlangHighlightingTestBase {
   public void testUnresolvedBnotOperator() { doTest(); } // issue 1600
   public void testIllegalGuardBnotOperator() { doTest(); } // issue 1600
   public void testIllegalGuardListOpsAndSend() { doTest(); } // issue 1772
+  public void testIllegalGuardImportedFromInclude() { doTest("IllegalGuardImportedFromInclude.erl", "IllegalGuardImportedFromInclude.hrl"); } // issue 1804
+  public void testIllegalGuardFromNestedInclude() { doTest("IllegalGuardFromNestedInclude.erl", "IllegalGuardFromNestedInclude.hrl", "IllegalGuardFromNestedInclude2.hrl"); }
+  public void testIllegalGuardSkippedInInclude() { doTest("IllegalGuardSkippedInInclude.erl", "IllegalGuardSkippedInInclude.hrl"); }
+  public void testIllegalGuardUndecidedInInclude() { doTest("IllegalGuardUndecidedInInclude.erl", "IllegalGuardUndecidedInInclude.hrl"); }
+  public void testIllegalGuardUndecidedInInclude2() { doTest("IllegalGuardUndecidedInInclude2.erl", "IllegalGuardUndecidedInInclude2.hrl"); }
   public void test354()               { doTest(); }
   public void test364()               { doTest(); }
   public void test365()               { doTest(); }

@@ -195,9 +195,7 @@ public final class ErlangMacroResolve {
    */
   public static @Nullable ErlangFunction preferActiveBranch(@NotNull ErlangFile module, @NotNull List<ErlangFunction> functions) {
     if (functions.size() <= 1) return functions.isEmpty() ? null : functions.get(0);
-    Map<ErlangFunction, Integer> states = CachedValuesManager.getCachedValue(module, () -> CachedValueProvider.Result.create(
-      new FunctionBranches().walk(module).states, PsiModificationTracker.MODIFICATION_COUNT,
-      ProjectRootManager.getInstance(module.getProject())));
+    Map<PsiElement, Integer> states = functionBranchStates(module);
     ErlangFunction best = null;
     int bestRank = Integer.MAX_VALUE;
     for (ErlangFunction f : functions) {
@@ -210,11 +208,26 @@ public final class ErlangMacroResolve {
     return best;
   }
 
+  /**
+   * Whether epp surely reads a function or an {@code -import} attribute of a header of the module when it compiles the
+   * module, as {@link #preferActiveBranch} decides it: it is in a taken branch of a header included from a taken branch.
+   * A branch that is skipped or that cannot be decided gives false.
+   */
+  public static boolean isTakenInHeader(@NotNull ErlangFile module, @NotNull PsiElement functionOrImport) {
+    return functionBranchStates(module).getOrDefault(functionOrImport, INACTIVE) == ACTIVE;
+  }
+
+  private static @NotNull Map<PsiElement, Integer> functionBranchStates(@NotNull ErlangFile module) {
+    return CachedValuesManager.getCachedValue(module, () -> CachedValueProvider.Result.create(
+      new FunctionBranches().walk(module).states, PsiModificationTracker.MODIFICATION_COUNT,
+      ProjectRootManager.getInstance(module.getProject())));
+  }
+
   private static int rank(int state) {
     return state == ACTIVE ? 0 : state == UNKNOWN_BRANCH ? 1 : 2;
   }
 
-  /** The branch states of the functions of a module and its headers, for {@link #preferActiveBranch}. */
+  /** The branch states of the functions and {@code -import} attributes of a module and its headers, for {@link #preferActiveBranch}. */
   private static final class FunctionBranches {
     private static final class Frame {
       int state;
@@ -227,7 +240,7 @@ public final class ErlangMacroResolve {
       }
     }
 
-    final Map<ErlangFunction, Integer> states = new HashMap<>();
+    final Map<PsiElement, Integer> states = new HashMap<>();
     private final Set<String> defined = new HashSet<>(), maybeDefined = new HashSet<>();
     private final Deque<Frame> stack = new ArrayDeque<>();
     private final Set<ErlangFile> open = new HashSet<>();
@@ -277,6 +290,10 @@ public final class ErlangMacroResolve {
           continue;
         }
         if (!(c instanceof ErlangAttribute attribute)) continue;
+        if (attribute.getImportDirective() != null) {
+          states.merge(attribute, state, (a, b) -> rank(a) <= rank(b) ? a : b);
+          continue;
+        }
         if (attribute.getElseAtomAttribute() != null) {
           Frame top = stack.peek();
           if (top != null) top.state = top.anyActive ? INACTIVE : top.anyUnknown ? UNKNOWN_BRANCH : ACTIVE;
