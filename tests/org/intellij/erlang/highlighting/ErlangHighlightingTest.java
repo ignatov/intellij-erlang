@@ -19,7 +19,9 @@ package org.intellij.erlang.highlighting;
 import com.intellij.psi.PsiElement;
 import com.intellij.psi.PsiReference;
 import com.intellij.psi.util.PsiTreeUtil;
+import org.intellij.erlang.ErlangFileType;
 import org.intellij.erlang.inspection.ErlangIllegalGuardInspection;
+import org.intellij.erlang.inspection.ErlangIllegalPatternInspection;
 import org.intellij.erlang.inspection.ErlangUnusedTypeInspection;
 import org.intellij.erlang.macrolayer.ErlangMacroLayer;
 import org.intellij.erlang.psi.ErlangExportType;
@@ -47,13 +49,19 @@ public class ErlangHighlightingTest extends ErlangHighlightingTestBase {
   public void testUnusedFunctionEunitHrlIncludedWithInclude() { doTest("include_eunit_hrl_tests.erl", "eunit.hrl"); } // issue 1504
   public void testDuplicate()         { doTest(); }
   public void testDuplicateAfterSplitForm() { doTest(); } // issue 1609
+  public void testLoneDot()           { doTest(); } // issue 1646
+  public void testDuplicateAfterSplitFormMadeFunction() { doTest(); } // issue 1677
+  public void testDuplicateAfterSplitFormMadeFunctionOtherArity() { doTest(); } // issue 1677
   public void testmod2()              { doTest(); } // issue 29
   public void testx()                 { doTest(); } // issue 38
   public void testUnresolvedField()   { doTest(); }
+  public void testUnresolvedFieldInRecordType() { doTest(); } // issue 1725
+  public void testUnresolvedFieldInRecordTypeCases() { doTest(); } // issue 1725
   public void test34()                { doTest(); }
   public void test124()               { doTest(); }
   public void test149()               { doTest(); }
   public void testMismatchedHead()    { doTest(); }
+  public void testFunClausesArityMismatch() { doTest(); } // issue 1666
   public void test154()               { doTest(); }
   public void test154_2()             { doTest(); }
   public void test155()               { doTest(); }
@@ -61,6 +69,7 @@ public class ErlangHighlightingTest extends ErlangHighlightingTestBase {
   public void testIoFormat()          { doTest(); }
   public void testIoFormatTwoArgumentControls() { doTest(); }
   public void testIoFormatTwoArgumentControlsOneArgument() { doTest(); }
+  public void testIoFormatModifierControlCombination() { doTest(); } // issue 1724
   public void testSuppression()       { doTest(); }
   public void testVariableResolve()   { doTest(); }
   public void testBinaryComprehensionTemplate() { doTest(); }
@@ -90,6 +99,12 @@ public class ErlangHighlightingTest extends ErlangHighlightingTestBase {
     myFixture.checkHighlighting(true, false, false);
   }
 
+  public void testIllegalPatternSizeGuardBifsR15() {
+    myFixture.configureByFile("IllegalPatternSizeGuardBifsR15.erl");
+    myFixture.enableInspections(ErlangIllegalPatternInspection.class);
+    myFixture.checkHighlighting(true, false, false);
+  }
+
   public void testIllegalPattern()    { doTest(); }
   public void testIllegalPatternMacroBinary() { doTest(); } // issue 1125
   public void testIllegalPatternMacroListOp() { doTest(); } // issue 890
@@ -109,9 +124,15 @@ public class ErlangHighlightingTest extends ErlangHighlightingTestBase {
   public void testIllegalPatternCatchClassMacroCall() { doTest(); }
   public void testIllegalPatternComputedSizeAndKey() { doTest(); } // issue 1501
   public void testIllegalPatternComputedSizeAndKeyValue() { doTest(); }
+  public void testUnboundVariableInComputedBinarySize() { doTest(); } // issue 1736
+  public void testUnboundVariableInBinarySize() { doTest(); } // issue 1736
+  public void testComputedBinarySizeScopes() { doTest(); } // issue 1736
+  public void testIllegalPatternMatchInSize() { doTest(); } // issue 1737
+  public void testIllegalPatternMatchChainInSize() { doTest(); }
   public void testUnresolvedFunction(){ doTest(); }
   public void testUnresolvedBnotOperator() { doTest(); } // issue 1600
   public void testIllegalGuardBnotOperator() { doTest(); } // issue 1600
+  public void testIllegalGuardListOpsAndSend() { doTest(); } // issue 1772
   public void test354()               { doTest(); }
   public void test364()               { doTest(); }
   public void test365()               { doTest(); }
@@ -123,6 +144,10 @@ public class ErlangHighlightingTest extends ErlangHighlightingTestBase {
   public void testNamedFunUnusedName() { doTest(); } // issue 1642
   public void testAnonymousFunLaterClauseVariables() { doTest(); }
   public void testFunHeadRepeatedVariable() { doTest(); } // issue 1640
+  public void testFunArgumentShadowsEarlierGeneratorVariable() { doTest(); } // issue 1652
+  public void testClausePatternInCallArgument() { doTest(); } // issue 1664
+  public void testComprehensionTemplateRematch() { doTest(); } // issue 1668
+  public void testComprehensionFilterBinding() { doTest(); } // issue 1668
   public void testDuplicateExport1()  { doTest(); }
   public void testDuplicateExport2()  { doTest(); }
   public void testArityDigitSeparators() { doTest(); }
@@ -159,7 +184,20 @@ public class ErlangHighlightingTest extends ErlangHighlightingTestBase {
   public void testIncorrectModuleName() { doTest(); }
   public void testModuleAttributeInHeader() { doTest("ModuleAttributeInHeader.hrl"); }
   public void testCaseHeadVariable()  { doTest(); } // issue 982
+  public void testUnboundInRecursiveFun() { doTest(); } // issue 1650
+  public void testUnboundInOwnMatchRight() { doTest(); } // issue 1650
+  public void testUnboundInGuardBoundInBody() { doTest(); } // issue 1650
+  public void testUnboundInOwnBindingNeighbours() { doTest(); } // issue 1650
+  public void testUnboundInOwnBindingClausePattern() { doTest(); } // issue 1650
+  public void testUnboundInOwnBindingCasePatternTwice() { doTest(); } // issue 1650
+  public void testUnboundInOwnBindingReceive() { doTest(); } // issue 1650
+  public void testReceiveClauseScope() { doTest(); } // issue 1727
+  public void testCaseClauseRematchTwice() { doTest(); } // issue 1651
+  public void testCaseClauseUseBeforeMatch() { doTest(); } // issue 1651
+  public void testCaseClauseNestedCasePattern() { doTest(); } // issue 1651
+  public void testCatchClassVarAssignment() { doTest(); } // issue 1648
   public void testOptionalCallbacksTuple() { doTest(); } // issue 1120
+  public void testFunArgShadowsOtherCaseClauseVariable() { doTest(); } // issue 1654
 
   public void testAttributeAnnotations() {
     String testDataFile = getTestName(false) + ".erl";
@@ -326,6 +364,64 @@ public class ErlangHighlightingTest extends ErlangHighlightingTestBase {
   public void testNoUnusedTypeInHeader() {
     myFixture.enableInspections(ErlangUnusedTypeInspection.class);
     doTest("UnusedTypeInHeader.hrl", "unused_type_in_header_user.erl");
+  }
+
+  // issue 1687: erlc -Wall does not warn about a type that only an included header uses
+  public void testTypeUsedOnlyInIncludedHeaderIsNotUnused() {
+    myFixture.enableInspections(ErlangUnusedTypeInspection.class);
+    myFixture.addFileToProject("h.hrl", "-record(r, {a :: loc()}).\n");
+    myFixture.configureByText("m.erl", """
+      -module(m).
+      -export([f/0]).
+      -type loc() :: integer().
+      -type <warning descr="Unused type 'unused'">unused</warning>() :: atom().
+      -include("h.hrl").
+      f() -> #r{a = 1}.""");
+    myFixture.checkHighlighting(true, false, false);
+  }
+
+  public void testTypeUsedOnlyInNestedIncludedHeaderIsNotUnused() {
+    myFixture.enableInspections(ErlangUnusedTypeInspection.class);
+    myFixture.addFileToProject("inner.hrl", "-record(r, {a :: ?MODULE:loc(), b :: pair(atom())}).\n");
+    myFixture.addFileToProject("outer.hrl", "-include(\"inner.hrl\").\n");
+    myFixture.configureByText("m.erl", """
+      -module(m).
+      -export([f/0]).
+      -type loc() :: integer().
+      -type pair(A) :: {A, A}.
+      -include("outer.hrl").
+      f() -> #r{a = 1}.""");
+    myFixture.checkHighlighting(true, false, false);
+  }
+
+  public void testOtherArityRemoteOrBareAtomInHeaderIsNotUse() {
+    myFixture.enableInspections(ErlangUnusedTypeInspection.class);
+    myFixture.addFileToProject("h.hrl", "-record(r, {a :: loc(integer()), b :: other:loc(), c :: loc}).\n");
+    myFixture.configureByText("m.erl", """
+      -module(m).
+      -export([f/0]).
+      -type <warning descr="Unused type 'loc'">loc</warning>() :: integer().
+      -type loc(T) :: [T].
+      -include("h.hrl").
+      f() -> #r{a = [1]}.""");
+    myFixture.checkHighlighting(true, false, false);
+  }
+
+  // issue 1684: a header whose extension is not lowercase is still an Erlang header
+  public void testNoUnusedTypeInUppercaseHeader() {
+    myFixture.enableInspections(ErlangUnusedTypeInspection.class);
+    myFixture.configureByFiles("UnusedTypeInUppercaseHeader.HRL", "unused_type_in_uppercase_header_user.erl");
+    assertEquals(ErlangFileType.HEADER, myFixture.getFile().getFileType());
+    setUpInspections(myFixture);
+    myFixture.checkHighlighting(true, false, false);
+  }
+
+  // issue 1684: the unused function inspection skips such a header too
+  public void testNoUnusedFunctionInUppercaseHeader() {
+    myFixture.configureByText("fns.HRL", "f() -> ok.\n");
+    assertEquals(ErlangFileType.HEADER, myFixture.getFile().getFileType());
+    setUpInspections(myFixture);
+    myFixture.checkHighlighting(true, false, false);
   }
 
   // issue 1561

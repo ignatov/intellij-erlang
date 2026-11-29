@@ -39,14 +39,14 @@
     <change-notes>
         <![CDATA[
             <ul>
-              <li>Unbound and unused variables are now reported in comprehension generators such as [ok || K &lt;- K] (<a href="https://github.com/ignatov/intellij-erlang/pull/1660">#1660</a>)</li>
-              <li>Maps written with record syntax, such as #{a = 1}, are now marked as syntax errors, as erlc does (<a href="https://github.com/ignatov/intellij-erlang/pull/1662">#1662</a>)</li>
-              <li>A variable repeated in a fun head is no longer reported as unused, and Rename changes every occurrence (<a href="https://github.com/ignatov/intellij-erlang/pull/1659">#1659</a>)</li>
-              <li>A debug session that fails to start no longer leaves an erl process and an open port behind (<a href="https://github.com/ignatov/intellij-erlang/pull/1329">#1329</a>)</li>
-              <li>defined(Macro) in -if and -elif conditions is no longer marked as an unresolved function (<a href="https://github.com/ignatov/intellij-erlang/pull/1638">#1638</a>)</li>
-              <li>Introduce Variable on a selection in a function guard or a macro body shows "Cannot Perform Refactoring" instead of failing (<a href="https://github.com/ignatov/intellij-erlang/pull/1628">#1628</a>)</li>
-              <li>Introduce Variable with "Replace all occurrences" no longer moves the new variable into a case, receive or fun clause pattern (<a href="https://github.com/ignatov/intellij-erlang/pull/1627">#1627</a>)</li>
-              <li>and 12 more changes: <a href="https://github.com/ignatov/intellij-erlang/releases/tag/v0.11.1309">full list</a></li>
+              <li>The editor now marks erlang:'++', erlang:'--' and erlang:'!' calls in guards as illegal, as erlc does (<a href="https://github.com/ignatov/intellij-erlang/pull/1796">#1796</a>)</li>
+              <li>Sort Alphabetically in the Call Hierarchy tool window now orders Erlang functions by name (<a href="https://github.com/ignatov/intellij-erlang/pull/1751">#1751</a>)</li>
+              <li>Move Caret to Code Block Start and Move Caret to Matching Brace no longer jump to fun types in specs (<a href="https://github.com/ignatov/intellij-erlang/pull/1702">#1702</a>)</li>
+              <li>The Illegal pattern inspection now flags a match inside a binary segment size or a map key (<a href="https://github.com/ignatov/intellij-erlang/pull/1787">#1787</a>)</li>
+              <li>ceil, floor, min and max in a binary segment size or map key pattern are no longer marked as illegal (<a href="https://github.com/ignatov/intellij-erlang/pull/1788">#1788</a>)</li>
+              <li>Unbound variables in binary segment sizes such as &lt;&lt;D:(Len*8)/bits&gt;&gt; are now reported (<a href="https://github.com/ignatov/intellij-erlang/pull/1785">#1785</a>)</li>
+              <li>Unknown fields in record types, such as #r{c :: integer()}, are now reported as errors (<a href="https://github.com/ignatov/intellij-erlang/pull/1784">#1784</a>)</li>
+              <li>and 1 more change: <a href="https://github.com/ignatov/intellij-erlang/releases/tag/v0.11.1311">full list</a></li>
             </ul>
         ]]>
     </change-notes>

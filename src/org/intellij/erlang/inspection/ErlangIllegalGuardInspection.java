@@ -19,6 +19,7 @@ package org.intellij.erlang.inspection;
 import com.intellij.codeInspection.ProblemsHolder;
 import com.intellij.psi.PsiElement;
 import com.intellij.psi.util.PsiTreeUtil;
+import com.intellij.util.ObjectUtils;
 import org.intellij.erlang.bif.ErlangOperatorTable;
 import org.intellij.erlang.psi.*;
 import org.intellij.erlang.psi.impl.ErlangPsiImplUtil;
@@ -27,6 +28,7 @@ import org.intellij.erlang.sdk.ErlangSdkType;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
+import java.util.List;
 import java.util.Set;
 
 public class ErlangIllegalGuardInspection extends ErlangInspectionBase {
@@ -52,10 +54,10 @@ public class ErlangIllegalGuardInspection extends ErlangInspectionBase {
   private static final Set<String> OPERATORS_NOT_ALLOWED_IN_GUARDS = Set.of("'++'/2", "'--'/2", "'!'/2");
 
   // A guard may call a guard BIF, with or without erlang:, and an operator other than ++, -- and ! as erlang:'+'(..)
-  static boolean isGuardBif(@Nullable String moduleName, @NotNull String functionPresentation) {
-    if (moduleName == null) return BIFS_ALLOWED_IN_GUARDS.contains(functionPresentation);
+  static boolean isGuardBif(@Nullable String moduleName, @NotNull String functionPresentation, @NotNull PsiElement call) {
+    if (moduleName == null) return isAllowedInGuard(functionPresentation, call);
     return "erlang".equals(moduleName) &&
-           (BIFS_ALLOWED_IN_GUARDS.contains(functionPresentation) ||
+           (isAllowedInGuard(functionPresentation, call) ||
             ErlangOperatorTable.canBeInvokedAsFunction(moduleName, functionPresentation) &&
             !OPERATORS_NOT_ALLOWED_IN_GUARDS.contains(functionPresentation));
   }
@@ -180,8 +182,7 @@ public class ErlangIllegalGuardInspection extends ErlangInspectionBase {
       if (!"erlang".equals(moduleName)) {
         registerProblem(myHolder, o, ERROR);
       }
-      else if (!isAllowedInGuard(functionPresentation, o) &&
-               !ErlangOperatorTable.canBeInvokedAsFunction(moduleName, functionPresentation)) {
+      else if (!isGuardBif(moduleName, functionPresentation, o)) {
         registerProblem(myHolder, function, ERROR);
       }
       else {
@@ -206,7 +207,8 @@ public class ErlangIllegalGuardInspection extends ErlangInspectionBase {
       else if (ErlangPsiImplUtil.isMsTransformPseudoFunctionCall(o, functionName, functionArity)) {
         return;
       }
-      else if (!isAllowedInGuard(functionPresentation, o)) {
+      else if (isAutoImportOff(file, functionName, functionArity) && !isRecordTest(o) ||
+               !isAllowedInGuard(functionPresentation, o)) {
         registerProblem(myHolder, o, ERROR);
       }
       else {
@@ -215,7 +217,7 @@ public class ErlangIllegalGuardInspection extends ErlangInspectionBase {
     }
   }
 
-  private static boolean isImportedFromOtherThanErlang(@NotNull ErlangFile file, @NotNull String name, int arity) {
+  static boolean isImportedFromOtherThanErlang(@NotNull ErlangFile file, @NotNull String name, int arity) {
     for (ErlangImportFunction importFunction : file.getImportedFunctions()) {
       if (!name.equals(ErlangPsiImplUtil.getName(importFunction)) || arity != ErlangPsiImplUtil.getArity(importFunction)) continue;
       ErlangImportDirective directive = PsiTreeUtil.getParentOfType(importFunction, ErlangImportDirective.class);
@@ -223,6 +225,78 @@ public class ErlangIllegalGuardInspection extends ErlangInspectionBase {
       if (moduleRef == null || !"erlang".equals(ErlangPsiImplUtil.getName(moduleRef.getQAtom()))) return true;
     }
     return false;
+  }
+
+  // -compile(no_auto_import) leaves a bare call to a BIF undefined unless an -import, of the module or a header,
+  // brings it back. A directive in an -ifdef/-ifndef/-if branch may be skipped, so it is not taken into account.
+  static boolean isAutoImportOff(@NotNull ErlangFile file, @NotNull String name, int arity) {
+    if (!file.isNoAutoImport(name, arity) || !isNoAutoImportOutsideBranches(file, name + "/" + arity)) return false;
+    if (file.getImportedFunction(name, arity) != null) return false;
+    for (ErlangFile included : ErlangPsiImplUtil.getIncludedFiles(file)) {
+      if (included.getImportedFunction(name, arity) != null) return false;
+    }
+    return true;
+  }
+
+  private static boolean isNoAutoImportOutsideBranches(@NotNull ErlangFile file, @NotNull String signature) {
+    int depth = 0;
+    for (PsiElement child = file.getFirstChild(); child != null; child = child.getNextSibling()) {
+      if (!(child instanceof ErlangAttribute attribute)) continue;
+      if (attribute.getIfAtomAttribute() != null) {
+        depth++;
+        continue;
+      }
+      ErlangAtomAttribute atomAttribute = attribute.getAtomAttribute();
+      if (atomAttribute == null) continue;
+      switch (atomAttribute.getName()) {
+        case "ifdef", "ifndef" -> depth++;
+        case "endif" -> depth = Math.max(0, depth - 1);
+        case "compile" -> {
+          ErlangAttrVal attrVal = atomAttribute.getAttrVal();
+          if (depth == 0 && attrVal != null && coversNoAutoImport(attrVal.getExpressionList(), signature)) return true;
+        }
+        default -> {
+        }
+      }
+    }
+    return false;
+  }
+
+  private static boolean coversNoAutoImport(@NotNull List<ErlangExpression> options, @NotNull String signature) {
+    for (ErlangExpression option : options) {
+      if (option instanceof ErlangListExpression list && coversNoAutoImport(list.getExpressionList(), signature)) return true;
+      if (option instanceof ErlangMaxExpression atom && "no_auto_import".equals(ErlangPsiImplUtil.getAtomName(atom))) return true;
+      if (option instanceof ErlangTupleExpression tuple && tuple.getExpressionList().size() == 2 &&
+          tuple.getExpressionList().get(0) instanceof ErlangMaxExpression key &&
+          "no_auto_import".equals(ErlangPsiImplUtil.getAtomName(key)) &&
+          tuple.getExpressionList().get(1) instanceof ErlangListExpression functions) {
+        for (ErlangExpression function : functions.getExpressionList()) {
+          if (signature.equals(functionSignature(function))) return true;
+        }
+      }
+    }
+    return false;
+  }
+
+  @Nullable
+  private static String functionSignature(@NotNull ErlangExpression function) {
+    if (function instanceof ErlangAtomWithArityExpression atomWithArity) {
+      return ErlangPsiImplUtil.createFunctionPresentation(atomWithArity);
+    }
+    if (function instanceof ErlangTupleExpression tuple && tuple.getExpressionList().size() == 2) {
+      String name = ErlangPsiImplUtil.getAtomName(ObjectUtils.tryCast(tuple.getExpressionList().get(0), ErlangMaxExpression.class));
+      int arity = ErlangPsiImplUtil.getArity(ObjectUtils.tryCast(tuple.getExpressionList().get(1), ErlangMaxExpression.class));
+      if (name != null && arity != -1) return ErlangPsiImplUtil.createFunctionPresentation(name, arity);
+    }
+    return null;
+  }
+
+  // is_record(X, r) with a record name is a record test, which erlc accepts in a guard even under no_auto_import
+  static boolean isRecordTest(@NotNull ErlangFunctionCallExpression call) {
+    List<ErlangExpression> arguments = call.getArgumentList().getExpressionList();
+    if (!"is_record".equals(call.getName()) || arguments.size() != 2) return false;
+    ErlangMaxExpression record = ObjectUtils.tryCast(arguments.get(1), ErlangMaxExpression.class);
+    return record != null && (record.getQAtom() != null || !record.getMacrosList().isEmpty());
   }
 
   private static boolean isAllowedInGuard(@NotNull String functionPresentation, @NotNull PsiElement call) {

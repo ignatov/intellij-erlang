@@ -247,6 +247,51 @@ public class ErlangFormattingTest extends ErlangLightPlatformCodeInsightFixtureT
     doTest();
   }
 
+  public void testAssignmentSpacesOffBinaryComprehension() throws Exception {
+    getCommonSettings().SPACE_AROUND_ASSIGNMENT_OPERATORS = false;
+    doTest();
+  }
+
+  public void testAssignmentSpacesOffBinaryComparison() throws Exception {
+    getCommonSettings().SPACE_AROUND_ASSIGNMENT_OPERATORS = false;
+    doTest();
+  }
+
+  public void testRecordEqSpacesOffBinaryComprehension() throws Exception {
+    getErlangSettings().SPACE_AROUND_EQ_IN_RECORDS = false;
+    doTest();
+  }
+
+  public void testEqSpacesOffOtherRightSides() throws Exception {
+    getCommonSettings().SPACE_AROUND_ASSIGNMENT_OPERATORS = false;
+    getErlangSettings().SPACE_AROUND_EQ_IN_RECORDS = false;
+    doTest();
+  }
+
+  public void testAdditiveSpacesOffKeepsUnaryOperatorApart() throws Exception {
+    getCommonSettings().SPACE_AROUND_ADDITIVE_OPERATORS = false;
+    doTest();
+  }
+
+  public void testLogicalSpacesOffKeepsUnaryMinusAndBinaryApart() throws Exception {
+    getCommonSettings().SPACE_AROUND_LOGICAL_OPERATORS = false;
+    doTest();
+  }
+
+  public void testUniformBinaryExpressionsOperatorSpacing() throws Exception {
+    getErlangSettings().UNIFORM_BINARY_EXPRESSIONS = true;
+    doTest();
+  }
+
+  public void testUniformBinaryExpressionsOffOperatorSpacing() throws Exception { doTest(); }
+
+  public void testUniformBinaryExpressionsOperatorSpacesOff() throws Exception {
+    getErlangSettings().UNIFORM_BINARY_EXPRESSIONS = true;
+    getCommonSettings().SPACE_AROUND_ADDITIVE_OPERATORS = false;
+    getCommonSettings().SPACE_AROUND_MULTIPLICATIVE_OPERATORS = false;
+    doTest();
+  }
+
   public void testFunctionClause() throws Exception { doEnterTest(); }
 
 

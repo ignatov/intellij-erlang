@@ -29,6 +29,7 @@ import org.intellij.erlang.psi.ErlangExportFunction;
 import org.intellij.erlang.psi.ErlangFunction;
 import org.intellij.erlang.psi.ErlangFunctionCallExpression;
 import org.intellij.erlang.psi.ErlangFunctionWithArity;
+import org.intellij.erlang.psi.ErlangImportFunction;
 import org.intellij.erlang.psi.ErlangQAtom;
 import org.intellij.erlang.psi.impl.ErlangPsiImplUtil;
 import org.intellij.erlang.sdk.ErlangSdkRelease;
@@ -73,6 +74,14 @@ public class ErlangFunctionResolutionTest extends ErlangLightPlatformCodeInsight
   public void testPreferNestedIncludeInSourceOrder() {
     doFunctionCallTest("test.erl", "a.hrl", "outer.hrl", "b.hrl", "c.hrl", "d.hrl", "e.hrl", "g.hrl", "h.hrl", "i.hrl");
   }
+  // issue 1678: A is not defined, so erlc compiles f/0 of b.hrl (-ifndef(A)), not the one of a.hrl (-ifdef(A))
+  public void testPreferActiveIfdefBranchInLaterHeader() { doFunctionCallTest("test.erl", "b.hrl", "a.hrl"); }
+  public void testPreferActiveElseBranchInLaterHeader() { doFunctionCallTest("test.erl", "b.hrl", "a.hrl"); }
+  public void testPreferActiveBranchAfterUndef() { doFunctionCallTest("test.erl", "b.hrl", "a.hrl"); }
+  public void testPreferActiveBranchOfMacroDefinedInHeader() { doFunctionCallTest("test.erl", "b.hrl", "def.hrl", "a.hrl"); }
+  // a branch of -if is not decided: it comes after the taken branches, before the skipped ones
+  public void testPreferUnknownBranchOverSkippedOne() { doFunctionCallTest("test.erl", "b.hrl", "a.hrl", "c.hrl"); }
+  public void testPreferActiveIfdefBranchInRemoteCall() { doFunctionCallTest("test.erl", "b.hrl", "t.erl", "a.hrl"); }
 
   public void testGetArityFromParameter()      { doParameterTest("test.erl", "test.erl", "bar", 1); }
   public void testGetModuleFromParameter()     { doParameterTest("test.erl", "module.erl", "bar", 1); }
@@ -132,6 +141,47 @@ public class ErlangFunctionResolutionTest extends ErlangLightPlatformCodeInsight
     Collection<UsageInfo> usages = myFixture.findUsages(function);
     assertEquals(1, usages.size());
     assertInstanceOf(ContainerUtil.getFirstItem(usages).getElement(), ErlangExportFunction.class);
+  }
+
+  // issue 1735: an -import entry without a module (erlc rejects it) must not resolve through itself
+  public void testImportWithoutModule() {
+    myFixture.configureByText("attr_19.erl", """
+      -module(attr_19).
+      -export([f/0]).
+      -import([<caret>map/2]).
+      -record(after_attr, {a}).
+      f() -> #after_attr{}.
+      """);
+    PsiReference reference = getElementAtCaret(ErlangImportFunction.class).getReference();
+    assertNotNull(reference);
+    assertNull(reference.resolve());
+  }
+
+  public void testCallOfImportWithoutModule() {
+    myFixture.configureByText("attr_19.erl", """
+      -module(attr_19).
+      -export([f/0]).
+      -import([map/2]).
+      f() -> <caret>map(1, 2).
+      """);
+    PsiReference reference = getElementAtCaret(ErlangFunctionCallExpression.class).getReference();
+    assertNotNull(reference);
+    assertNull(reference.resolve());
+    assertNotNull(((PsiPolyVariantReference) reference).multiResolve(true));
+  }
+
+  public void testImportWithMacroModule() {
+    myFixture.configureByText("attr_19.erl", """
+      -module(attr_19).
+      -export([f/0]).
+      -define(M, lists).
+      -import(?M, [<caret>map/2]).
+      f() -> map(1, 2).
+      """);
+    PsiReference reference = getElementAtCaret(ErlangImportFunction.class).getReference();
+    assertNotNull(reference);
+    assertNull(reference.resolve());
+    assertNotNull(((PsiPolyVariantReference) reference).multiResolve(true));
   }
 
   private void doExportTest(@NotNull String focusedFile, @NotNull String expectedFile, @NotNull String... otherFiles) {

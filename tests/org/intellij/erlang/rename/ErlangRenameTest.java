@@ -86,6 +86,11 @@ public class ErlangRenameTest extends ErlangLightPlatformCodeInsightFixtureTestC
   public void testCaseHeadRematchInLaterCase() { doTest("New"); }
   public void testCaseHeadPattern()            { doTest("New"); }
   public void testCaseHeadPatternFromPattern() { doTest("New"); }
+  public void testMaybeBindingInCallArgument() { doTest("New"); } // issue 1664
+  public void testCaseClauseRematchTwice()     { doTest("New"); }
+  public void testCaseClauseBodyRematchTwice() { doTest("New"); }
+  public void testCaseClauseNestedCasePattern() { doTest("New"); }
+  public void testCaseClauseNestedCaseTwoClauses() { doTest("New"); }
   public void testNamedFunShadowsFromCall()     { doTest("New"); }
   public void testNamedFunShadowsFromOuter()    { doTest("New"); }
   public void testNamedFunShadowsCaseHead()     { doTest("New"); }
@@ -96,6 +101,7 @@ public class ErlangRenameTest extends ErlangLightPlatformCodeInsightFixtureTestC
   public void testMapKeyInFunHeadGuard()          { doTest("Key2"); }
   public void testMapKeyInNestedFunHeads()        { doTest("Key2"); }
   public void testMapKeyInNestedFunHeadsFromOuter() { doTest("Key2"); }
+  public void testComputedBinarySize()            { doTest("Sz"); } // issue 1736
 
   public void testNamedFunName()                  { doTest("Fact"); }
   public void testNamedFunShadowingArgument()     { doTest("Arg"); }
@@ -106,8 +112,26 @@ public class ErlangRenameTest extends ErlangLightPlatformCodeInsightFixtureTestC
   public void testFilterVariableAfterTwoGenerators() { doTest("Zz"); } // issue 1641
   public void testGeneratorMapKeyFromEarlierGenerator() { doTest("Zz"); } // issue 1641
   public void testGeneratorMapKeyRenamedFromKey() { doTest("Zz"); } // issue 1641
+  public void testFunArgumentShadowsGeneratorVariable() { doTest("Zz"); } // issue 1652
+  public void testGeneratorVariableShadowedByFunArgument() { doTest("Zz"); } // issue 1652
   public void testFunHeadRepeatedVariable() { doTest("New"); } // issue 1640
   public void testFunHeadRepeatedVariableFromSecond() { doTest("B"); } // issue 1640
+  public void testFunArgShadowsOtherCaseClause() { doTest("New"); } // issue 1654
+  public void testComprehensionVarShadowsOtherCaseClause() { doTest("New"); } // issue 1654
+  public void testCaseVarUsedInFunOfOtherClause() { doTest("New"); } // issue 1654
+  public void testCaseVarUsedInComprehensionOfOtherClause() { doTest("New"); } // issue 1654
+  public void testCaseVarUsedInFunOfLaterClause() { doTest("New"); } // issue 1654
+  public void testCatchClassVarAssignment()       { doTest("New"); } // issue 1648
+  public void testCaseClausePatternTwice()        { doTest("Zz"); } // issue 1650
+  public void testMatchLeftSeesEarlierBinding()   { doTest("Zz"); } // issue 1650
+  public void testMatchLeftSeesEarlierCasePattern() { doTest("Zz"); } // issue 1650
+  public void testMapCompKeyValueRematch() { doTest("New"); } // issue 1668
+  public void testListCompTemplateRematch() { doTest("New"); } // issue 1668
+  public void testCompFilterBinding() { doTest("New"); } // issue 1668
+  public void testCompFilterCaseFromGenerator() { doTest("Zz"); } // issue 1668
+  public void testCompFilterCaseFromTemplate() { doTest("Zz"); } // issue 1668
+  public void testCompFilterReceiveFromGenerator() { doTest("Zz"); } // issue 1668
+  public void testCompFilterReceiveFromTemplate() { doTest("Zz"); } // issue 1668
 
   // issue 1295: a chain of n left-associative operators is a PSI tree n levels deep
   public void testLongOperatorChain() {
@@ -145,6 +169,27 @@ public class ErlangRenameTest extends ErlangLightPlatformCodeInsightFixtureTestC
     myFixture.configureByText("a.erl", "-record(<caret>foo, {a}).\nf() -> #foo{a = 1}.\n");
     myFixture.renameElementAtCaret("bar");
     myFixture.checkResult("-record(bar, {a}).\nf() -> #bar{a = 1}.\n");
+  }
+
+  // issue 1669: since OTP 29 #Foo{} and #when{} name the records 'Foo' and 'when'
+  public void testRecordNamedLikeVariable() {
+    myFixture.configureByText("a.erl", "-record('Fo<caret>o', {a}).\nf(R) -> {#Foo{a = 1}, R#Foo.a, R#Foo{a = 2}}.\n");
+    myFixture.renameElementAtCaret("bar");
+    myFixture.checkResult("-record(bar, {a}).\nf(R) -> {#bar{a = 1}, R#bar.a, R#bar{a = 2}}.\n");
+  }
+
+  public void testRecordNamedLikeReservedWordFromUsage() {
+    myFixture.configureByText("a.erl", "-record('when', {a}).\nf(R) -> {#wh<caret>en{a = 1}, R#when.a, R#when{a = 2}}.\n");
+    myFixture.renameElementAtCaret("Bar");
+    myFixture.checkResult("-record('Bar', {a}).\nf(R) -> {#'Bar'{a = 1}, R#'Bar'.a, R#'Bar'{a = 2}}.\n");
+  }
+
+  public void testRecordNamedLikeVariableInHeader() {
+    myFixture.addFileToProject("b.erl", "-module(b).\n-include(\"a.hrl\").\nf() -> #Foo{}.\n");
+    myFixture.configureByText("a.hrl", "-record('F<caret>oo', {}).\n");
+    myFixture.renameElementAtCaret("bar");
+    myFixture.checkResult("-record(bar, {}).\n");
+    myFixture.checkResult("b.erl", "-module(b).\n-include(\"a.hrl\").\nf() -> #bar{}.\n", false);
   }
 
   public void testRecordFieldUsedInRecordType() {

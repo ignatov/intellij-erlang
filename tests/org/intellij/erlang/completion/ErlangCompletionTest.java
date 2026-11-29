@@ -122,6 +122,7 @@ public class ErlangCompletionTest extends ErlangCompletionTestBase {
   }
 
   public void testVariablesFromCaseHead() { doTestInclude("foo() -> case V = 1 of _ -> <caret> end.", "V"); }
+  public void testVariableFromComprehensionFilter() { doTestInclude("foo(L) -> [X<caret> || Xg <- L, Xf = Xg].", "Xg", "Xf"); } // issue 1668
   public void testNoFunVariablesFromCaseHead() { doTestVariants("foo() -> case (fun(Yy) -> Zz = Yy end)(1) of _ -> <caret> end.", CompletionType.BASIC, 1, CheckType.EXCLUDES, "Yy", "Zz"); }
   public void testFunctions() {
     doTestInclude(
@@ -166,6 +167,19 @@ public class ErlangCompletionTest extends ErlangCompletionTestBase {
       "bar(A)-> #foo{<caret>}", "id", "two");
   }
   
+  // issue 1669
+  public void testRecordFieldsOfRecordNamedLikeVariable() {
+    doTestEquals(
+      "-record('Foo', {id, two}).\n" +
+      "bar(A)-> #Foo{<caret>}", "id", "two");
+  }
+
+  public void testRecordFieldsOfRecordNamedLikeReservedWord() {
+    doTestEquals(
+      "-record('when', {id, two}).\n" +
+      "bar(A)-> A#when{<caret>}", "id", "two");
+  }
+
   public void testRecordFieldsFromTypedMacro() {
     doTestEquals(
       "-define(BASE(M), module = M :: atom(), id :: atom()).\n" +

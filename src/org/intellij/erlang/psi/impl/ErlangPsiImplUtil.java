@@ -636,13 +636,14 @@ public class ErlangPsiImplUtil {
    * Check whether expression is used in a binary expression after the colon, like <<_:Var>>
    */
   public static boolean isBinaryWidthExpression(PsiElement psiElement) {
-    ErlangMaxExpression maxParent = PsiTreeUtil.getParentOfType(psiElement, ErlangMaxExpression.class);
-    if (maxParent == null) return false;
-
-    PsiElement prevSib = PsiTreeUtil.getPrevSiblingOfType(maxParent, PsiElement.class);
-    if (prevSib == null) return false;
-
-    return prevSib.textMatches(":");
+    // the size of a segment is everything after its ':', as in <<X:N>> or <<X:(N*8)>>,
+    // except variables under a construct inside the size that can bind them, like a comprehension or a fun
+    ErlangBinElement element = PsiTreeUtil.getParentOfType(psiElement, ErlangBinElement.class, true,
+      ErlangListComprehension.class, ErlangFunExpression.class, ErlangCrClause.class, ErlangTryClause.class,
+      ErlangClauseBody.class, ErlangBeginEndExpression.class, ErlangTryExpression.class, ErlangMaybeExpression.class,
+      ErlangAssignmentExpression.class, ErlangMaybeMatchExpression.class);
+    PsiElement colon = element != null ? element.getColon() : null;
+    return colon != null && psiElement.getTextOffset() > colon.getTextOffset();
   }
 
   public static boolean inLeftPartOfAssignment(@NotNull PsiElement psiElement) {
@@ -1243,16 +1244,23 @@ public class ErlangPsiImplUtil {
   public static boolean processDeclarations(@NotNull ErlangListComprehension o, @NotNull PsiScopeProcessor processor, @NotNull ResolveState state, PsiElement lastParent, @NotNull PsiElement place) {
     if (lastParent == null) return processDeclarationRecursive(o, processor, state);
     // the qualifiers nearest to the place first: a qualifier sees the earlier ones, the template sees all of them, the last one first
-    List<ErlangLcExpression> qualifiers = PsiTreeUtil.getChildrenOfTypeAsList(o, ErlangLcExpression.class);
+    // a filter is a bare expression, not an ErlangLcExpression, so the qualifiers are all the elements after '||'
+    List<ErlangCompositeElement> qualifiers = new SmartList<>();
+    boolean afterBars = false;
+    for (PsiElement child = o.getFirstChild(); child != null; child = child.getNextSibling()) {
+      if (child.getNode().getElementType() == ErlangTypes.ERL_OR_OR) afterBars = true;
+      else if (afterBars && child instanceof ErlangCompositeElement qualifier) qualifiers.add(qualifier);
+    }
     int index = qualifiers.indexOf(lastParent);
-    if (index >= 0) {
-      ErlangArgumentDefinition pattern = qualifiers.get(index).getArgumentDefinition();
+    if (index >= 0 && qualifiers.get(index) instanceof ErlangLcExpression generator) {
+      ErlangArgumentDefinition pattern = generator.getArgumentDefinition();
       if (pattern != null && PsiTreeUtil.isAncestor(pattern, place, false) && !processDeclarationRecursive(pattern, processor, state)) return false;
     }
     for (int i = (index >= 0 ? index : qualifiers.size()) - 1; i >= 0; i--) {
       if (!processDeclarationRecursive(qualifiers.get(i), processor, state)) return false;
     }
-    return index >= 0 || processDeclarationRecursive(o, processor, state);
+    // the earlier part of the template or the qualifier is already walked and its later part comes later than the place, so go on to the outer scopes
+    return true;
   }
 
   @SuppressWarnings("UnusedParameters")
@@ -1267,8 +1275,14 @@ public class ErlangPsiImplUtil {
     List<ErlangCrClause> crClauseList = o.getCrClauseList();
     boolean result = true;
     for (ErlangCrClause c : crClauseList) {
+      // the earlier part of the clause that holds the place is already walked; the rest of it comes later than the place
+      if (c == lastParent) continue;
       ErlangClauseBody clauseBody = c.getClauseBody();
-      if (clauseBody != null) result &= processDeclarationRecursive(clauseBody, processor, state);
+      boolean found = clauseBody != null && !processDeclarationRecursive(clauseBody, processor, state);
+      // a case met as an earlier sibling also exports the variables bound in its clause patterns
+      ErlangArgumentDefinition pattern = c.getArgumentDefinition();
+      if (!found && lastParent == null && pattern != null) found = !processDeclarationRecursive(pattern, processor, state);
+      result &= !found;
     }
     return result;
   }
@@ -1282,7 +1296,7 @@ public class ErlangPsiImplUtil {
     return processDeclarationRecursive(o, processor, state, false);
   }
 
-  private static boolean processDeclarationRecursive(ErlangCompositeElement o, @NotNull PsiScopeProcessor processor, @NotNull ResolveState state, boolean skipFunExpressions) {
+  static boolean processDeclarationRecursive(ErlangCompositeElement o, @NotNull PsiScopeProcessor processor, @NotNull ResolveState state, boolean skipFunExpressions) {
     Queue<ErlangCompositeElement> queue = new LinkedList<>();
     queue.add(o);
     while (!queue.isEmpty()) {
@@ -1299,7 +1313,7 @@ public class ErlangPsiImplUtil {
   }
 
   @NotNull
-  static Collection<ErlangFile> getIncludedFiles(@NotNull ErlangFile file) {
+  public static Collection<ErlangFile> getIncludedFiles(@NotNull ErlangFile file) {
     Set<ErlangFile> includedFiles = new LinkedHashSet<>();
     addIncludedFiles(file, includedFiles);
     return includedFiles;
@@ -2294,10 +2308,20 @@ public class ErlangPsiImplUtil {
       if (cr1 != null && cr2 != null) {
         ErlangCaseExpression ce1 = PsiTreeUtil.getParentOfType(element, ErlangCaseExpression.class);
         ErlangCaseExpression ce2 = PsiTreeUtil.getParentOfType(origin, ErlangCaseExpression.class);
-        if (Comparing.equal(ce1, ce2)) return true;
+        if (Comparing.equal(ce1, ce2) && Comparing.equal(bindingScope(element), bindingScope(origin))) return true;
       }
     }
     return false;
+  }
+
+  // a fun clause or a comprehension below the case starts a new scope; a variable that resolves
+  // is in the scope of the variable it resolves to
+  @Nullable
+  private static PsiElement bindingScope(@NotNull PsiElement variable) {
+    PsiReference reference = variable.getReference();
+    PsiElement binding = reference != null ? reference.resolve() : null;
+    PsiElement target = binding instanceof ErlangQVar ? binding : variable;
+    return PsiTreeUtil.getParentOfType(target, ErlangCaseExpression.class, ErlangFunClause.class, ErlangListComprehension.class);
   }
 
   public static class ErlangFunctionCallArgumentBase<T extends PsiElement> extends PatternCondition<T> {

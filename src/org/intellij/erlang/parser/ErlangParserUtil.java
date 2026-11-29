@@ -25,6 +25,7 @@ import com.intellij.openapi.Disposable;
 import com.intellij.openapi.fileTypes.FileType;
 import com.intellij.openapi.util.Disposer;
 import com.intellij.openapi.util.Key;
+import com.intellij.openapi.util.text.StringUtil;
 import com.intellij.openapi.vfs.VirtualFile;
 import com.intellij.psi.PsiFile;
 import com.intellij.psi.TokenType;
@@ -36,6 +37,7 @@ import com.intellij.util.indexing.IndexingDataKeys;
 import it.unimi.dsi.fastutil.objects.Object2LongOpenHashMap;
 import org.intellij.erlang.ErlangBraceMatcher;
 import org.intellij.erlang.ErlangFileType;
+import org.intellij.erlang.ErlangParserDefinition;
 import org.intellij.erlang.ErlangTypes;
 import org.intellij.erlang.psi.impl.ErlangPsiImplUtil;
 import org.jetbrains.annotations.NotNull;
@@ -178,7 +180,7 @@ public class ErlangParserUtil extends GeneratedParserUtilBase {
     parser.accept(root, builder);
   }
 
-  // a rollback keeps the token types that eofOrSpace remapped
+  // a rollback keeps the token types that eofOrSpace and remapToAtomName remapped
   private static void restoreRemappedTokens(PsiBuilder builder, FastParse fastParse) {
     if (fastParse.remappedTokens.isEmpty()) return;
     PsiBuilder.Marker start = builder.mark();
@@ -274,6 +276,24 @@ public class ErlangParserUtil extends GeneratedParserUtilBase {
     GeneratedParserUtilBase.exit_section_(builder, level, marker, elementType, result, pinned, eatMore);
   }
 
+  // a '.' that starts a form, after another '.' or at the start of the file, is a syntax error for erlc
+  public static boolean strayPeriodOr(PsiBuilder builder_, int level_, Parser form) {
+    if (!isStrayPeriod(builder_)) return form.parse(builder_, level_);
+    PsiBuilder.Marker marker = builder_.mark();
+    builder_.advanceLexer();
+    marker.error("Unexpected '.'");
+    return true;
+  }
+
+  private static boolean isStrayPeriod(PsiBuilder builder_) {
+    if (builder_.getTokenType() != ErlangTypes.ERL_DOT) return false;
+    for (int i = -1; ; i--) {
+      IElementType type = builder_.rawLookup(i);
+      if (type == null) return true;
+      if (type != TokenType.WHITE_SPACE && !ErlangParserDefinition.COMMENTS.contains(type)) return type == ErlangTypes.ERL_DOT;
+    }
+  }
+
   @SuppressWarnings("UnusedParameters")
   public static boolean eofOrSpace(PsiBuilder builder_, int level_) {
     if (builder_.eof()) return true;
@@ -286,6 +306,95 @@ public class ErlangParserUtil extends GeneratedParserUtilBase {
       return true;
     }
     return false;
+  }
+
+  // OTP 29: record_name -> atom | var | reserved_word, so #when{...} and #Foo{...} name the records 'when' and 'Foo'
+  private static final TokenSet RECORD_NAME_WORDS = TokenSet.orSet(ErlangLexer.KEYWORDS, TokenSet.create(
+    ErlangTypes.ERL_VAR, ErlangTypes.ERL_AND, ErlangTypes.ERL_ANDALSO, ErlangTypes.ERL_BAND, ErlangTypes.ERL_BNOT,
+    ErlangTypes.ERL_BOR, ErlangTypes.ERL_BSL, ErlangTypes.ERL_BSR, ErlangTypes.ERL_BXOR, ErlangTypes.ERL_DIV,
+    ErlangTypes.ERL_NOT, ErlangTypes.ERL_OR, ErlangTypes.ERL_ORELSE, ErlangTypes.ERL_REM, ErlangTypes.ERL_XOR
+  ));
+
+  // the name right after '#': only '#' record_name record_tuple, the record index '#' atom '.' atom takes only an atom
+  public static boolean recordName(PsiBuilder builder_, @SuppressWarnings("UnusedParameters") int level_) {
+    if (RECORD_NAME_WORDS.contains(builder_.getTokenType()) && builder_.lookAhead(1) == ErlangTypes.ERL_CURLY_LEFT &&
+        !isMacroParameter(builder_)) {
+      remapToAtomName(builder_);
+    }
+    return true;
+  }
+
+  // the name after an expression and '#': expr '#' record_name '.' atom
+  public static boolean recordNameBeforeField(PsiBuilder builder_, @SuppressWarnings("UnusedParameters") int level_) {
+    if (builder_.getTokenType() == ErlangTypes.ERL_RADIX && RECORD_NAME_WORDS.contains(builder_.lookAhead(1)) &&
+        isFieldAccess(builder_, 2)) {
+      PsiBuilder.Marker marker = builder_.mark();
+      builder_.advanceLexer();
+      builder_.getTokenType(); // skips the whitespace and comments after '#', so the name is the current token
+      if (!isMacroParameter(builder_)) remapToAtomName(builder_);
+      marker.rollbackTo();
+    }
+    return true;
+  }
+
+  // the name after the module: '#' atom ':' record_name
+  public static boolean qualifiedRecordName(PsiBuilder builder_, @SuppressWarnings("UnusedParameters") int level_) {
+    if (RECORD_NAME_WORDS.contains(builder_.getTokenType()) &&
+        (builder_.lookAhead(1) == ErlangTypes.ERL_CURLY_LEFT || isFieldAccess(builder_, 1)) && !isMacroParameter(builder_)) {
+      remapToAtomName(builder_);
+    }
+    return true;
+  }
+
+  // '.' followed by a field name; a '.' followed by a whitespace, a comment or the end of the file ends the form
+  private static boolean isFieldAccess(PsiBuilder builder_, int steps) {
+    int i = 0;
+    for (int step = 0; step < steps; step++) {
+      IElementType type;
+      do {
+        type = builder_.rawLookup(++i);
+      }
+      while (type == TokenType.WHITE_SPACE || ErlangParserDefinition.COMMENTS.contains(type));
+      if (type == null) return false;
+    }
+    if (builder_.rawLookup(i) != ErlangTypes.ERL_DOT) return false;
+    IElementType field = builder_.rawLookup(i + 1);
+    return field == ErlangTypes.ERL_ATOM_NAME || field == ErlangTypes.ERL_SINGLE_QUOTE;
+  }
+
+  // a parameter of the enclosing -define is not a record name, erlc reads it after the expansion: -define(NEW(Rec), #Rec{}).
+  private static boolean isMacroParameter(PsiBuilder builder_) {
+    if (builder_.getTokenType() != ErlangTypes.ERL_VAR) return false;
+    Frame body = null;
+    for (Frame frame = ErrorState.get(builder_).currentFrame; frame != null; frame = frame.parentFrame) {
+      if (frame.elementType == ErlangTypes.ERL_MACROS_BODY) body = frame;
+      else if (body != null && frame.elementType == ErlangTypes.ERL_MACROS_DEFINITION) {
+        return isMacroParameter(builder_, frame.position, body.position, builder_.getTokenText());
+      }
+    }
+    return false;
+  }
+
+  // the variables after the second '(' of -define(NAME(A, B), ...
+  private static boolean isMacroParameter(PsiBuilder builder_, int definitionStart, int bodyStart, String name) {
+    int parentheses = 0;
+    for (int i = definitionStart; i < bodyStart; i++) {
+      IElementType type = rawTokenAt(builder_, i);
+      if (type == ErlangTypes.ERL_PAR_LEFT) parentheses++;
+      else if (type == ErlangTypes.ERL_VAR && parentheses >= 2) {
+        int steps = i - builder_.rawTokenIndex();
+        CharSequence text =
+          builder_.getOriginalText().subSequence(builder_.rawTokenTypeStart(steps), builder_.rawTokenTypeStart(steps + 1));
+        if (StringUtil.equals(text, name)) return true;
+      }
+    }
+    return false;
+  }
+
+  private static void remapToAtomName(PsiBuilder builder_) {
+    FastParse fastParse = fastParse(builder_);
+    if (fastParse != null) fastParse.remappedTokens.putIfAbsent(builder_.rawTokenIndex(), builder_.getTokenType());
+    builder_.remapCurrentToken(ErlangTypes.ERL_ATOM_NAME);
   }
 
   public static boolean consumeMacroBody(PsiBuilder builder_, @SuppressWarnings("UnusedParameters") int level_) {
@@ -322,6 +431,41 @@ public class ErlangParserUtil extends GeneratedParserUtilBase {
     }
     m.rollbackTo();
     return false;
+  }
+
+  /**
+   * Tells whether the parser is inside a macro body or the arguments of a macro call. There a token sequence such as
+   * {@code ()} need not be an expression on its own: erlc parses it only after the expansion (#1647).
+   */
+  public static boolean isMacroFragment(PsiBuilder builder, @SuppressWarnings("UnusedParameters") int level) {
+    for (Frame frame = ErrorState.get(builder).currentFrame; frame != null; frame = frame.parentFrame) {
+      if (frame.elementType == ErlangTypes.ERL_MACROS_BODY) return true;
+      if (frame.elementType == ErlangTypes.ERL_ARGUMENT_LIST && followsMacroName(builder, frame.position)) return true;
+    }
+    return false;
+  }
+
+  private static boolean followsMacroName(PsiBuilder builder, int position) {
+    int i = skipBack(builder, position - 1);
+    if (rawTokenAt(builder, i) == ErlangTypes.ERL_SINGLE_QUOTE) i = skipBack(builder, i - 1);
+    IElementType name = rawTokenAt(builder, i);
+    if (name != ErlangTypes.ERL_ATOM_NAME && name != ErlangTypes.ERL_VAR) return false;
+    i = skipBack(builder, i - 1);
+    if (rawTokenAt(builder, i) == ErlangTypes.ERL_SINGLE_QUOTE) i = skipBack(builder, i - 1);
+    return rawTokenAt(builder, i) == ErlangTypes.ERL_QMARK;
+  }
+
+  private static int skipBack(PsiBuilder builder, int index) {
+    while (index >= 0) {
+      IElementType type = rawTokenAt(builder, index);
+      if (type != TokenType.WHITE_SPACE && !ErlangParserDefinition.COMMENTS.contains(type)) break;
+      index--;
+    }
+    return index;
+  }
+
+  private static @Nullable IElementType rawTokenAt(PsiBuilder builder, int index) {
+    return index < 0 ? null : builder.rawLookup(index - builder.rawTokenIndex());
   }
 
   public static boolean isInCompletion(PsiBuilder builder_, @SuppressWarnings("UnusedParameters") int level) {

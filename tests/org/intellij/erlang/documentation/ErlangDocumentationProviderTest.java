@@ -23,7 +23,11 @@ import com.intellij.openapi.application.ApplicationManager;
 import com.intellij.openapi.projectRoots.Sdk;
 import com.intellij.openapi.projectRoots.SdkModificator;
 import com.intellij.openapi.roots.JavadocOrderRootType;
+import com.intellij.openapi.roots.LibraryOrderEntry;
+import com.intellij.openapi.roots.ModuleRootModificationUtil;
+import com.intellij.openapi.roots.OrderEntry;
 import com.intellij.openapi.roots.OrderRootType;
+import com.intellij.openapi.roots.libraries.Library;
 import com.intellij.openapi.util.Computable;
 import com.intellij.openapi.vfs.LocalFileSystem;
 import com.intellij.openapi.vfs.VirtualFile;
@@ -33,6 +37,7 @@ import com.intellij.psi.PsiReference;
 import com.intellij.testFramework.LightProjectDescriptor;
 import com.intellij.testFramework.fixtures.DefaultLightProjectDescriptor;
 import com.intellij.usageView.UsageViewTypeLocation;
+import com.sun.net.httpserver.HttpServer;
 import org.intellij.erlang.psi.ErlangFunction;
 import org.intellij.erlang.psi.ErlangModule;
 import org.intellij.erlang.psi.ErlangTypeDefinition;
@@ -44,7 +49,12 @@ import org.jetbrains.annotations.Nullable;
 
 import java.io.BufferedReader;
 import java.io.IOException;
+import java.io.OutputStream;
 import java.io.StringReader;
+import java.net.InetSocketAddress;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 
 @SuppressWarnings("ConstantConditions")
@@ -865,6 +875,298 @@ public class ErlangDocumentationProviderTest extends ErlangLightPlatformCodeInsi
     assertInstanceOf(element, ErlangModule.class);
     assertEquals("<pre> Frames are &lt;&lt;Len:16, Data/binary&gt;&gt;.</pre>",
                  myErlangDocProvider.generateDoc(element, null));
+  }
+
+  public void testFunctionDocIgnoresFileHeaderComment() {
+    doTestGenerateDoc("<pre></pre>",
+                      """
+                        %% Copyright (c) 2020 Acme. All rights reserved.
+                        -module(m).
+                        -export([start/0, f/0]).
+                        start() -> ok.
+                        f() -> sta<caret>rt().
+                        """);
+  }
+
+  public void testFunctionDocIgnoresCommentOfRecordAbove() {
+    doTestGenerateDoc("<pre></pre>",
+                      """
+                        -module(m).
+                        -export([foo/0, bar/0]).
+                        foo() -> ba<caret>r().
+                        %% The state of the server.
+                        -record(state, {n}).
+                        bar() -> #state{n = 1}.
+                        """);
+  }
+
+  public void testFunctionDocShowsCommentDirectlyAbove() {
+    doTestGenerateDoc("<pre><b>Comment:</b><br/> Starts it.</pre>",
+                      """
+                        -module(m).
+                        -export([start/0, f/0]).
+                        %% Starts it.
+                        start() -> ok.
+                        f() -> sta<caret>rt().
+                        """);
+  }
+
+  public void testFunctionDocShowsCommentAboveSpec() {
+    doTestGenerateDoc("<pre><b>Specification:</b><br/> start() -> ok<br/><br/><b>Comment:</b><br/> Starts it.<br/> More.</pre>",
+                      """
+                        %% Copyright (c) 2020 Acme. All rights reserved.
+                        -module(m).
+                        -export([start/0, f/0]).
+                        %% Starts it.
+                        %% More.
+                        -spec start() -> ok.
+                        start() -> ok.
+                        f() -> sta<caret>rt().
+                        """);
+  }
+
+  public void testFunctionDocIgnoresCommentAboveDistantSpec() {
+    doTestGenerateDoc("<pre><b>Specification:</b><br/> start() -> ok<br/><br/></pre>",
+                      """
+                        -module(m).
+                        -export([start/0, f/0]).
+                        %% The state of the server.
+                        -spec start() -> ok.
+                        -record(state, {n}).
+                        start() -> #state{n = 1}, ok.
+                        f() -> sta<caret>rt().
+                        """);
+  }
+
+  public void testFunctionDocShowsCommentAboveGroupedSpecs() {
+    doTestGenerateDoc("<pre><b>Specification:</b><br/> foo(a) -> ok<br/><br/><b>Comment:</b><br/> Does foo.</pre>",
+                      """
+                        -module(m).
+                        -export([foo/1, foo/2, f/0]).
+                        %% Does foo.
+                        -spec foo(a) -> ok.
+                        -spec foo(a, b) -> ok.
+                        foo(A) -> foo(A, b).
+                        foo(_A, _B) -> ok.
+                        f() -> fo<caret>o(a).
+                        """);
+  }
+
+  public void testFunctionDocShowsCommentAboveSpecAndCompileAttribute() {
+    doTestGenerateDoc("<pre><b>Specification:</b><br/> foo() -> ok<br/><br/><b>Comment:</b><br/> Does foo.</pre>",
+                      """
+                        -module(m).
+                        -export([foo/0, f/0]).
+                        %% Does foo.
+                        -spec foo() -> ok.
+                        -compile({inline, [foo/0]}).
+                        -dialyzer({nowarn_function, foo/0}).
+                        foo() -> ok.
+                        f() -> fo<caret>o().
+                        """);
+  }
+
+  public void testFunctionDocShowsCommentAboveDocAttribute() {
+    doTestGenerateDoc("<pre><b>Specification:</b><br/> foo() -> ok<br/><br/><b>Comment:</b><br/> Does foo.</pre>",
+                      """
+                        -module(m).
+                        -export([foo/0, f/0]).
+                        %% Does foo.
+                        -doc "Foo.".
+                        -spec foo() -> ok.
+                        foo() -> ok.
+                        f() -> fo<caret>o().
+                        """);
+  }
+
+  public void testDocTextFromCustomHttpDocRoot() throws Exception {
+    List<String> requestedPaths = Collections.synchronizedList(new ArrayList<>());
+    HttpServer server = startDocServer(200, """
+      <html>
+        <h3>MODULE</h3>
+      <p>Custom <a href="other.html">module</a>.</p>
+        <h3>EXPORTS</h3>
+      </html>
+      """, requestedPaths);
+    try {
+      String docRootUrl = "http://127.0.0.1:" + server.getAddress().getPort() + "/otp";
+      ErlangSdkModuleDocProvider provider = new ErlangSdkModuleDocProvider(getProject(), addCustomDocLibrary(docRootUrl));
+      List<String> urls = provider.getExternalDocUrls();
+      assertEquals(List.of(docRootUrl + "/lib/custom-1.0/doc/html/custom.html"), urls);
+      assertSame(urls, provider.getExternalDocUrls());
+      assertEquals("<html>\n" +
+                   ErlangSdkDocProviderBase.HTTP_STYLE +
+                   "<body>\n" +
+                   "  <h3>MODULE</h3><p>Custom <a href=\"psi_element://other\">module</a>.</p>\n" +
+                   "</body></html>\n",
+                   provider.getDocText());
+      assertEquals(List.of("/otp/lib/custom-1.0/doc/html/custom.html"), requestedPaths);
+    }
+    finally {
+      server.stop(0);
+      removeCustomDocLibrary();
+    }
+  }
+
+  public void testDocTextFromCustomHttpDocRootWithoutEntry() throws Exception {
+    List<String> requestedPaths = Collections.synchronizedList(new ArrayList<>());
+    HttpServer server = startDocServer(200, "<html>\n<p>No module section.</p>\n</html>\n", requestedPaths);
+    try {
+      String docRootUrl = "http://127.0.0.1:" + server.getAddress().getPort() + "/otp";
+      ErlangSdkModuleDocProvider provider = new ErlangSdkModuleDocProvider(getProject(), addCustomDocLibrary(docRootUrl));
+      assertNull(provider.getDocText());
+      assertEquals(List.of("/otp/lib/custom-1.0/doc/html/custom.html"), requestedPaths);
+    }
+    finally {
+      server.stop(0);
+      removeCustomDocLibrary();
+    }
+  }
+
+  public void testDocTextFromCustomHttpDocRootThatFails() throws Exception {
+    List<String> requestedPaths = Collections.synchronizedList(new ArrayList<>());
+    HttpServer server = startDocServer(404, "Not found", requestedPaths);
+    try {
+      String docRootUrl = "http://127.0.0.1:" + server.getAddress().getPort() + "/otp";
+      ErlangSdkModuleDocProvider provider = new ErlangSdkModuleDocProvider(getProject(), addCustomDocLibrary(docRootUrl));
+      assertNull(provider.getDocText());
+      assertContainsElements(requestedPaths, "/otp/lib/custom-1.0/doc/html/custom.html");
+    }
+    finally {
+      server.stop(0);
+      removeCustomDocLibrary();
+    }
+  }
+
+  public void testNoDocTextWithoutDocRoots() {
+    myFixture.configureByText("nodoc.erl", "-module(nodoc).\n");
+    ErlangSdkModuleDocProvider provider = new ErlangSdkModuleDocProvider(getProject(), myFixture.getFile().getVirtualFile());
+    assertEmpty(provider.getExternalDocUrls());
+    assertNull(provider.getDocText());
+  }
+
+  public void testRetrieveDocWithoutEntry() throws Exception {
+    assertNull(retrieveDoc("""
+                             -module(test).
+                             test() ->
+                                 lis<caret>ts:foreach(foo, bar).
+                             """,
+                           "<html>\n<p>No module documentation.</p>\n</html>\n"));
+  }
+
+  public void testRetrieveModernDocUntilEndOfPage() throws Exception {
+    assertEquals("<p>List processing functions.</p>\n",
+                 retrieveDoc("""
+                               -module(test).
+                               test() ->
+                                   lis<caret>ts:foreach(foo, bar).
+                               """,
+                             "  <section id=\"moduledoc\">\n<p>List processing functions.</p>\n"));
+  }
+
+  public void testRetrieveModernDocUntilNextDetail() throws Exception {
+    assertEquals("<p>List processing functions.</p>\n",
+                 retrieveDoc("""
+                               -module(test).
+                               test() ->
+                                   lis<caret>ts:foreach(foo, bar).
+                               """,
+                             "  <section id=\"moduledoc\">\n" +
+                             "<p>List processing functions.</p>\n" +
+                             "<section class=\"detail\" id=\"foreach/2\">\n" +
+                             "<p>Documentation for foreach/2.</p>\n"));
+  }
+
+  public void testRetrieveLegacyDocOfProviderWithoutModernDoc() throws Exception {
+    assertEquals("<!-- begin --><p>Legacy documentation.</p>\n",
+                 legacyOnlyDocProvider().retrieveDoc(new BufferedReader(new StringReader(
+                   "<section id=\"moduledoc\">\n" +
+                   "<p>Modern documentation.</p>\n" +
+                   "</section>\n" +
+                   "<!-- begin -->\n" +
+                   "<p>Legacy documentation.</p>\n" +
+                   "<!-- end -->\n" +
+                   "<p>After the entry.</p>\n"))));
+  }
+
+  public void testRetrieveLegacyDocUntilEndOfPage() throws Exception {
+    assertEquals("<!-- begin --><p>Legacy documentation.</p>\n",
+                 legacyOnlyDocProvider().retrieveDoc(new BufferedReader(new StringReader(
+                   "<!-- begin -->\n<p>Legacy documentation.</p>\n"))));
+  }
+
+  @NotNull
+  private ErlangSdkDocProviderBase legacyOnlyDocProvider() {
+    myFixture.configureByText("legacy.erl", "-module(legacy).\n");
+    return new ErlangSdkDocProviderBase(getProject(), myFixture.getFile().getVirtualFile()) {
+      @NotNull
+      @Override
+      protected String getInDocRef() {
+        return "";
+      }
+
+      @Override
+      protected boolean isDocEnd(@NotNull String line) {
+        return line.equals("<!-- end -->");
+      }
+
+      @Override
+      protected boolean isDocBegin(@NotNull String line) {
+        return line.equals("<!-- begin -->");
+      }
+    };
+  }
+
+  @NotNull
+  private static HttpServer startDocServer(int status, @NotNull String body, @NotNull List<String> requestedPaths)
+    throws IOException {
+    HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+    server.createContext("/", exchange -> {
+      requestedPaths.add(exchange.getRequestURI().getPath());
+      byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
+      exchange.getResponseHeaders().add("Content-Type", "text/html; charset=UTF-8");
+      exchange.sendResponseHeaders(status, bytes.length);
+      try (OutputStream out = exchange.getResponseBody()) {
+        out.write(bytes);
+      }
+    });
+    server.start();
+    return server;
+  }
+
+  private static final String CUSTOM_DOC_LIBRARY = "customDocLib";
+
+  /**
+   * Adds a module library with the sources of the application {@code custom-1.0} and the given documentation root.
+   */
+  @NotNull
+  private VirtualFile addCustomDocLibrary(@NotNull String docRootUrl) {
+    VirtualFile libRoot = LocalFileSystem.getInstance().refreshAndFindFileByPath("testData/documentation/customDocLib/");
+    assertNotNull(libRoot);
+    ModuleRootModificationUtil.updateModel(getModule(), model -> {
+      Library.ModifiableModel library = model.getModuleLibraryTable().createLibrary(CUSTOM_DOC_LIBRARY).getModifiableModel();
+      library.addRoot(libRoot, OrderRootType.SOURCES);
+      library.addRoot(docRootUrl, JavadocOrderRootType.getInstance());
+      library.commit();
+    });
+    VirtualFile file = libRoot.findFileByRelativePath("custom-1.0/src/custom.erl");
+    assertNotNull(file);
+    return file;
+  }
+
+  private void removeCustomDocLibrary() {
+    ModuleRootModificationUtil.updateModel(getModule(), model -> {
+      for (OrderEntry entry : model.getOrderEntries()) {
+        if (entry instanceof LibraryOrderEntry libraryEntry && CUSTOM_DOC_LIBRARY.equals(libraryEntry.getLibraryName())) {
+          model.removeOrderEntry(entry);
+        }
+      }
+    });
+  }
+
+  private void doTestGenerateDoc(@NotNull String expected, @NotNull String text) {
+    PsiElement element = resolveElementAtCaret(text);
+    assertEquals(expected, myErlangDocProvider.generateDoc(element, null));
   }
 
   @NotNull
