@@ -21,6 +21,7 @@ import com.intellij.psi.PsiElement;
 import com.intellij.psi.util.PsiTreeUtil;
 import org.intellij.erlang.bif.ErlangOperatorTable;
 import org.intellij.erlang.psi.*;
+import org.intellij.erlang.psi.impl.ErlangMacroResolve;
 import org.intellij.erlang.psi.impl.ErlangPsiImplUtil;
 import org.intellij.erlang.sdk.ErlangSdkRelease;
 import org.intellij.erlang.sdk.ErlangSdkType;
@@ -214,16 +215,23 @@ public class ErlangIllegalGuardInspection extends ErlangInspectionBase {
   }
 
   static boolean isLocalOrImportedFromOtherThanErlang(@NotNull ErlangFile file, @NotNull String name, int arity) {
-    if (file.getFunction(name, arity) != null || isImportedFromOtherThanErlang(file, name, arity)) return true;
+    if (file.getFunction(name, arity) != null || isImportedFromOtherThanErlang(file, null, name, arity)) return true;
     for (ErlangFile included : ErlangPsiImplUtil.getIncludedFiles(file)) {
-      if (included.getFunction(name, arity) != null || isImportedFromOtherThanErlang(included, name, arity)) return true;
+      ErlangFunction function = included.getFunction(name, arity);
+      if (function != null && !ErlangMacroResolve.isSkippedInHeader(file, function) ||
+          isImportedFromOtherThanErlang(included, file, name, arity)) {
+        return true;
+      }
     }
     return false;
   }
 
-  private static boolean isImportedFromOtherThanErlang(@NotNull ErlangFile file, @NotNull String name, int arity) {
+  /** With a module, an import of a header that the module skips ({@link ErlangMacroResolve#isSkippedInHeader}) does not count. */
+  private static boolean isImportedFromOtherThanErlang(@NotNull ErlangFile file, @Nullable ErlangFile module, @NotNull String name, int arity) {
     for (ErlangImportFunction importFunction : file.getImportedFunctions()) {
       if (!name.equals(ErlangPsiImplUtil.getName(importFunction)) || arity != ErlangPsiImplUtil.getArity(importFunction)) continue;
+      ErlangAttribute attribute = PsiTreeUtil.getParentOfType(importFunction, ErlangAttribute.class);
+      if (module != null && attribute != null && ErlangMacroResolve.isSkippedInHeader(module, attribute)) continue;
       ErlangImportDirective directive = PsiTreeUtil.getParentOfType(importFunction, ErlangImportDirective.class);
       ErlangModuleRef moduleRef = directive != null ? directive.getModuleRef() : null;
       if (moduleRef == null || !"erlang".equals(ErlangPsiImplUtil.getName(moduleRef.getQAtom()))) return true;
