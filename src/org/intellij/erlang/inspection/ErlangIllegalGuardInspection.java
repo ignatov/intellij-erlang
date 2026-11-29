@@ -205,7 +205,7 @@ public class ErlangIllegalGuardInspection extends ErlangInspectionBase {
       else if (ErlangPsiImplUtil.isMsTransformPseudoFunctionCall(o, functionName, functionArity)) {
         return;
       }
-      else if (!isAllowedInGuard(functionPresentation, o)) {
+      else if (isAutoImportOff(file, functionName, functionArity) || !isAllowedInGuard(functionPresentation, o)) {
         registerProblem(myHolder, o, ERROR);
       }
       else {
@@ -222,6 +222,15 @@ public class ErlangIllegalGuardInspection extends ErlangInspectionBase {
       if (moduleRef == null || !"erlang".equals(ErlangPsiImplUtil.getName(moduleRef.getQAtom()))) return true;
     }
     return false;
+  }
+
+  // -compile(no_auto_import) leaves a bare call to a BIF undefined unless -import(erlang, ...) brings it back
+  static boolean isAutoImportOff(@NotNull ErlangFile file, @NotNull String name, int arity) {
+    if (!file.isNoAutoImport(name, arity)) return false;
+    for (ErlangImportFunction importFunction : file.getImportedFunctions()) {
+      if (name.equals(ErlangPsiImplUtil.getName(importFunction)) && arity == ErlangPsiImplUtil.getArity(importFunction)) return false;
+    }
+    return true;
   }
 
   private static boolean isAllowedInGuard(@NotNull String functionPresentation, @NotNull PsiElement call) {
