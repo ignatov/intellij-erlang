@@ -29,7 +29,9 @@ import org.intellij.erlang.statistics.ErlangUsageCounters;
 import org.jetbrains.annotations.NotNull;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 
 public class ErlangRemoveDuplicateFunctionExportFix extends ErlangQuickFixBase {
@@ -49,6 +51,7 @@ public class ErlangRemoveDuplicateFunctionExportFix extends ErlangQuickFixBase {
     PsiFile file = function.getContainingFile();
     if (!(file instanceof ErlangFile)) return;
     List<PsiElement> toDelete = new ArrayList<>();
+    Map<PsiElement, PsiElement> lastOfRange = new HashMap<>();
     for (ErlangAttribute attribute : ((ErlangFile) file).getAttributes()) {
       ErlangExport export = attribute.getExport();
       ErlangExportFunctions exportFunctions = export != null ? export.getExportFunctions() : null;
@@ -57,6 +60,7 @@ public class ErlangRemoveDuplicateFunctionExportFix extends ErlangQuickFixBase {
       for (PsiElement child = exportFunctions.getFirstChild(); child != null; child = child.getNextSibling()) {
         children.add(child);
       }
+      List<PsiElement> original = new ArrayList<>(children);
       List<PsiElement> removed = new ArrayList<>();
       for (ErlangExportFunction ef : exportFunctions.getExportFunctionList()) {
         if (ef != function && Objects.equals(ErlangDuplicateFunctionExportInspection.getSignature(ef), signature)) {
@@ -71,13 +75,26 @@ public class ErlangRemoveDuplicateFunctionExportFix extends ErlangQuickFixBase {
         toDelete.add(attribute);
       }
       else {
-        toDelete.addAll(removed);
+        for (int i = 0; i < original.size(); i++) {
+          if (!removed.contains(original.get(i))) continue;
+          int last = i;
+          while (last + 1 < original.size() && removed.contains(original.get(last + 1))) last++;
+          toDelete.add(original.get(i));
+          lastOfRange.put(original.get(i), original.get(last));
+          i = last;
+        }
       }
     }
     if (toDelete.isEmpty()) return;
     PostprocessReformattingAspect.getInstance(project).disablePostprocessFormattingInside(() -> {
       for (PsiElement e : toDelete) {
-        e.delete();
+        PsiElement last = lastOfRange.get(e);
+        if (last != null) {
+          e.getParent().deleteChildRange(e, last);
+        }
+        else {
+          e.delete();
+        }
       }
     });
   }
