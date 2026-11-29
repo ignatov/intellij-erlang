@@ -334,8 +334,7 @@ public class ErlangIllegalPatternInspection extends ErlangInspectionBase {
       return ErlangIllegalGuardInspection.isGuardBif(ErlangPsiImplUtil.getName(global.getModuleRef().getQAtom()), presentation, o);
     }
     ErlangFile file = (ErlangFile) o.getContainingFile();
-    return file.getFunction(name, arity) == null &&
-           !ErlangIllegalGuardInspection.isImportedFromOtherThanErlang(file, name, arity) &&
+    return !ErlangIllegalGuardInspection.isLocalOrImportedFromOtherThanErlang(file, name, arity) &&
            ErlangIllegalGuardInspection.isGuardBif(null, presentation, o);
   }
 

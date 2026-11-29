@@ -198,8 +198,7 @@ public class ErlangIllegalGuardInspection extends ErlangInspectionBase {
       String functionPresentation = ErlangPsiImplUtil.createFunctionPresentation(functionName, functionArity);
 
       ErlangFile file = (ErlangFile) o.getContainingFile();
-      if (file.getFunction(functionName, functionArity) != null ||
-          isImportedFromOtherThanErlang(file, functionName, functionArity)) {
+      if (isLocalOrImportedFromOtherThanErlang(file, functionName, functionArity)) {
         registerProblem(myHolder, o, "Call to local/imported function " + functionPresentation + " is illegal in guard");
       }
       else if (ErlangPsiImplUtil.isMsTransformPseudoFunctionCall(o, functionName, functionArity)) {
@@ -214,7 +213,15 @@ public class ErlangIllegalGuardInspection extends ErlangInspectionBase {
     }
   }
 
-  static boolean isImportedFromOtherThanErlang(@NotNull ErlangFile file, @NotNull String name, int arity) {
+  static boolean isLocalOrImportedFromOtherThanErlang(@NotNull ErlangFile file, @NotNull String name, int arity) {
+    if (file.getFunction(name, arity) != null || isImportedFromOtherThanErlang(file, name, arity)) return true;
+    for (ErlangFile included : ErlangPsiImplUtil.getIncludedFiles(file)) {
+      if (included.getFunction(name, arity) != null || isImportedFromOtherThanErlang(included, name, arity)) return true;
+    }
+    return false;
+  }
+
+  private static boolean isImportedFromOtherThanErlang(@NotNull ErlangFile file, @NotNull String name, int arity) {
     for (ErlangImportFunction importFunction : file.getImportedFunctions()) {
       if (!name.equals(ErlangPsiImplUtil.getName(importFunction)) || arity != ErlangPsiImplUtil.getArity(importFunction)) continue;
       ErlangImportDirective directive = PsiTreeUtil.getParentOfType(importFunction, ErlangImportDirective.class);
