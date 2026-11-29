@@ -209,12 +209,12 @@ public final class ErlangMacroResolve {
   }
 
   /**
-   * Whether epp skips a function or an {@code -import} attribute of a header of the module when it compiles the module,
-   * as {@link #preferActiveBranch} decides it: it is in a skipped branch, or its header is included only from skipped
-   * branches.
+   * Whether epp surely reads a function or an {@code -import} attribute of a header of the module when it compiles the
+   * module, as {@link #preferActiveBranch} decides it: it is in a taken branch of a header included from a taken branch.
+   * A branch that is skipped or that cannot be decided gives false.
    */
-  public static boolean isSkippedInHeader(@NotNull ErlangFile module, @NotNull PsiElement functionOrImport) {
-    return functionBranchStates(module).getOrDefault(functionOrImport, INACTIVE) == INACTIVE;
+  public static boolean isTakenInHeader(@NotNull ErlangFile module, @NotNull PsiElement functionOrImport) {
+    return functionBranchStates(module).getOrDefault(functionOrImport, INACTIVE) == ACTIVE;
   }
 
   private static @NotNull Map<PsiElement, Integer> functionBranchStates(@NotNull ErlangFile module) {

@@ -218,7 +218,7 @@ public class ErlangIllegalGuardInspection extends ErlangInspectionBase {
     if (file.getFunction(name, arity) != null || isImportedFromOtherThanErlang(file, null, name, arity)) return true;
     for (ErlangFile included : ErlangPsiImplUtil.getIncludedFiles(file)) {
       ErlangFunction function = included.getFunction(name, arity);
-      if (function != null && !ErlangMacroResolve.isSkippedInHeader(file, function) ||
+      if (function != null && ErlangMacroResolve.isTakenInHeader(file, function) ||
           isImportedFromOtherThanErlang(included, file, name, arity)) {
         return true;
       }
@@ -226,12 +226,12 @@ public class ErlangIllegalGuardInspection extends ErlangInspectionBase {
     return false;
   }
 
-  /** With a module, an import of a header that the module skips ({@link ErlangMacroResolve#isSkippedInHeader}) does not count. */
+  /** With a module, an import of a header counts only in a branch that the module surely takes ({@link ErlangMacroResolve#isTakenInHeader}). */
   private static boolean isImportedFromOtherThanErlang(@NotNull ErlangFile file, @Nullable ErlangFile module, @NotNull String name, int arity) {
     for (ErlangImportFunction importFunction : file.getImportedFunctions()) {
       if (!name.equals(ErlangPsiImplUtil.getName(importFunction)) || arity != ErlangPsiImplUtil.getArity(importFunction)) continue;
       ErlangAttribute attribute = PsiTreeUtil.getParentOfType(importFunction, ErlangAttribute.class);
-      if (module != null && attribute != null && ErlangMacroResolve.isSkippedInHeader(module, attribute)) continue;
+      if (module != null && (attribute == null || !ErlangMacroResolve.isTakenInHeader(module, attribute))) continue;
       ErlangImportDirective directive = PsiTreeUtil.getParentOfType(importFunction, ErlangImportDirective.class);
       ErlangModuleRef moduleRef = directive != null ? directive.getModuleRef() : null;
       if (moduleRef == null || !"erlang".equals(ErlangPsiImplUtil.getName(moduleRef.getQAtom()))) return true;
