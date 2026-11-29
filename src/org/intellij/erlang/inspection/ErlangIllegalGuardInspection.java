@@ -292,7 +292,7 @@ public class ErlangIllegalGuardInspection extends ErlangInspectionBase {
   }
 
   // is_record(X, r) with a record name is a record test, which erlc accepts in a guard even under no_auto_import
-  private static boolean isRecordTest(@NotNull ErlangFunctionCallExpression call) {
+  static boolean isRecordTest(@NotNull ErlangFunctionCallExpression call) {
     List<ErlangExpression> arguments = call.getArgumentList().getExpressionList();
     if (!"is_record".equals(call.getName()) || arguments.size() != 2) return false;
     ErlangMaxExpression record = ObjectUtils.tryCast(arguments.get(1), ErlangMaxExpression.class);

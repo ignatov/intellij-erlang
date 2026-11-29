@@ -182,4 +182,10 @@ public class Erlang27HighlightingTest extends ErlangHighlightingTestBase {
     myFixture.enableInspections(ErlangIllegalPatternInspection.class);
     myFixture.checkHighlighting(true, false, false);
   }
+
+  public void testIllegalPatternNoAutoImportIsRecord() {
+    myFixture.configureByFile("IllegalPatternNoAutoImportIsRecord.erl");
+    myFixture.enableInspections(ErlangIllegalPatternInspection.class);
+    myFixture.checkHighlighting(true, false, false);
+  }
 }
