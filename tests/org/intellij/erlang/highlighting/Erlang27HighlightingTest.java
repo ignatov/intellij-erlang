@@ -132,6 +132,13 @@ public class Erlang27HighlightingTest extends ErlangHighlightingTestBase {
     myFixture.checkHighlighting(true, false, false);
   }
 
+  // issue 1805: no_auto_import without an import leaves abs/1 undefined, so erlc says "illegal guard expression"
+  public void testIllegalGuardNoAutoImportWithoutImport() {
+    myFixture.configureByFile("IllegalGuardNoAutoImportWithoutImport.erl");
+    myFixture.enableInspections(ErlangIllegalGuardInspection.class);
+    myFixture.checkHighlighting(true, false, false);
+  }
+
   // issue 1771: ceil/1, floor/1, min/2 and max/2 are guard BIFs in a binary segment size and a map key pattern
   public void testIllegalPatternSizeGuardBifs() {
     myFixture.configureByFile("IllegalPatternSizeGuardBifs.erl");
