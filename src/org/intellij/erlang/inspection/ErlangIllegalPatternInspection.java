@@ -335,6 +335,7 @@ public class ErlangIllegalPatternInspection extends ErlangInspectionBase {
     }
     ErlangFile file = (ErlangFile) o.getContainingFile();
     return !ErlangIllegalGuardInspection.isLocalOrImportedFromOtherThanErlang(file, name, arity) &&
+           (!ErlangIllegalGuardInspection.isAutoImportOff(file, name, arity) || ErlangIllegalGuardInspection.isRecordTest(o)) &&
            ErlangIllegalGuardInspection.isGuardBif(null, presentation, o);
   }
 

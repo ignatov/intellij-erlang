@@ -20,6 +20,7 @@ import com.intellij.codeInspection.ProblemDescriptor;
 import com.intellij.openapi.project.Project;
 import com.intellij.psi.PsiElement;
 import com.intellij.psi.PsiReference;
+import com.intellij.psi.impl.source.PostprocessReformattingAspect;
 import com.intellij.psi.util.PsiTreeUtil;
 import org.intellij.erlang.psi.ErlangRecordDefinition;
 import org.intellij.erlang.psi.ErlangRecordExpression;
@@ -28,6 +29,7 @@ import org.intellij.erlang.psi.ErlangTypedRecordFields;
 import org.intellij.erlang.psi.impl.ErlangElementFactory;
 import org.intellij.erlang.statistics.ErlangUsageCounters;
 import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
 
 import java.util.List;
 
@@ -65,13 +67,30 @@ public class ErlangIntroduceRecordFieldFix extends ErlangQuickFixBase {
               fields.addRangeAfter(comma, newField, lastField);
             }
             else {
-              fields.addAfter(comma, lastField);
-              PsiElement addedField = fields.addAfter(newField, lastComment);
-              fields.addBefore(ErlangElementFactory.createWhitespaceFromText(project, "\n"), addedField);
+              String indent = getLineIndent(lastField);
+              Runnable insert = () -> {
+                fields.addAfter(comma, lastField);
+                PsiElement addedField = fields.addAfter(newField, lastComment);
+                fields.addBefore(ErlangElementFactory.createWhitespaceFromText(project, "\n" + (indent != null ? indent : "")), addedField);
+              };
+              if (indent != null) {
+                PostprocessReformattingAspect.getInstance(project).disablePostprocessFormattingInside(insert);
+              }
+              else {
+                insert.run();
+              }
             }
           }
         }
       }
     }
+  }
+
+  @Nullable
+  private static String getLineIndent(@NotNull PsiElement element) {
+    String text = element.getContainingFile().getText();
+    int offset = element.getTextRange().getStartOffset();
+    String indent = text.substring(text.lastIndexOf('\n', offset - 1) + 1, offset);
+    return indent.isBlank() ? indent : null;
   }
 }
