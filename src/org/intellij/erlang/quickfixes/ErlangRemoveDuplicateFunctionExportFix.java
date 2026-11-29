@@ -94,11 +94,15 @@ public class ErlangRemoveDuplicateFunctionExportFix extends ErlangQuickFixBase {
     }
     else {
       int prev = skipWhiteSpacesAndComments(children, index, -1);
-      if (isComma(children, prev)) {
-        if (prev < index - 1 && children.get(index - 1) instanceof PsiWhiteSpace && !(children.get(index - 2) instanceof PsiComment)) {
-          removed.add(children.remove(index - 1));
-          index--;
-        }
+      boolean lineBreakAfter = index + 1 < children.size() && children.get(index + 1) instanceof PsiWhiteSpace &&
+                               children.get(index + 1).textContains('\n');
+      boolean comma = isComma(children, prev);
+      if (children.get(index - 1) instanceof PsiWhiteSpace &&
+          (lineBreakAfter || comma && !(children.get(index - 2) instanceof PsiComment))) {
+        removed.add(children.remove(index - 1));
+        index--;
+      }
+      if (comma) {
         removed.add(children.remove(prev));
         index--;
       }

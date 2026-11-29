@@ -156,6 +156,7 @@ public class ErlangFunctionFixesTest extends ErlangQuickFixTestBase {
   public void testDuplicateExportCommaFirst() { doTest("Remove duplicate export"); }
   public void testDuplicateExportCommentBeforeComma() { doTest("Remove duplicate export"); }
   public void testDuplicateExportLastEntryOnOwnLine() { doTest("Remove duplicate export"); }
+  public void testDuplicateExportLastEntryAfterComment() { doTest("Remove duplicate export"); }
   public void testDuplicateExportPreviewOfRemovedEntry() throws IOException { doTestPreview("duplicateExportKeepsOtherLists"); }
   public void testDuplicateExportPreviewOfRemovedAttribute() throws IOException { doTestPreview("oneDuplicateExport1"); }
 
