@@ -145,6 +145,24 @@ public class Erlang27HighlightingTest extends ErlangHighlightingTestBase {
     myFixture.checkHighlighting(true, false, false);
   }
 
+  public void testIllegalGuardNoAutoImportIsRecord() {
+    myFixture.configureByFile("IllegalGuardNoAutoImportIsRecord.erl");
+    myFixture.enableInspections(ErlangIllegalGuardInspection.class);
+    myFixture.checkHighlighting(true, false, false);
+  }
+
+  public void testIllegalGuardNoAutoImportHeaderImport() {
+    myFixture.configureByFiles("IllegalGuardNoAutoImportHeaderImport.erl", "IllegalGuardNoAutoImportHeaderImport.hrl");
+    myFixture.enableInspections(ErlangIllegalGuardInspection.class, ErlangIllegalPatternInspection.class);
+    myFixture.checkHighlighting(true, false, false);
+  }
+
+  public void testIllegalGuardNoAutoImportInBranch() {
+    myFixture.configureByFile("IllegalGuardNoAutoImportInBranch.erl");
+    myFixture.enableInspections(ErlangIllegalGuardInspection.class);
+    myFixture.checkHighlighting(true, false, false);
+  }
+
   // issue 1771: ceil/1, floor/1, min/2 and max/2 are guard BIFs in a binary segment size and a map key pattern
   public void testIllegalPatternSizeGuardBifs() {
     myFixture.configureByFile("IllegalPatternSizeGuardBifs.erl");
