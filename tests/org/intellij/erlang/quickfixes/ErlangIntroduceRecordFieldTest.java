@@ -44,6 +44,7 @@ public class ErlangIntroduceRecordFieldTest extends ErlangQuickFixTestBase {
   public void testMultilineWithTrailingComment() { doIntroduceRecordFieldTest(); }
   public void testMultilineWithCommentLine() { doIntroduceRecordFieldTest(); }
   public void testAlignedFieldsWithTrailingComment() { doIntroduceRecordFieldTest(); }
+  public void testTabIndentWithTrailingComment() { doIntroduceRecordFieldTest(); }
 
   private void doIntroduceRecordFieldTest() { doTest("Introduce record field"); }
 }
