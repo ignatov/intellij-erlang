@@ -117,6 +117,20 @@ public class ErlangMacroLayerRenameTest extends ErlangLightPlatformCodeInsightFi
                 "greet2.erl", "  hello().", "  hello2().");
   }
 
+  /**
+   * #1819: the macro argument names both two/0 (made by the macro) and the callee of two(1), which a plain clause
+   * makes two/1. Renaming from the argument renames both arities: the export, the call two() and the plain clause.
+   * Expected test failure until #1819 is fixed: only two/1 and the argument are renamed, and erlc then reports
+   * "function two/0 undefined" at the export and at the call.
+   */
+  public void testFunctionNamedInMacroArgumentWithAPlainClauseOfAnotherArity() throws Exception {
+    myOriginal.put("two.erl", read(Paths.get("testData/macroLayer/nav", "two.erl")));
+    myFiles.put("two.erl", myFixture.addFileToProject("nav/two.erl", myOriginal.get("two.erl")));
+    rename("two.erl", "?TWO(two)", 6, "three");
+    assertTexts("two.erl", "-export([two/0", "-export([three/0", "two.erl", "?TWO(two).", "?TWO(three).",
+                "two.erl", "two(_) -> ok.", "three(_) -> ok.", "two.erl", "go() -> two().", "go() -> three().");
+  }
+
   // ------------------------------------------------------------------------------------------------ header used by two files
 
   public void testFunctionNamedInHeaderMacroBody() {
