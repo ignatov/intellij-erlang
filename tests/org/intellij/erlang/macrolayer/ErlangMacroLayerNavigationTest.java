@@ -260,4 +260,14 @@ public class ErlangMacroLayerNavigationTest extends ErlangLightPlatformCodeInsig
     addGreetAndCaller();
     assertEquals("caller.erl:4:hello greet.erl:11:hello greet.erl:2:hello", usages(startAt("greet.erl", "hello(),", 0)));
   }
+
+  /** #1608: highlighting a remote call into a module that uses no macro does not load that module's tree. */
+  public void testRemoteCallIntoPlainModuleLeavesItsTreeUnloaded() {
+    PsiFile plain = myFixture.addFileToProject("nav/plain.erl", "-module(plain).\n-export([f/0]).\nf() -> ok.\n");
+    PsiFile caller = myFixture.addFileToProject("nav/caller2.erl", "-module(caller2).\n-export([go/0]).\ngo() -> plain:f().\n");
+    assertFalse(((com.intellij.psi.impl.source.PsiFileImpl)plain).isContentsLoaded());
+    myFixture.configureFromExistingVirtualFile(caller.getVirtualFile());
+    myFixture.doHighlighting();
+    assertFalse("plain.erl was parsed", ((com.intellij.psi.impl.source.PsiFileImpl)plain).isContentsLoaded());
+  }
 }

@@ -17,6 +17,7 @@
 package org.intellij.erlang.psi.impl;
 
 import com.intellij.openapi.project.Project;
+import com.intellij.openapi.util.text.StringUtil;
 import com.intellij.psi.*;
 import com.intellij.psi.search.GlobalSearchScope;
 import com.intellij.psi.util.PsiTreeUtil;
@@ -185,8 +186,11 @@ public class ErlangFunctionReferenceImpl extends ErlangPsiPolyVariantCachingRefe
   @Override
   protected boolean preferLayerAnswer(@NotNull PsiElement masterAnswer) {
     if (!ErlangMacroLayer.isEnabled() || !(masterAnswer instanceof ErlangFunction)) return false;
+    PsiFile target = masterAnswer.getContainingFile();
     boolean topLevel = getElement().getParent() instanceof ErlangGlobalFunctionCallExpression
-                       ? masterAnswer.getParent() instanceof ErlangFile
+                       // only a file that uses a macro can have a split form: a plain module's tree stays unloaded
+                       ? masterAnswer.getParent() == target && target != null &&
+                         StringUtil.contains(target.getViewProvider().getContents(), "?")
                        : masterAnswer.getParent() == getElement().getContainingFile();
     return topLevel && ErlangMacroLayer.continuesASplitForm(masterAnswer);
   }
