@@ -48,9 +48,11 @@ public class ErlangIndentProcessor {
     ERL_OP_EQ, ERL_OP_EXL, ERL_OP_LT_MINUS, ERL_ANDALSO, ERL_ORELSE
   );
   private final ErlangCodeStyleSettings myErlangSettings;
+  private final int myTabSize;
 
-  public ErlangIndentProcessor(@NotNull ErlangCodeStyleSettings erlangSettings) {
+  public ErlangIndentProcessor(@NotNull ErlangCodeStyleSettings erlangSettings, int tabSize) {
     myErlangSettings = erlangSettings;
+    myTabSize = Math.max(tabSize, 1);
   }
 
   public Indent getChildIndent(ASTNode node, int binaryExpressionIndex) {
@@ -145,7 +147,8 @@ public class ErlangIndentProcessor {
       return Indent.getNormalIndent();
     }
     if (parentType == ERL_FUNCTION && (elementType == ERL_DOT || elementType == ERL_SEMI) && isPrecededByComma(node)) {
-      return Indent.getNormalIndent();
+      int column = getColumnOfExpressionBeforePrecedingComma(node);
+      return column > 0 ? Indent.getSpaceIndent(column) : Indent.getNormalIndent();
     }
     return Indent.getNoneIndent();
   }
@@ -155,11 +158,35 @@ public class ErlangIndentProcessor {
    * of a clause body is being typed.
    */
   private static boolean isPrecededByComma(@NotNull ASTNode node) {
+    return getPrecedingComma(node) != null;
+  }
+
+  @Nullable
+  private static PsiElement getPrecedingComma(@NotNull ASTNode node) {
     PsiElement prevLeaf = PsiTreeUtil.prevVisibleLeaf(node.getPsi());
     while (prevLeaf instanceof PsiComment) {
       prevLeaf = PsiTreeUtil.prevVisibleLeaf(prevLeaf);
     }
-    return prevLeaf != null && prevLeaf.getNode().getElementType() == ERL_COMMA;
+    return prevLeaf != null && prevLeaf.getNode().getElementType() == ERL_COMMA ? prevLeaf : null;
+  }
+
+  /**
+   * The column of the expression before the comma that the node follows, as {@code ok} in {@code ok,<caret>.}, when
+   * the expression starts a line, or -1. A case, begin or try before the node may still be open, so the column of
+   * the innermost body that holds the comma is measured instead of derived from the function.
+   */
+  private int getColumnOfExpressionBeforePrecedingComma(@NotNull ASTNode node) {
+    PsiElement comma = getPrecedingComma(node);
+    PsiElement expression = comma != null ? PsiTreeUtil.skipWhitespacesAndCommentsBackward(comma) : null;
+    if (!(expression instanceof ErlangExpression) || !startsLine(expression.getNode())) return -1;
+    PsiElement whiteSpace = PsiTreeUtil.prevLeaf(expression);
+    if (whiteSpace == null) return -1;
+    String text = whiteSpace.getText();
+    int column = 0;
+    for (int i = text.lastIndexOf('\n') + 1; i < text.length(); i++) {
+      column = text.charAt(i) == '\t' ? (column / myTabSize + 1) * myTabSize : column + 1;
+    }
+    return column;
   }
 
   /**
