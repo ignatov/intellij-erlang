@@ -113,8 +113,6 @@ CharLiteral = \$ {CharLiteralChar} | \$
 ESC = "\\" ( \^ [^] | [^\^] )
 /* Only a control name follows \^ here, so the BadCaret rules below end at the first \^ that has none */
 STRICT_ESC = "\\" ( \^ {ControlName} | [^\^] )
-/* ~B and ~S sigils are verbatim, so \^ does not take the next character there */
-VERBATIM_ESC = "\\" [^]
 CHAR = {ESC} | [^\'\"\\]
 STRING_BAD1 = \" ({CHAR} | \') *
 /* A \^ before a character that is not a control name ends an unterminated literal there, as in erl_scan of OTP 26+ */
@@ -137,29 +135,30 @@ EmptyAtom = ''
 Variable = (_ {NameChars}) | ({ErlangUppercase} {NameChars})
 
 /* Sigil support (OTP 27+) */
+/* Sigils with the prefixes ~, ~b and ~s take escapes; in the verbatim ~B and ~S a backslash is an ordinary character */
 /* Sigil with double-quoted string delimiter */
-SigilDoubleQuoteString = "~" [bs]? \" ([^\\\"] | {ESC})* \" | "~" [BS] \" ([^\\\"] | {VERBATIM_ESC})* \"
+SigilDoubleQuoteString = "~" [bs]? \" ([^\\\"] | {ESC})* \" | "~" [BS] \" [^\"]* \"
 /* Sigil with triple-quoted string delimiter */
 SigilTripleQuoteString = "~" [bBsS]? \"\"\" ([^\"] ([^\"] | \"[^\"] | \"\"[^\"])*)? \"\"\"
 SigilMultiQuoteStringStart = "~" [bBsS]? \"\"\"\"+
 /* Sigil with single-quote delimiter */
-SigilSingleQuoteString = "~" [bs]? \' ([^\\\'] | {ESC})* \' | "~" [BS] \' ([^\\\'] | {VERBATIM_ESC})* \'
+SigilSingleQuoteString = "~" [bs]? \' ([^\\\'] | {ESC})* \' | "~" [BS] \' [^\']* \'
 /* Sigil with parentheses delimiter */
-SigilParenString = "~" [bs]? \( ([^\\\)] | {ESC})* \) | "~" [BS] \( ([^\\\)] | {VERBATIM_ESC})* \)
+SigilParenString = "~" [bs]? \( ([^\\\)] | {ESC})* \) | "~" [BS] \( [^\)]* \)
 /* Sigil with brackets delimiter */
-SigilBracketString = "~" [bs]? \[ ([^\\\]] | {ESC})* \] | "~" [BS] \[ ([^\\\]] | {VERBATIM_ESC})* \]
+SigilBracketString = "~" [bs]? \[ ([^\\\]] | {ESC})* \] | "~" [BS] \[ [^\]]* \]
 /* Sigil with braces delimiter; the } of a \x{...} escape does not end it */
-SigilBraceString = "~" [bs]? \{ ([^\\\}] | {ESC} | {HexEscape})* \} | "~" [BS] \{ ([^\\\}] | {VERBATIM_ESC})* \}
+SigilBraceString = "~" [bs]? \{ ([^\\\}] | {ESC} | {HexEscape})* \} | "~" [BS] \{ [^\}]* \}
 /* Sigil with angle brackets delimiter */
-SigilAngleString = "~" [bs]? \< ([^\\\>] | {ESC})* \> | "~" [BS] \< ([^\\\>] | {VERBATIM_ESC})* \>
+SigilAngleString = "~" [bs]? \< ([^\\\>] | {ESC})* \> | "~" [BS] \< [^\>]* \>
 /* Sigil with slash delimiter */
-SigilSlashString = "~" [bs]? \/ ([^\\\\/] | {ESC})* \/ | "~" [BS] \/ ([^\\\\/] | {VERBATIM_ESC})* \/
+SigilSlashString = "~" [bs]? \/ ([^\\\\/] | {ESC})* \/ | "~" [BS] \/ [^\/]* \/
 /* Sigil with pipe delimiter */
-SigilPipeString = "~" [bs]? \| ([^\\\|] | {ESC})* \| | "~" [BS] \| ([^\\\|] | {VERBATIM_ESC})* \|
+SigilPipeString = "~" [bs]? \| ([^\\\|] | {ESC})* \| | "~" [BS] \| [^\|]* \|
 /* Sigil with backtick delimiter */
-SigilBacktickString = "~" [bs]? \` ([^\\\`] | {ESC})* \` | "~" [BS] \` ([^\\\`] | {VERBATIM_ESC})* \`
+SigilBacktickString = "~" [bs]? \` ([^\\\`] | {ESC})* \` | "~" [BS] \` [^\`]* \`
 /* Sigil with hash delimiter */
-SigilHashString = "~" [bs]? "#" ([^\\#] | {ESC})* "#" | "~" [BS] "#" ([^\\#] | {VERBATIM_ESC})* "#"
+SigilHashString = "~" [bs]? "#" ([^\\#] | {ESC})* "#" | "~" [BS] "#" [^#]* "#"
 
 SigilDoubleQuoteBadCaret = "~" [bs]? \" ([^\\\"] | {STRICT_ESC})* {BadCaret}
 SigilSingleQuoteBadCaret = "~" [bs]? \' ([^\\\'] | {STRICT_ESC})* {BadCaret}

@@ -50,6 +50,7 @@ public final class ErlangStubChanges {
     "#1122 lexer escape and number fixes",
     "#1561 ?MODULE as the module of a remote type",
     "#1669 reserved words and variable-like names as OTP 29 record names",
+    "#1115 a backslash in ~B and ~S sigils no longer escapes the closing delimiter",
   };
 
   private ErlangStubChanges() {
