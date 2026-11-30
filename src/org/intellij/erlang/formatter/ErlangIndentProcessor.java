@@ -22,6 +22,7 @@ import com.intellij.psi.PsiComment;
 import com.intellij.psi.PsiElement;
 import com.intellij.psi.PsiWhiteSpace;
 import com.intellij.psi.TokenType;
+import com.intellij.psi.codeStyle.CommonCodeStyleSettings;
 import com.intellij.psi.formatter.FormatterUtil;
 import com.intellij.psi.tree.IElementType;
 import com.intellij.psi.util.PsiTreeUtil;
@@ -48,8 +49,10 @@ public class ErlangIndentProcessor {
     ERL_OP_EQ, ERL_OP_EXL, ERL_OP_LT_MINUS, ERL_ANDALSO, ERL_ORELSE
   );
   private final ErlangCodeStyleSettings myErlangSettings;
+  private final CommonCodeStyleSettings mySettings;
 
-  public ErlangIndentProcessor(@NotNull ErlangCodeStyleSettings erlangSettings) {
+  public ErlangIndentProcessor(@NotNull CommonCodeStyleSettings settings, @NotNull ErlangCodeStyleSettings erlangSettings) {
+    mySettings = settings;
     myErlangSettings = erlangSettings;
   }
 
@@ -114,6 +117,10 @@ public class ErlangIndentProcessor {
       }
       if (elementType == ERL_OF || elementType == ERL_CATCH || elementType == ERL_ELSE || elementType == ERL_AFTER || elementType == ERL_END ||
         elementType == ERL_TRY_CLAUSES || elementType == ERL_FUN_CLAUSES) {
+        if (elementType == ERL_END) {
+          Indent bodyIndent = getIndentOfBodyBeforeEnd(node);
+          if (bodyIndent != null) return bodyIndent;
+        }
         return myErlangSettings.INDENT_RELATIVE ? Indent.getSpaceIndent(0, true) : Indent.getNoneIndent();
       }
       if (parentType == ERL_CASE_EXPRESSION && elementType != ERL_CASE) {
@@ -151,15 +158,42 @@ public class ErlangIndentProcessor {
   }
 
   /**
+   * Indent of the body that a trailing comma before {@code end} belongs to, as in {@code a -> ok,<caret>end}
+   * while the next expression of a body is being typed; {@code null} if no comma of a body comes before it.
+   */
+  @Nullable
+  private Indent getIndentOfBodyBeforeEnd(@NotNull ASTNode end) {
+    PsiElement comma = getPrecedingComma(end);
+    ASTNode body = comma != null ? comma.getParent().getNode() : null;
+    IElementType bodyType = body != null ? body.getElementType() : null;
+    boolean relative = myErlangSettings.INDENT_RELATIVE;
+    if (bodyType == ERL_CLAUSE_BODY && body.getTreeParent() != null && startsLine(body.getTreeParent())) {
+      // the clause body is indented once from the clause, which is indented once from the expression
+      CommonCodeStyleSettings.IndentOptions options = mySettings.getRootSettings().getIndentOptionsByFile(end.getPsi().getContainingFile());
+      return Indent.getSpaceIndent(2 * options.INDENT_SIZE, relative);
+    }
+    if (bodyType == ERL_CLAUSE_BODY || bodyType == ERL_BEGIN_END_BODY || bodyType == ERL_TRY_EXPRESSIONS_CLAUSE ||
+        bodyType == ERL_MAYBE_MATCH_EXPRS) {
+      return Indent.getNormalIndent(relative);
+    }
+    return null;
+  }
+
+  /**
    * Whether the code before the node ends with a comma, as in {@code ok,<caret>.} while the next expression
    * of a clause body is being typed.
    */
   private static boolean isPrecededByComma(@NotNull ASTNode node) {
+    return getPrecedingComma(node) != null;
+  }
+
+  @Nullable
+  private static PsiElement getPrecedingComma(@NotNull ASTNode node) {
     PsiElement prevLeaf = PsiTreeUtil.prevVisibleLeaf(node.getPsi());
     while (prevLeaf instanceof PsiComment) {
       prevLeaf = PsiTreeUtil.prevVisibleLeaf(prevLeaf);
     }
-    return prevLeaf != null && prevLeaf.getNode().getElementType() == ERL_COMMA;
+    return prevLeaf != null && prevLeaf.getNode().getElementType() == ERL_COMMA ? prevLeaf : null;
   }
 
   /**

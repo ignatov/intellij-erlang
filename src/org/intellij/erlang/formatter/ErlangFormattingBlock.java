@@ -102,7 +102,7 @@ public class ErlangFormattingBlock extends AbstractBlock {
     mySettings = settings;
     myErlangSettings = erlangSettings;
     mySpacingBuilder = spacingBuilder;
-    myIndent = new ErlangIndentProcessor(erlangSettings).getChildIndent(node, binaryExpressionIndex);
+    myIndent = new ErlangIndentProcessor(settings, erlangSettings).getChildIndent(node, binaryExpressionIndex);
   }
 
   @Override
