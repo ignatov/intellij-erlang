@@ -16,15 +16,11 @@
 
 package org.intellij.erlang.psi.impl;
 
-import com.intellij.openapi.module.Module;
-import com.intellij.openapi.module.ModuleUtilCore;
-import com.intellij.openapi.project.Project;
 import com.intellij.psi.PsiElement;
-import com.intellij.psi.search.GlobalSearchScope;
-import com.intellij.psi.search.ProjectAndLibrariesScope;
 import com.intellij.util.ArrayUtil;
 import com.intellij.util.containers.ContainerUtil;
 import org.intellij.erlang.index.ErlangModuleIndex;
+import org.intellij.erlang.psi.ErlangFile;
 import org.intellij.erlang.psi.ErlangModule;
 import org.intellij.erlang.psi.ErlangQAtom;
 import org.jetbrains.annotations.NotNull;
@@ -39,7 +35,7 @@ public class ErlangModuleReferenceImpl extends ErlangQAtomBasedReferenceImpl {
   @Override
   public PsiElement resolveInner() {
     // the index order, the one the function of a remote call resolves by, so that dup and f of dup:f() pick one copy
-    List<ErlangModule> modules = ErlangModuleIndex.getModulesByName(myElement.getProject(), myReferenceName, getSearchScope());
+    List<ErlangModule> modules = ContainerUtil.mapNotNull(ErlangModuleIndex.getFilesByName(myElement, myReferenceName), ErlangFile::getModule);
     return ContainerUtil.getFirstItem(modules);
   }
 
@@ -47,13 +43,5 @@ public class ErlangModuleReferenceImpl extends ErlangQAtomBasedReferenceImpl {
   @Override
   public Object @NotNull [] getVariants() {
     return ArrayUtil.EMPTY_OBJECT_ARRAY;
-  }
-
-  @NotNull
-  private GlobalSearchScope getSearchScope() {
-    Project project = myElement.getProject();
-    Module module = ModuleUtilCore.findModuleForPsiElement(myElement);
-    return module != null ? module.getModuleWithDependenciesAndLibrariesScope(true) :
-           new ProjectAndLibrariesScope(project);
   }
 }

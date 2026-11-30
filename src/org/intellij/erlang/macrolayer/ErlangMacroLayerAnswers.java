@@ -4,7 +4,6 @@ import com.intellij.openapi.progress.ProgressManager;
 import com.intellij.openapi.util.TextRange;
 import com.intellij.openapi.util.text.StringUtil;
 import com.intellij.psi.*;
-import com.intellij.psi.search.GlobalSearchScope;
 import com.intellij.psi.util.PsiTreeUtil;
 import java.util.*;
 import org.intellij.erlang.ErlangTypes;
@@ -377,7 +376,7 @@ final class ErlangMacroLayerAnswers {
     if (!(element.getParent() instanceof ErlangGlobalFunctionCallExpression g)) return null;
     ErlangQAtom moduleAtom = g.getModuleRef().getQAtom();
     String moduleName = ErlangPsiImplUtil.getName(moduleAtom);
-    for (ErlangFile target : ErlangModuleIndex.getFilesByName(file.getProject(), moduleName, GlobalSearchScope.allScope(file.getProject()))) {
+    for (ErlangFile target : ErlangModuleIndex.getFilesByName(element, moduleName)) {
       ErlangMacroLayerLog.query("remote", file.getName());
       Copy copy = ErlangMacroLayer.getCopy(target, "remote");
       if (copy == null) continue;

@@ -16,14 +16,18 @@
 
 package org.intellij.erlang.index;
 
+import com.intellij.openapi.module.Module;
+import com.intellij.openapi.module.ModuleUtilCore;
 import com.intellij.openapi.project.Project;
 import com.intellij.openapi.roots.ProjectFileIndex;
 import com.intellij.openapi.roots.ProjectRootManager;
 import com.intellij.openapi.vfs.VfsUtilCore;
 import com.intellij.openapi.vfs.VirtualFile;
+import com.intellij.psi.PsiElement;
 import com.intellij.psi.PsiFile;
 import com.intellij.psi.PsiManager;
 import com.intellij.psi.search.GlobalSearchScope;
+import com.intellij.psi.search.ProjectAndLibrariesScope;
 import com.intellij.util.Function;
 import com.intellij.util.containers.ContainerUtil;
 import com.intellij.util.indexing.*;
@@ -91,6 +95,20 @@ public class ErlangModuleIndex extends ScalarIndexExtension<String> {
   @NotNull
   public static List<ErlangFile> getFilesByName(@NotNull Project project, @NotNull String name, @NotNull GlobalSearchScope searchScope) {
     return getByName(project, name, searchScope, erlangFile -> erlangFile);
+  }
+
+  // the files of module name as a reference in context sees them: those of the context's IDE module with its dependencies
+  // and libraries first, then those of the rest of the project; the module and the function of a remote call
+  // both look here, so that they pick one copy (#1690)
+  @NotNull
+  public static List<ErlangFile> getFilesByName(@NotNull PsiElement context, @NotNull String name) {
+    Project project = context.getProject();
+    Module module = ModuleUtilCore.findModuleForPsiElement(context);
+    GlobalSearchScope preferred = module != null ? module.getModuleWithDependenciesAndLibrariesScope(true) :
+                                  new ProjectAndLibrariesScope(project);
+    Set<ErlangFile> result = new LinkedHashSet<>(getFilesByName(project, name, preferred));
+    result.addAll(getFilesByName(project, name, GlobalSearchScope.allScope(project)));
+    return new ArrayList<>(result);
   }
 
   @NotNull
