@@ -16,24 +16,41 @@
 
 package org.intellij.erlang.compilation;
 
+import com.intellij.compiler.server.BuildManager;
+import com.intellij.compiler.server.CompileServerPlugin;
 import com.intellij.openapi.application.ApplicationManager;
+import com.intellij.openapi.compiler.CompileContext;
+import com.intellij.openapi.compiler.CompileScope;
+import com.intellij.openapi.compiler.CompilerMessageCategory;
+import com.intellij.openapi.module.Module;
 import com.intellij.openapi.module.ModuleType;
+import com.intellij.openapi.roots.ModuleRootManager;
+import com.intellij.openapi.util.JDOMUtil;
 import com.intellij.openapi.util.ThrowableComputable;
 import com.intellij.openapi.util.io.FileUtil;
 import com.intellij.openapi.vfs.VfsUtil;
 import com.intellij.openapi.vfs.VirtualFile;
+import com.intellij.testFramework.ExtensionTestUtil;
 import com.intellij.testFramework.JavaModuleTestCase;
 import com.intellij.testFramework.PsiTestUtil;
 import com.intellij.util.containers.ContainerUtil;
+import com.intellij.util.xmlb.XmlSerializer;
+import org.intellij.erlang.configuration.ErlangCompilerSettings;
+import org.intellij.erlang.jps.builder.ErlangBuilderUtil;
 import org.intellij.erlang.jps.builder.ErlangFileDescriptor;
+import org.intellij.erlang.jps.builder.ErlangProjectBuildOrder;
 import org.intellij.erlang.module.ErlangModuleType;
 import org.jetbrains.annotations.NotNull;
 
 import java.io.File;
 import java.io.IOException;
+import java.lang.reflect.Proxy;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 public class ErlangDependenciesResolutionTest extends JavaModuleTestCase {
   @Override
@@ -276,6 +293,128 @@ public class ErlangDependenciesResolutionTest extends JavaModuleTestCase {
     for (String largeModule : ContainerUtil.append(largeModules, "lpt.erl")) {
       assertTrue(files.toString(), files.indexOf("q.erl") < files.indexOf(largeModule));
     }
+  }
+
+  public void testExecuteWithoutErlangModules() {
+    List<String> messages = new ArrayList<>();
+    assertTrue(new ErlangPrepareDependenciesCompileTask().execute(createCompileContext(messages)));
+    assertEmpty(messages);
+  }
+
+  public void testExecuteWithoutBuildProcessPlugin() {
+    ExtensionTestUtil.maskExtensions(CompileServerPlugin.EP_NAME, List.of(), getTestRootDisposable());
+    List<String> messages = new ArrayList<>();
+    assertFalse(new ErlangPrepareDependenciesCompileTask().execute(createCompileContext(messages, myModule)));
+    assertOrderedEquals(messages, "ERROR: The Erlang plugin does not register its build process plugin, " +
+                                  "so Erlang modules can't be compiled. Reinstall the Erlang plugin.");
+  }
+
+  public void testExecuteReportsCyclicDependency() throws IOException {
+    File buildOrderFile = getBuildOrderFile();
+    FileUtil.delete(buildOrderFile);
+    List<String> messages = new ArrayList<>();
+    assertFalse(new ErlangPrepareDependenciesCompileTask().execute(createCompileContext(messages, myModule)));
+    assertEquals(messages.toString(), 1, messages.size());
+    Matcher matcher = Pattern.compile("ERROR: Cyclic erlang module dependency detected. Check files (.+) and (.+) " +
+                                      "or their dependencies\\(parse_transform, behaviour, include\\)").matcher(messages.get(0));
+    assertTrue(messages.get(0), matcher.matches());
+    List<String> cycle = List.of("module1.erl", "behaviour1.erl", "module2.erl");
+    String first = new File(matcher.group(1)).getName();
+    String last = new File(matcher.group(2)).getName();
+    assertContainsElements(cycle, first, last);
+    assertFalse(first, first.equals(last));
+    assertFalse(buildOrderFile.exists());
+  }
+
+  public void testExecuteWritesBuildOrder() throws Exception {
+    File buildOrderFile = getBuildOrderFile();
+    FileUtil.delete(buildOrderFile);
+    try {
+      List<String> messages = new ArrayList<>();
+      assertTrue(new ErlangPrepareDependenciesCompileTask().execute(createCompileContext(messages, myModule)));
+      assertEmpty(messages);
+      ErlangProjectBuildOrder buildOrder = XmlSerializer.deserialize(JDOMUtil.load(buildOrderFile.toPath()), ErlangProjectBuildOrder.class);
+      List<String> files = ContainerUtil.map(getModulePaths(buildOrder.myErlangFiles), path -> new File(path).getName());
+      assertOrderedEquals(files, "pt.erl", "m.erl");
+      Map<String, List<String>> dependencies = getDependencies(buildOrder.myErlangFiles);
+      assertEmpty(dependencies.get("pt.erl"));
+      assertOrderedEquals(dependencies.get("m.erl"), "pt.erl");
+    }
+    finally {
+      FileUtil.delete(buildOrderFile);
+    }
+  }
+
+  public void testExecuteReportsUnwritableBuildOrder() throws IOException {
+    // A file in place of the builder directory makes writing the build order fail.
+    File builderDirectory = getBuildOrderFile().getParentFile();
+    FileUtil.delete(builderDirectory);
+    FileUtil.writeToFile(builderDirectory, "");
+    try {
+      List<String> messages = new ArrayList<>();
+      assertTrue(new ErlangPrepareDependenciesCompileTask().execute(createCompileContext(messages, myModule)));
+      assertOrderedEquals(messages, "WARNING: Failed to submit dependencies info to compiler.");
+      assertTrue(builderDirectory.isFile());
+    }
+    finally {
+      FileUtil.delete(builderDirectory);
+    }
+  }
+
+  public void testExecuteDelegatesToRebar() throws IOException {
+    VirtualFile contentRoot = ModuleRootManager.getInstance(myModule).getContentRoots()[0];
+    FileUtil.writeToFile(new File(contentRoot.getPath(), "rebar.config"), "{erl_opts, [debug_info]}.\n");
+    VfsUtil.markDirtyAndRefresh(false, true, true, contentRoot);
+    File buildOrderFile = getBuildOrderFile();
+    FileUtil.delete(buildOrderFile);
+    ErlangCompilerSettings compilerSettings = ErlangCompilerSettings.getInstance(myProject);
+    compilerSettings.setUseRebarCompilerEnabled(true);
+    try {
+      // The modules form a cycle, which the build order would report: rebar orders them itself.
+      List<String> messages = new ArrayList<>();
+      assertTrue(new ErlangPrepareDependenciesCompileTask().execute(createCompileContext(messages, myModule)));
+      assertEmpty(messages);
+      assertFalse(buildOrderFile.exists());
+    }
+    finally {
+      compilerSettings.setUseRebarCompilerEnabled(false);
+    }
+  }
+
+  public void testCyclicDependencyExceptionWithoutCycle() {
+    ErlangPrepareDependenciesCompileTask.CyclicDependencyFoundException e =
+      new ErlangPrepareDependenciesCompileTask.CyclicDependencyFoundException(null);
+    assertEquals("", e.getFirstFileInCycle());
+    assertEquals("", e.getLastFileInCycle());
+  }
+
+  @NotNull
+  private File getBuildOrderFile() {
+    File projectSystemDirectory = BuildManager.getInstance().getProjectSystemDirectory(myProject);
+    return new File(new File(projectSystemDirectory, ErlangBuilderUtil.BUILDER_DIRECTORY), ErlangBuilderUtil.BUILD_ORDER_FILE_NAME);
+  }
+
+  @NotNull
+  private CompileContext createCompileContext(@NotNull List<String> messages, @NotNull Module... modules) {
+    CompileScope scope = (CompileScope)Proxy.newProxyInstance(getClass().getClassLoader(), new Class<?>[]{CompileScope.class}, (proxy, method, args) -> {
+      if (method.getName().equals("getAffectedModules")) return modules;
+      throw new UnsupportedOperationException(method.toString());
+    });
+    return (CompileContext)Proxy.newProxyInstance(getClass().getClassLoader(), new Class<?>[]{CompileContext.class}, (proxy, method, args) -> {
+      switch (method.getName()) {
+        case "getProject":
+          return myProject;
+        case "getCompileScope":
+          return scope;
+        case "addMessage":
+          if (args.length == 5 && args[0] instanceof CompilerMessageCategory) {
+            messages.add(args[0] + ": " + args[1]);
+            return null;
+          }
+        default:
+          throw new UnsupportedOperationException(method.toString());
+      }
+    });
   }
 
   private void writeAboveSizeLimit(String fileName, String text) throws IOException {
