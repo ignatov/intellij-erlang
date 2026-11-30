@@ -16,9 +16,7 @@
 
 package org.intellij.erlang.psi.impl;
 
-import com.intellij.openapi.project.Project;
 import com.intellij.psi.*;
-import com.intellij.psi.search.GlobalSearchScope;
 import com.intellij.psi.util.PsiTreeUtil;
 import com.intellij.util.ArrayUtil;
 import com.intellij.util.IncorrectOperationException;
@@ -172,9 +170,8 @@ public class ErlangFunctionReferenceImpl extends ErlangPsiPolyVariantCachingRefe
   }
 
   private Collection<ErlangFunction> getErlangFunctionsFromModule(String moduleFileName) {
-    Project project = getElement().getProject();
     Collection<ErlangFunction> result = new ArrayList<>();
-    for (ErlangFile file : ErlangModuleIndex.getFilesByName(project, moduleFileName, GlobalSearchScope.allScope(project))) {
+    for (ErlangFile file : ErlangModuleIndex.getFilesByName(getElement(), moduleFileName)) {
       result.addAll(file.getFunctionsByName(myReferenceName));
     }
     return result;
@@ -206,9 +203,8 @@ public class ErlangFunctionReferenceImpl extends ErlangPsiPolyVariantCachingRefe
 
   @Nullable
   private ErlangFunction getExternalFunction(@NotNull String moduleFileName) {
-    Project project = getElement().getProject();
     List<ErlangFunction> result = new ArrayList<>();
-    for (ErlangFile file : ErlangModuleIndex.getFilesByName(project, moduleFileName, GlobalSearchScope.allScope(project))) {
+    for (ErlangFile file : ErlangModuleIndex.getFilesByName(getElement(), moduleFileName)) {
       ContainerUtil.addAllNotNull(result, file.getFunction(myReferenceName, myArity));
       ContainerUtil.addIfNotNull(result, ErlangMacroResolve.preferActiveBranch(
         file, ErlangPsiImplUtil.getErlangFunctionsFromIncludes(file, false, myReferenceName, myArity)));

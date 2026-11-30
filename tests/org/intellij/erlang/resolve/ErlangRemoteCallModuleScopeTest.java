@@ -39,7 +39,9 @@ public class ErlangRemoteCallModuleScopeTest extends JavaModuleTestCase {
   public void testOnlyInModuleNotDependedOn() throws Exception {
     Module caller = createErlangModule("caller");
     createErlangModule("other");
-    doTest(caller);
+    String path = doTest(caller);
+    // a module the caller does not depend on is still found
+    assertTrue(path, path != null && path.endsWith("/src/dup.erl"));
   }
 
   public void testCopiesInDependencyAndInModuleNotDependedOn() throws Exception {
@@ -47,10 +49,13 @@ public class ErlangRemoteCallModuleScopeTest extends JavaModuleTestCase {
     createErlangModule("other");
     Module dependency = createErlangModule("dependency");
     ModuleRootModificationUtil.addDependency(caller, dependency);
-    doTest(caller);
+    String path = doTest(caller);
+    // the copy in the caller's dependency comes before the one in a module the caller does not depend on
+    assertTrue(path, path != null && path.endsWith("/src/sub/dup.erl"));
   }
 
-  private void doTest(@NotNull Module caller) {
+  @Nullable
+  private String doTest(@NotNull Module caller) {
     VirtualFile root = ArrayUtil.getFirstElement(ModuleRootManager.getInstance(caller).getContentRoots());
     assertNotNull(root);
     VirtualFile callerFile = root.findFileByRelativePath("src/caller.erl");
@@ -62,6 +67,7 @@ public class ErlangRemoteCallModuleScopeTest extends JavaModuleTestCase {
     String functionPath = resolvedPath(file.findReferenceAt(text.indexOf(":f(") + 1));
     assertEquals("module name resolves to " + modulePath + ", function name to " + functionPath,
                  functionPath, modulePath);
+    return modulePath;
   }
 
   @Nullable
