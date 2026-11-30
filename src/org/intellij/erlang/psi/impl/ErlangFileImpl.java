@@ -492,7 +492,7 @@ public class ErlangFileImpl extends PsiFileBase implements ErlangFile, PsiNameId
         int functionArity = getArity(ObjectUtils.tryCast(exprs.get(1), ErlangMaxExpression.class));
         if (functionName == null || functionArity == -1) return;
 
-        result.add(createFunctionPresentation(functionName, functionArity));
+        result.add(createFunctionPresentation(functionName, functionArity, o.getProject()));
       }
     });
     return result;

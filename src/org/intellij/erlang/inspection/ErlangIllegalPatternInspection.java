@@ -296,7 +296,7 @@ public class ErlangIllegalPatternInspection extends ErlangInspectionBase {
   private static boolean isGuardBifCall(@NotNull ErlangFunctionCallExpression o) {
     String name = o.getName();
     int arity = o.getArgumentList().getExpressionList().size();
-    String presentation = ErlangPsiImplUtil.createFunctionPresentation(name, arity);
+    String presentation = ErlangPsiImplUtil.createFunctionPresentation(name, arity, o.getProject());
     if (o.getParent() instanceof ErlangGlobalFunctionCallExpression global) {
       return ErlangIllegalGuardInspection.isGuardBif(ErlangPsiImplUtil.getName(global.getModuleRef().getQAtom()), presentation);
     }

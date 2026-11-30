@@ -29,6 +29,6 @@ public class ErlangNamesValidator implements NamesValidator {
 
   @Override
   public boolean isIdentifier(@NotNull String name, Project project) {
-    return ErlangPsiImplUtil.toAtomName(name) != null;
+    return ErlangPsiImplUtil.toAtomName(name, project) != null;
   }
 }

@@ -75,7 +75,7 @@ public class ErlangCreateFunctionQuickFix implements IntentionAction, LocalQuick
     Template template = templateManager.createTemplate("", "");
     template.setToReformat(true);
     template.addTextSegment("\n\n");
-    template.addTextSegment(myFunctionText.getName() + "(");
+    template.addTextSegment(myFunctionText.getName(project) + "(");
 
     List<String> arguments = myFunctionText.getArguments();
     int arity = arguments.size();
@@ -104,7 +104,7 @@ public class ErlangCreateFunctionQuickFix implements IntentionAction, LocalQuick
 
   public interface FunctionTextProvider {
     @NotNull
-    String getName();
+    String getName(@NotNull Project project);
 
     @NotNull
     List<String> getArguments();
@@ -121,8 +121,8 @@ public class ErlangCreateFunctionQuickFix implements IntentionAction, LocalQuick
     }
 
     @NotNull
-    public String getName() {
-      return Objects.requireNonNullElse(ErlangPsiImplUtil.toAtomName(myName), myName);
+    public String getName(@NotNull Project project) {
+      return Objects.requireNonNullElse(ErlangPsiImplUtil.toAtomName(myName, project), myName);
     }
 
     @NotNull

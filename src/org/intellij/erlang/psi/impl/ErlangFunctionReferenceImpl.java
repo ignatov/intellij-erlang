@@ -227,7 +227,7 @@ public class ErlangFunctionReferenceImpl extends ErlangPsiPolyVariantCachingRefe
 
   @Override
   public String getSignature() {
-    return ErlangPsiImplUtil.createFunctionPresentation(myReferenceName, myArity);
+    return ErlangPsiImplUtil.createFunctionPresentation(myReferenceName, myArity, getElement().getProject());
   }
 
   @Override

@@ -60,7 +60,7 @@ public class ErlangRenameInputValidator implements RenameInputValidator {
         return true;
       }
       else if (o instanceof ErlangQAtom || o instanceof ErlangFunction || o instanceof ErlangRecordDefinition || o instanceof ErlangModule) {
-        String atomName = ErlangPsiImplUtil.toAtomName(s);
+        String atomName = ErlangPsiImplUtil.toAtomName(s, o.getProject());
         if (atomName != null) {
           ErlangElementFactory.createAtomFromText(o.getProject(), atomName);
           if (o instanceof ErlangModule) {

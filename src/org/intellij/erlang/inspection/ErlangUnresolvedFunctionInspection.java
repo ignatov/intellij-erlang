@@ -19,6 +19,7 @@ package org.intellij.erlang.inspection;
 import com.intellij.codeInspection.LocalInspectionToolSession;
 import com.intellij.codeInspection.LocalQuickFix;
 import com.intellij.codeInspection.ProblemsHolder;
+import com.intellij.openapi.project.Project;
 import com.intellij.psi.PsiElement;
 import com.intellij.psi.PsiReference;
 import com.intellij.psi.SmartPointerManager;
@@ -59,7 +60,7 @@ public class ErlangUnresolvedFunctionInspection extends ErlangInspectionBase {
 
         String name = call.getName();
         int arity = call.getArgumentList().getExpressionList().size();
-        String presentation = ErlangPsiImplUtil.createFunctionPresentation(name, arity);
+        String presentation = ErlangPsiImplUtil.createFunctionPresentation(name, arity, call.getProject());
         String fixMessage = "Create Function " + (moduleRef != null ? moduleRef.getText() + ":" : "") + presentation;
 
         LocalQuickFix[] fixes = parent instanceof ErlangGenericFunctionCallExpression ||
@@ -108,7 +109,7 @@ public class ErlangUnresolvedFunctionInspection extends ErlangInspectionBase {
         String name = r.getName();
         if (arity < 0 || name == null) return;
 
-        String functionPresentation = ErlangPsiImplUtil.createFunctionPresentation(name, arity);
+        String functionPresentation = ErlangPsiImplUtil.createFunctionPresentation(name, arity, what.getProject());
         String fixMessage = "Create Function " + functionPresentation;
 
         LocalQuickFix[] qfs = PsiTreeUtil.getNextSiblingOfType(what, ErlangModuleRef.class) != null ?
@@ -126,11 +127,11 @@ public class ErlangUnresolvedFunctionInspection extends ErlangInspectionBase {
     return new ErlangCreateFunctionQuickFix(fixMessage, new FunctionTextProvider() {
       @NotNull
       @Override
-      public String getName() {
+      public String getName(@NotNull Project project) {
         ErlangFunctionCallExpression call = myPointer.getElement();
         assert call != null;
         String name = call.getName();
-        return Objects.requireNonNullElse(ErlangPsiImplUtil.toAtomName(name), name);
+        return Objects.requireNonNullElse(ErlangPsiImplUtil.toAtomName(name, project), name);
       }
 
       @NotNull

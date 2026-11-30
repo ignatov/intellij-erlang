@@ -104,10 +104,10 @@ public class ErlangPsiImplUtil {
 
   @NotNull
   private static final Pattern ATOM_PATTERN = Pattern.compile("[a-z][a-zA-Z_@0-9]*");
-  // the reserved words of Erlang, which an atom must quote
+  // the reserved words of Erlang, which an atom must quote; maybe is reserved only from OTP 25 (isReservedWord)
   private static final Set<String> RESERVED_WORDS = Set.of(
     "after", "and", "andalso", "band", "begin", "bnot", "bor", "bsl", "bsr", "bxor", "case", "catch", "cond", "div",
-    "else", "end", "fun", "if", "let", "maybe", "not", "of", "or", "orelse", "receive", "rem", "try", "when", "xor");
+    "else", "end", "fun", "if", "let", "not", "of", "or", "orelse", "receive", "rem", "try", "when", "xor");
   private static final Pattern DECIMAL_WITH_SEPARATORS = Pattern.compile("[0-9]+(_[0-9]+)*");
   @NotNull
   private static final Pattern QUOTED_ATOM_NAME = Pattern.compile("(\\\\\\^.|\\\\.|[^'])*"); //see https://github.com/rvirding/leex/blob/master/examples/erlang_scan.xrl
@@ -1149,7 +1149,7 @@ public class ErlangPsiImplUtil {
   // one document change and one commit for all the clause names: a PSI replace per clause checks the whole file
   // and adds a reformat range each time, which makes a function with many clauses take quadratic time (#1580)
   private static boolean renameAtomsInDocument(@Nullable PsiFile file, @NotNull List<ErlangAtom> atoms, @NotNull String newName) {
-    String text = toAtomName(newName);
+    String text = file != null ? toAtomName(newName, file.getProject()) : null;
     if (file == null || atoms.size() < 2 || text == null) return false;
     PsiDocumentManager manager = PsiDocumentManager.getInstance(file.getProject());
     Document document = manager.getDocument(file);
@@ -1641,7 +1641,7 @@ public class ErlangPsiImplUtil {
 
   @NotNull
   public static ErlangAtom setName(@NotNull ErlangAtom atom, @NotNull String newName) {
-    String text = toAtomName(newName);
+    String text = toAtomName(newName, atom.getProject());
     assert text != null;
     ErlangAtom newAtom = ErlangElementFactory.createAtomFromText(atom.getProject(), text);
     return (ErlangAtom) atom.replace(newAtom);
@@ -1649,21 +1649,37 @@ public class ErlangPsiImplUtil {
 
   @Nullable
   public static String toAtomName(@NotNull String maybeUnquotedAtomName) {
-    ThreeState t = atomNameRequiresQuotes(maybeUnquotedAtomName);
+    return toAtomName(maybeUnquotedAtomName, null);
+  }
+
+  // the project gives the release of its Erlang SDK, as the lexer reads it; without a project maybe is quoted, which is
+  // valid on every release
+  @Nullable
+  public static String toAtomName(@NotNull String maybeUnquotedAtomName, @Nullable Project project) {
+    ThreeState t = atomNameRequiresQuotes(maybeUnquotedAtomName, project);
     return t == ThreeState.YES ? '\'' + maybeUnquotedAtomName + '\'' : t == ThreeState.NO ? maybeUnquotedAtomName : null;
   }
 
   public static boolean needQuotation(@NotNull String atomName) {
-    return atomNameRequiresQuotes(atomName) == ThreeState.YES;
+    return needQuotation(atomName, null);
+  }
+
+  public static boolean needQuotation(@NotNull String atomName, @Nullable Project project) {
+    return atomNameRequiresQuotes(atomName, project) == ThreeState.YES;
+  }
+
+  private static boolean isReservedWord(@NotNull String atomName, @Nullable Project project) {
+    if ("maybe".equals(atomName)) return project == null || ErlangSdkType.getRelease(project).erlangFeatureMaybe();
+    return RESERVED_WORDS.contains(atomName);
   }
 
   @NotNull
-  private static ThreeState atomNameRequiresQuotes(@NotNull String atomName) {
+  private static ThreeState atomNameRequiresQuotes(@NotNull String atomName, @Nullable Project project) {
     try {
       //check if it's a regular atom
       Matcher matcher = ATOM_PATTERN.matcher(atomName);
       if (matcher.matches()) {
-        return RESERVED_WORDS.contains(atomName) ? ThreeState.YES : ThreeState.NO;
+        return isReservedWord(atomName, project) ? ThreeState.YES : ThreeState.NO;
       }
       //check if it's a quoted atom name
       matcher = QUOTED_ATOM_NAME.matcher(atomName);
@@ -1876,27 +1892,32 @@ public class ErlangPsiImplUtil {
 
   @NotNull
   public static String createFunctionPresentation(@NotNull ErlangAtomWithArityExpression function) {
-    return createFunctionPresentation(getName(function.getQAtom()), getArity(function.getInteger()));
+    return createFunctionPresentation(getName(function.getQAtom()), getArity(function.getInteger()), function.getProject());
   }
 
   @NotNull
   public static String createFunctionClausePresentation(@NotNull ErlangFunctionClause clause) {
-    return createFunctionPresentation(getName(clause.getQAtom()), calculateFunctionClauseArity(clause));
+    return createFunctionPresentation(getName(clause.getQAtom()), calculateFunctionClauseArity(clause), clause.getProject());
   }
 
   @NotNull
   public static String createFunctionPresentation(@NotNull ErlangFunction function) {
-    return createFunctionPresentation(function.getName(), function.getArity());
+    return createFunctionPresentation(function.getName(), function.getArity(), function.getProject());
   }
 
   @NotNull
   public static String createFunctionPresentation(@NotNull ErlangImportFunction function) {
-    return createFunctionPresentation(getName(function), getArity(function));
+    return createFunctionPresentation(getName(function), getArity(function), function.getProject());
   }
 
   @NotNull
   public static String createFunctionPresentation(@NotNull String functionName, int arity) {
-    return toAtomName(functionName) + "/" + arity;
+    return createFunctionPresentation(functionName, arity, null);
+  }
+
+  @NotNull
+  public static String createFunctionPresentation(@NotNull String functionName, int arity, @Nullable Project project) {
+    return toAtomName(functionName, project) + "/" + arity;
   }
 
   @NotNull

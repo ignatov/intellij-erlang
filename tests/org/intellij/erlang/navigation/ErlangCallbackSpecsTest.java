@@ -42,7 +42,7 @@ public class ErlangCallbackSpecsTest extends ErlangLightPlatformCodeInsightFixtu
     setUpProjectSdk();
   }
 
-  // before OTP 25 maybe is a plain atom: the title of maybe/1 is 'maybe'/1, the callback is written maybe(...)
+  // before OTP 25 maybe is a plain atom: the callback is written maybe(...)
   public void testCallbackNamedMaybeBeforeOtp25() {
     myFixture.addFileToProject("b.erl", """
       -module(b).

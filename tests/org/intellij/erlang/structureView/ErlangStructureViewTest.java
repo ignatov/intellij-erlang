@@ -76,6 +76,16 @@ public class ErlangStructureViewTest extends ErlangLightPlatformCodeInsightFixtu
     assertEquals("'div'/0", provider.getElementInfo(findFunction("div")));
   }
 
+  // without an SDK the release is OTP 25 or later, where maybe is reserved
+  public void testMaybeFunctionNameIsQuotedFromOtp25() {
+    myFixture.configureByText(ErlangFileType.MODULE, """
+      -module(m).
+      -export(['maybe'/1]).
+      'maybe'(_) -> ok.
+      """);
+    assertEquals("'maybe'/1", new ErlangBreadcrumbsProvider().getElementInfo(findFunction("maybe")));
+  }
+
   private ErlangFunction findFunction(String name) {
     for (ErlangFunction function : PsiTreeUtil.findChildrenOfType(myFixture.getFile(), ErlangFunction.class)) {
       if (name.equals(function.getName())) return function;

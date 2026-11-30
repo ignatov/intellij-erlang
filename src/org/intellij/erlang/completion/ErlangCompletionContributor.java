@@ -314,7 +314,7 @@ public class ErlangCompletionContributor extends CompletionContributor {
   }
 
   private static LookupElement createFieldLookupElement(@NotNull Project project, @NotNull String text, boolean withoutEq) {
-    String maybeQuotedText = ErlangPsiImplUtil.needQuotation(text)
+    String maybeQuotedText = ErlangPsiImplUtil.needQuotation(text, project)
                              ? "'" + text + "'"
                              : text;
     return LookupElementBuilder.create(maybeQuotedText)

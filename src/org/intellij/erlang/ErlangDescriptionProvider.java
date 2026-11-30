@@ -105,7 +105,7 @@ public class ErlangDescriptionProvider implements ElementDescriptionProvider {
       // quoted only when the atom needs quotes, as erlc writes it: 'abs'(1) gives abs/1, erlang:'+'(1, 2) gives '+'/2
       // and erlang:'not'(true) gives 'not'/1
       String name = ref.getName();
-      return ErlangPsiImplUtil.toAtomName(name) != null ? ref.getSignature() : name + "/" + ref.getArity();
+      return ErlangPsiImplUtil.toAtomName(name, o.getProject()) != null ? ref.getSignature() : name + "/" + ref.getArity();
     }
     ErlangQAtom qAtom = PsiTreeUtil.getChildOfType(o, ErlangQAtom.class);
     return qAtom != null ? qAtom.getText() : o.getText();

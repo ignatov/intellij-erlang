@@ -175,7 +175,7 @@ public class ErlangIllegalGuardInspection extends ErlangInspectionBase {
       ErlangFunctionCallExpression function = o.getFunctionCallExpression();
       String functionName = function.getName();
       int functionArity = function.getArgumentList().getExpressionList().size();
-      String functionPresentation = ErlangPsiImplUtil.createFunctionPresentation(functionName, functionArity);
+      String functionPresentation = ErlangPsiImplUtil.createFunctionPresentation(functionName, functionArity, o.getProject());
 
       if (!"erlang".equals(moduleName)) {
         registerProblem(myHolder, o, ERROR);
@@ -196,7 +196,7 @@ public class ErlangIllegalGuardInspection extends ErlangInspectionBase {
       }
       String functionName = o.getName();
       int functionArity = o.getArgumentList().getExpressionList().size();
-      String functionPresentation = ErlangPsiImplUtil.createFunctionPresentation(functionName, functionArity);
+      String functionPresentation = ErlangPsiImplUtil.createFunctionPresentation(functionName, functionArity, o.getProject());
 
       ErlangFile file = (ErlangFile) o.getContainingFile();
       if (file.getFunction(functionName, functionArity) != null ||

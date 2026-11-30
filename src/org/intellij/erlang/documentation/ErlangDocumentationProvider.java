@@ -78,7 +78,7 @@ public class ErlangDocumentationProvider extends AbstractDocumentationProvider i
     String info = ErlangPsiImplUtil.createFunctionPresentation(function);
     ErlangModule module = function.getContainingFile() instanceof ErlangFile file ? file.getModule() : null;
     if (module != null) {
-      info = ErlangPsiImplUtil.toAtomName(module.getName()) + ":" + info;
+      info = ErlangPsiImplUtil.toAtomName(module.getName(), function.getProject()) + ":" + info;
     }
     ErlangSpecification spec = function.findSpecification();
     if (spec != null) {

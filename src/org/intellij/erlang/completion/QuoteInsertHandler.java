@@ -54,7 +54,7 @@ public class QuoteInsertHandler extends SingleCharInsertHandler {
 
   public static void process(@NotNull String name, @Nullable String moduleName, @NotNull InsertionContext context) {
     CharSequence text = context.getDocument().getCharsSequence();
-    if (moduleName != null && ErlangPsiImplUtil.needQuotation(moduleName)) {
+    if (moduleName != null && ErlangPsiImplUtil.needQuotation(moduleName, context.getProject())) {
       int startOffset = context.getStartOffset();
       int tailOffset = startOffset + moduleName.length();
       insertQuotes(context, startOffset, tailOffset, isQuoteAt(text, startOffset - 1), isQuoteAt(text, tailOffset));
@@ -68,7 +68,7 @@ public class QuoteInsertHandler extends SingleCharInsertHandler {
     boolean hasOpeningQuote = openingIndex != -1 && openingIndex % 2 == 0;
     // a quote after the name closes it unless it opens a following, closed atom
     boolean hasClosingQuote = closingIndex != -1 && (closingIndex % 2 == 1 || closingIndex == quotes.size() - 1);
-    if (ErlangPsiImplUtil.needQuotation(name) || hasOpeningQuote || hasClosingQuote) {
+    if (ErlangPsiImplUtil.needQuotation(name, context.getProject()) || hasOpeningQuote || hasClosingQuote) {
       tailOffset = insertQuotes(context, startOffset, tailOffset, hasOpeningQuote, hasClosingQuote);
       context.getEditor().getCaretModel().moveToOffset(tailOffset);
       context.setTailOffset(tailOffset);
