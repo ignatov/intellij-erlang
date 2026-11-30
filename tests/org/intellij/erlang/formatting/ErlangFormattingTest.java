@@ -619,6 +619,7 @@ public class ErlangFormattingTest extends ErlangLightPlatformCodeInsightFixtureT
   }
 
   public void testTerminatorOnOwnLine() throws Exception { doTest(); }
+  public void testTrailingCommaBeforeDot() throws Exception { doTest(); }
 
   private void setUpFunctionParametersWrapIfLong() {
     CommonCodeStyleSettings settings = getCommonSettings();
