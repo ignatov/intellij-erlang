@@ -18,6 +18,7 @@ import com.intellij.testFramework.fixtures.DefaultLightProjectDescriptor;
 import com.intellij.usageView.UsageViewTypeLocation;
 import com.intellij.util.indexing.FileBasedIndex;
 import com.intellij.util.indexing.ID;
+import org.intellij.erlang.ErlangTypes;
 import org.intellij.erlang.parser.macro.ErlangMacroExpander;
 import org.intellij.erlang.psi.*;
 import org.intellij.erlang.psi.impl.ErlangElementFactory;
@@ -466,6 +467,27 @@ public class ErlangMacroLayerGateTest extends ErlangLightPlatformCodeInsightFixt
     assertNotSame(q, target);
     assertEquals("made", target.getText());
     assertEquals(at, target.getTextRange().getStartOffset());
+  }
+
+  /** #1820: for a quoted name, {@code ?MK('made name').}, the rename target is the name inside the quotes. */
+  public void testRenameTargetOfQuotedMadeName() throws Exception {
+    ErlangMacroLayer.setEdtBuildForTests(false, getTestRootDisposable());
+    PsiFile file = myFixture.configureByText("rq.erl", """
+      -module(rq).
+      -export(['made name'/0]).
+      -define(MK(N), N() -> ok).
+      ?MK('made name').
+      """);
+    int at = file.getText().indexOf("'made name').");
+    ErlangQAtom q = PsiTreeUtil.getParentOfType(file.findElementAt(at + 1), ErlangQAtom.class);
+    assertNotNull(q);
+    assertNull(ErlangMacroLayer.renameTargetOfMacroToken(q));
+    assertNotNull(LayerTestSupport.inBackground(() -> ErlangMacroLayer.getCopy(file)));
+    PsiElement target = ErlangMacroLayer.renameTargetOfMacroToken(q);
+    assertNotNull(target);
+    assertEquals(ErlangTypes.ERL_ATOM_NAME, target.getNode().getElementType());
+    assertEquals("made name", target.getText());
+    assertEquals(at + 1, target.getTextRange().getStartOffset());
   }
 
   private static PsiErrorElement lastError(PsiFile file) {
