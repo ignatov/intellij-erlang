@@ -1219,7 +1219,7 @@ public final class ErlangMacroLayer {
       return h != null ? h : element;
     }
     if (!(element instanceof ErlangQAtom q) || q.getAtom() == null) return element;
-    PsiElement leaf = PsiTreeUtil.firstChild(q);
+    PsiElement leaf = q.getAtom().getAtomName(); // inside the quotes of a quoted atom (#1820)
     if (leaf == null || !isNameMadeByMacro(leaf)) return element;
     ErlangFile file = ErlangMacroLayerTables.layerFile(leaf);
     if (file == null) return element; // a header body: master's rename and the header targets
