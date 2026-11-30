@@ -326,6 +326,9 @@ public class ErlangFormattingTest extends ErlangLightPlatformCodeInsightFixtureT
   public void testTry4() throws Exception { doEnterTest(); }
   public void testTry5() throws Exception { doEnterTest(); }
   public void testTryBodyComma() throws Exception { doEnterTest(); }
+  public void testEndAfterCommaEnter()                     throws Exception { doEnterTest(); }
+  public void testEndAfterCommaNotRelativeEnter__IR_OFF()  throws Exception { doEnterTest(); }
+  public void testEndAfterCommaIndentSizeEnter()           throws Exception { setIndentSize(4); doEnterTest(); }
   public void testTryBodyComma2() throws Exception { doEnterTest(); }
   public void testTryBodySameLineComma() throws Exception { doEnterTest(); }
   public void testTryBodySameLineComma2() throws Exception { doEnterTest(); }

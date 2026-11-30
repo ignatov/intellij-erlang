@@ -127,6 +127,10 @@ public class ErlangIndentProcessor {
       }
       if (elementType == ERL_OF || elementType == ERL_CATCH || elementType == ERL_ELSE || elementType == ERL_AFTER || elementType == ERL_END ||
         elementType == ERL_TRY_CLAUSES || elementType == ERL_FUN_CLAUSES) {
+        if (elementType == ERL_END) {
+          Indent bodyIndent = getIndentOfBodyBeforeEnd(node);
+          if (bodyIndent != null) return bodyIndent;
+        }
         return myErlangSettings.INDENT_RELATIVE ? Indent.getSpaceIndent(0, true) : Indent.getNoneIndent();
       }
       if (parentType == ERL_CASE_EXPRESSION && elementType != ERL_CASE) {
@@ -162,6 +166,28 @@ public class ErlangIndentProcessor {
       return indent > 0 ? Indent.getSpaceIndent(indent) : Indent.getNormalIndent();
     }
     return Indent.getNoneIndent();
+  }
+
+  /**
+   * Indent of the body that a trailing comma before {@code end} belongs to, as in {@code a -> ok,<caret>end}
+   * while the next expression of a body is being typed; {@code null} if no comma of a body comes before it.
+   */
+  @Nullable
+  private Indent getIndentOfBodyBeforeEnd(@NotNull ASTNode end) {
+    PsiElement comma = getPrecedingComma(end);
+    ASTNode body = comma != null ? comma.getParent().getNode() : null;
+    IElementType bodyType = body != null ? body.getElementType() : null;
+    boolean relative = myErlangSettings.INDENT_RELATIVE;
+    if (bodyType == ERL_CLAUSE_BODY && body.getTreeParent() != null && startsLine(body.getTreeParent())) {
+      // the clause body is indented once from the clause, which is indented once from the expression
+      int indentSize = CodeStyle.getIndentOptions(end.getPsi().getContainingFile()).INDENT_SIZE;
+      return Indent.getSpaceIndent(2 * indentSize, relative);
+    }
+    if (bodyType == ERL_CLAUSE_BODY || bodyType == ERL_BEGIN_END_BODY || bodyType == ERL_TRY_EXPRESSIONS_CLAUSE ||
+        bodyType == ERL_MAYBE_MATCH_EXPRS) {
+      return Indent.getNormalIndent(relative);
+    }
+    return null;
   }
 
   /**
