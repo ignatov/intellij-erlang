@@ -3,5 +3,5 @@
 
 bar() -> ok.
 
-f(X, _Arg1, _Arg2, _Arg3, N, _Arg5, _Arg6, _Arg7, Str) ->
+f(X, PlaceHolder, _Arg2, _Arg3, N, _Arg5, _Arg6, HelloWorld, Str) ->
   erlang:error(not_implemented).

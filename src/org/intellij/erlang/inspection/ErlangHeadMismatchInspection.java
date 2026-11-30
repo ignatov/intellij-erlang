@@ -23,9 +23,11 @@ import com.intellij.openapi.project.DumbAware;
 import com.intellij.openapi.project.Project;
 import com.intellij.openapi.util.TextRange;
 import com.intellij.psi.PsiElement;
+import com.intellij.psi.util.PsiTreeUtil;
 import org.intellij.erlang.psi.*;
 import org.intellij.erlang.psi.impl.ErlangElementFactory;
 import org.intellij.erlang.psi.impl.ErlangPsiImplUtil;
+import org.intellij.erlang.statistics.ErlangUsageCounters;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
@@ -33,7 +35,6 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
 
-//TODO add arity mismatch checks
 public class ErlangHeadMismatchInspection extends ErlangInspectionBase implements DumbAware {
   @NotNull
   @Override
@@ -89,7 +90,22 @@ public class ErlangHeadMismatchInspection extends ErlangInspectionBase implement
           registerProblem(problemsHolder, funClause, problemDescription, range, null, new ChangeFunExpressionNameQuickFix(firstClauseName));
         }
       }
+      else if (getFunExpressionClauseArity(funClause) != getFunExpressionClauseArity(firstClause) &&
+               !hasMacros(firstClause) && !hasMacros(funClause)) {
+        ErlangArgumentDefinitionList arguments = funClause.getArgumentDefinitionList();
+        TextRange range = TextRange.create(0, arguments.getStartOffsetInParent() + arguments.getTextLength());
+        registerProblem(problemsHolder, funClause,
+          "Head mismatch: should have arity " + getFunExpressionClauseArity(firstClause), range, null);
+      }
     }
+  }
+
+  private static int getFunExpressionClauseArity(ErlangFunClause clause) {
+    return clause.getArgumentDefinitionList().getArgumentDefinitionList().size();
+  }
+
+  private static boolean hasMacros(ErlangFunClause clause) {
+    return PsiTreeUtil.findChildOfType(clause.getArgumentDefinitionList(), ErlangMacros.class) != null;
   }
 
   @Nullable
@@ -117,6 +133,7 @@ public class ErlangHeadMismatchInspection extends ErlangInspectionBase implement
 
     @Override
     public void applyFix(@NotNull Project project, @NotNull ProblemDescriptor descriptor) {
+      ErlangUsageCounters.countQuickFix(project, getClass());
       PsiElement oldHead = descriptor.getPsiElement();
       if (oldHead instanceof ErlangQAtom) {
         ErlangPsiImplUtil.renameQAtom((ErlangQAtom) oldHead, myFunctionName);
@@ -143,6 +160,7 @@ public class ErlangHeadMismatchInspection extends ErlangInspectionBase implement
 
     @Override
     public void applyFix(@NotNull Project project, @NotNull ProblemDescriptor descriptor) {
+      ErlangUsageCounters.countQuickFix(project, getClass());
       ErlangFunClause funClause = (ErlangFunClause) descriptor.getPsiElement();
 
       ErlangArgumentDefinition currentName = funClause.getArgumentDefinition();

@@ -33,7 +33,6 @@ import org.jetbrains.annotations.NotNull;
 
 import java.util.HashSet;
 import java.util.Set;
-import java.util.function.Consumer;
 
 public class ErlangCallerMethodsTreeStructure extends HierarchyTreeStructure {
   private final String myCurrentScopeType;
@@ -48,14 +47,15 @@ public class ErlangCallerMethodsTreeStructure extends HierarchyTreeStructure {
   protected Object @NotNull [] buildChildren(@NotNull HierarchyNodeDescriptor descriptor) {
     ErlangFunction function = ObjectUtils.tryCast(descriptor.getPsiElement(), ErlangFunction.class);
     if (function == null) return ArrayUtilRt.EMPTY_OBJECT_ARRAY;
-    SearchScope searchScope = getSearchScope(myCurrentScopeType, function);
+    SearchScope searchScope = getSearchScope(myCurrentScopeType, function.getContainingFile());
     Set<ErlangFunction> result = new HashSet<>();
     ReferencesSearch.search(function, searchScope).forEach(
-      (Consumer<? super PsiReference>) r -> {
+      r -> {
         ProgressManager.checkCanceled();
         PsiElement element = r.getElement();
         ErlangFunction f = PsiTreeUtil.getParentOfType(element, ErlangFunction.class, false);
         ContainerUtil.addIfNotNull(result, f);
+        return true;
       }
     );
     return result.stream().map(f -> new ErlangFunctionNodeDescriptor(myProject, f)).toArray();
