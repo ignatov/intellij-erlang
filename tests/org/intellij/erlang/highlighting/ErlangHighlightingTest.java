@@ -499,6 +499,24 @@ public class ErlangHighlightingTest extends ErlangHighlightingTestBase {
     assertEquals(1, ((ErlangTypeDefinition) resolved).getArity());
   }
 
+  // issue 1001: the parameterized type known_transport(X) next to known_transport()
+  public void testParameterizedTypeNextToNullaryTypeResolvesByArity() {
+    myFixture.enableInspections(ErlangUnusedTypeInspection.class);
+    myFixture.configureByText("tr.erl", "-module(tr).\n-export([tcp/0, is_tls/1]).\n-export_type([transport/0]).\n" +
+                                        "-type transport_atom() :: udp | tcp | tls.\n" +
+                                        "-type transport() :: known_transport() | other_transport().\n" +
+                                        "-type known_transport() :: {transport, transport_atom()}.\n" +
+                                        "-type known_transport(X) :: {transport, X}.\n" +
+                                        "-type other_transport() :: {other_transport, binary()}.\n" +
+                                        "-spec tcp() -> known_transport(tcp).\ntcp() -> {transport, tcp}.\n" +
+                                        "-spec is_tls(known_transport()) -> boolean().\nis_tls({transport, T}) -> T =:= tls.\n");
+    myFixture.checkHighlighting(true, false, false);
+    assertResolvesToArity(findTypeRef("known_transport(tcp)").getReference(), 1);
+    for (ErlangTypeRef ref : PsiTreeUtil.findChildrenOfType(myFixture.getFile(), ErlangTypeRef.class)) {
+      if (ref.getParent().getText().equals("known_transport()")) assertResolvesToArity(ref.getReference(), 0);
+    }
+  }
+
   public void testExportTypeResolvesByArity() {
     myFixture.configureByText("ov.erl", "-module(ov).\n-export_type([tree/1, tree/0]).\n" +
                                         "-type tree() :: tree(term()).\n-type tree(A) :: {node, A, [tree(A)]} | nil.\n");
