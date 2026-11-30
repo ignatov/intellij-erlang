@@ -21,7 +21,6 @@ import com.intellij.openapi.util.text.StringUtil;
 import com.intellij.psi.PsiComment;
 import com.intellij.psi.PsiElement;
 import com.intellij.psi.PsiFile;
-import com.intellij.psi.PsiReference;
 import com.intellij.psi.PsiWhiteSpace;
 import com.intellij.psi.tree.IElementType;
 import com.intellij.psi.tree.TokenSet;
@@ -30,6 +29,7 @@ import com.intellij.util.containers.ContainerUtil;
 import org.intellij.erlang.ErlangParserDefinition;
 import org.intellij.erlang.ErlangTypes;
 import org.intellij.erlang.psi.*;
+import org.intellij.erlang.psi.impl.ErlangMacroResolve;
 import org.intellij.erlang.psi.impl.ErlangPsiImplUtil;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
@@ -110,8 +110,7 @@ final class ErlangMacroDocProvider implements ElementDocProvider {
    * a completion item at a use of the same name, is documented by itself.
    */
   private static boolean resolvesTo(@NotNull ErlangMacros use, @NotNull ErlangMacrosDefinition definition) {
-    PsiReference reference = use.getReference();
-    return reference != null && reference.resolve() == definition;
+    return ErlangMacroResolve.firstTarget(use.getReference()) == definition;
   }
 
   /**

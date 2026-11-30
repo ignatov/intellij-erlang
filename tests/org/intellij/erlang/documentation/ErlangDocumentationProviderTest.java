@@ -43,6 +43,7 @@ import org.intellij.erlang.psi.ErlangFunction;
 import org.intellij.erlang.psi.ErlangMacrosDefinition;
 import org.intellij.erlang.psi.ErlangModule;
 import org.intellij.erlang.psi.ErlangTypeDefinition;
+import org.intellij.erlang.psi.impl.ErlangMacroResolve;
 import org.intellij.erlang.sdk.ErlangSdkRelease;
 import org.intellij.erlang.sdk.ErlangSdkType;
 import org.intellij.erlang.utils.ErlangLightPlatformCodeInsightFixtureTestCase;
@@ -1725,7 +1726,7 @@ public class ErlangDocumentationProviderTest extends ErlangLightPlatformCodeInsi
     myFixture.configureByText("test.erl", text);
     int caretPosition = myFixture.getEditor().getCaretModel().getOffset();
     PsiReference psiReference = myFixture.getFile().findReferenceAt(caretPosition);
-    PsiElement resolve = psiReference.resolve();
+    PsiElement resolve = ErlangMacroResolve.firstTarget(psiReference);
     assertNotNull(resolve);
     return resolve;
   }
