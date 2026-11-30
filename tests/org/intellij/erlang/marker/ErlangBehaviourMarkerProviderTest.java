@@ -33,6 +33,18 @@ public class ErlangBehaviourMarkerProviderTest extends ErlangLightPlatformCodeIn
   /** #1696: a callback whose name is quoted gets one Implements callback icon, as a plain name does. */
   public void testQuotedCallbackNameHasOneMarker() {
     myFixture.configureByFiles("m.erl", "b.erl");
+    assertEquals(List.of("5: Implements callback ''my-cb'/0'",
+                         "7: Implements callback 'init/1'",
+                         "9: Implements callback 'plain/0'"), callbackMarkers());
+  }
+
+  /** #1831: a call that the parser's recovery split off a function (setup?PAR, terminate(a, b).) implements no callback. */
+  public void testCallAfterSplitFormHasNoMarker() {
+    myFixture.configureByFiles("splitForm.erl", "splitFormBehaviour.erl");
+    assertEquals(List.of("13: Implements callback 'terminate/2'"), callbackMarkers());
+  }
+
+  private List<String> callbackMarkers() {
     Document document = myFixture.getEditor().getDocument();
     List<String> marked = new ArrayList<>();
     for (GutterMark mark : myFixture.findAllGutters()) {
@@ -41,8 +53,6 @@ public class ErlangBehaviourMarkerProviderTest extends ErlangLightPlatformCodeIn
         marked.add((document.getLineNumber(r.getLineMarkerInfo().startOffset) + 1) + ": " + tooltip);
       }
     }
-    assertEquals(List.of("5: Implements callback ''my-cb'/0'",
-                         "7: Implements callback 'init/1'",
-                         "9: Implements callback 'plain/0'"), marked);
+    return marked;
   }
 }
