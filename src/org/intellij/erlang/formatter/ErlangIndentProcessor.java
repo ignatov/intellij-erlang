@@ -49,10 +49,12 @@ public class ErlangIndentProcessor {
   );
   private final ErlangCodeStyleSettings myErlangSettings;
   private final int myTabSize;
+  private final boolean myAdjustIndentOnly;
 
-  public ErlangIndentProcessor(@NotNull ErlangCodeStyleSettings erlangSettings, int tabSize) {
+  public ErlangIndentProcessor(@NotNull ErlangCodeStyleSettings erlangSettings, int tabSize, boolean adjustIndentOnly) {
     myErlangSettings = erlangSettings;
     myTabSize = Math.max(tabSize, 1);
+    myAdjustIndentOnly = adjustIndentOnly;
   }
 
   public Indent getChildIndent(ASTNode node, int binaryExpressionIndex) {
@@ -147,8 +149,8 @@ public class ErlangIndentProcessor {
       return Indent.getNormalIndent();
     }
     if (parentType == ERL_FUNCTION && (elementType == ERL_DOT || elementType == ERL_SEMI) && isPrecededByComma(node)) {
-      int column = getColumnOfExpressionBeforePrecedingComma(node);
-      return column > 0 ? Indent.getSpaceIndent(column) : Indent.getNormalIndent();
+      int indent = myAdjustIndentOnly ? getIndentOfExpressionBeforePrecedingComma(node) : -1;
+      return indent > 0 ? Indent.getSpaceIndent(indent) : Indent.getNormalIndent();
     }
     return Indent.getNoneIndent();
   }
@@ -171,22 +173,39 @@ public class ErlangIndentProcessor {
   }
 
   /**
-   * The column of the expression before the comma that the node follows, as {@code ok} in {@code ok,<caret>.}, when
-   * the expression starts a line, or -1. A case, begin or try before the node may still be open, so the column of
-   * the innermost body that holds the comma is measured instead of derived from the function.
+   * The column of the expression before the comma that the node follows, as {@code ok} in {@code ok,<caret>.}, relative
+   * to the indent of the line where the function starts, when the expression starts a line, or -1. A case, begin or try
+   * before the node may still be open, so the column of the innermost body that holds the comma is measured instead of
+   * derived from the function. It is measured only when the indent of a line is adjusted, as on Enter: Reformat Code
+   * moves the expression too, so its column before the reformat is not where it ends up.
    */
-  private int getColumnOfExpressionBeforePrecedingComma(@NotNull ASTNode node) {
+  private int getIndentOfExpressionBeforePrecedingComma(@NotNull ASTNode node) {
     PsiElement comma = getPrecedingComma(node);
     PsiElement expression = comma != null ? PsiTreeUtil.skipWhitespacesAndCommentsBackward(comma) : null;
     if (!(expression instanceof ErlangExpression) || !startsLine(expression.getNode())) return -1;
-    PsiElement whiteSpace = PsiTreeUtil.prevLeaf(expression);
-    if (whiteSpace == null) return -1;
-    String text = whiteSpace.getText();
+    CharSequence text = expression.getContainingFile().getNode().getChars();
+    return getColumn(text, expression.getTextRange().getStartOffset()) - getLineIndent(text, node.getTreeParent().getStartOffset());
+  }
+
+  private int getLineIndent(@NotNull CharSequence text, int offset) {
+    int lineStart = getLineStart(text, offset);
+    int indentEnd = lineStart;
+    while (indentEnd < offset && (text.charAt(indentEnd) == ' ' || text.charAt(indentEnd) == '\t')) indentEnd++;
+    return getColumn(text, indentEnd);
+  }
+
+  private int getColumn(@NotNull CharSequence text, int offset) {
     int column = 0;
-    for (int i = text.lastIndexOf('\n') + 1; i < text.length(); i++) {
+    for (int i = getLineStart(text, offset); i < offset; i++) {
       column = text.charAt(i) == '\t' ? (column / myTabSize + 1) * myTabSize : column + 1;
     }
     return column;
+  }
+
+  private static int getLineStart(@NotNull CharSequence text, int offset) {
+    int lineStart = offset;
+    while (lineStart > 0 && text.charAt(lineStart - 1) != '\n') lineStart--;
+    return lineStart;
   }
 
   /**

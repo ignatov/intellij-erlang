@@ -86,6 +86,7 @@ public class ErlangFormattingBlock extends AbstractBlock {
   private final CommonCodeStyleSettings mySettings;
   private final ErlangCodeStyleSettings myErlangSettings;
   private final SpacingBuilder mySpacingBuilder;
+  private final boolean myAdjustIndentOnly;
   private List<Block> mySubBlocks;
   @Nullable private Alignment myItemAlignment;
 
@@ -96,15 +97,17 @@ public class ErlangFormattingBlock extends AbstractBlock {
                                @NotNull CommonCodeStyleSettings settings,
                                @NotNull ErlangCodeStyleSettings erlangSettings,
                                @NotNull SpacingBuilder spacingBuilder,
-                               int binaryExpressionIndex) {
+                               int binaryExpressionIndex,
+                               boolean adjustIndentOnly) {
     super(node, wrap, alignment);
     myAlignmentStrategy = alignmentStrategy;
     mySettings = settings;
     myErlangSettings = erlangSettings;
     mySpacingBuilder = spacingBuilder;
+    myAdjustIndentOnly = adjustIndentOnly;
     CommonCodeStyleSettings.IndentOptions indentOptions = settings.getIndentOptions();
     int tabSize = (indentOptions != null ? indentOptions : CommonCodeStyleSettings.IndentOptions.DEFAULT_INDENT_OPTIONS).TAB_SIZE;
-    myIndent = new ErlangIndentProcessor(erlangSettings, tabSize).getChildIndent(node, binaryExpressionIndex);
+    myIndent = new ErlangIndentProcessor(erlangSettings, tabSize, adjustIndentOnly).getChildIndent(node, binaryExpressionIndex);
   }
 
   @Override
@@ -281,7 +284,7 @@ public class ErlangFormattingBlock extends AbstractBlock {
       wrap = Wrap.createWrap(wrapType, true);
     }
     ErlangFormattingBlock block =
-      new ErlangFormattingBlock(child, alignment, alignmentStrategy, wrap, mySettings, myErlangSettings, mySpacingBuilder, binaryExpressionIndex);
+      new ErlangFormattingBlock(child, alignment, alignmentStrategy, wrap, mySettings, myErlangSettings, mySpacingBuilder, binaryExpressionIndex, myAdjustIndentOnly);
     block.myItemAlignment = ErlangIndentProcessor.isTopTypeContainer(parent.getElementType()) ? alignment : myItemAlignment;
     return block;
   }
@@ -453,7 +456,7 @@ public class ErlangFormattingBlock extends AbstractBlock {
     ASTNode operatorParent = getFlatOperatorParent(child1);
     if (operatorParent == null) operatorParent = getFlatOperatorParent(child2);
     if (operatorParent != null && operatorParent != myNode) {
-      Block parent = new ErlangFormattingBlock(operatorParent, null, null, null, mySettings, myErlangSettings, mySpacingBuilder, -1);
+      Block parent = new ErlangFormattingBlock(operatorParent, null, null, null, mySettings, myErlangSettings, mySpacingBuilder, -1, myAdjustIndentOnly);
       return mySpacingBuilder.getSpacing(parent, child1, child2);
     }
     return mySpacingBuilder.getSpacing(this, child1, child2);

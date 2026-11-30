@@ -60,6 +60,8 @@ public class ErlangAutoIndentTest extends ErlangLightPlatformCodeInsightFixtureT
   public void testAfterExpressionInTryBeforeDot()   throws Exception { doTest(); }
   public void testAfterExpressionInNestedBlocksBeforeDot() throws Exception { doTest(); }
   public void testAfterExpressionInReceiveBeforeDot() throws Exception { doTest(); }
+  public void testAfterExpressionInIndentedFunctionBeforeDot() throws Exception { doTest(); }
+  public void testAfterExpressionInCaseInIndentedFunctionBeforeDot() throws Exception { doTest(); }
 
   public void testAfterExpressionIndentedWithTabsInCaseBeforeDot() throws Exception {
     CodeStyleSettings settings = CodeStyle.getSettings(getProject()).clone();
