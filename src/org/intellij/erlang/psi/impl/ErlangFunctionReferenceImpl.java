@@ -17,7 +17,6 @@
 package org.intellij.erlang.psi.impl;
 
 import com.intellij.openapi.project.Project;
-import com.intellij.openapi.util.text.StringUtil;
 import com.intellij.psi.*;
 import com.intellij.psi.search.GlobalSearchScope;
 import com.intellij.psi.util.PsiTreeUtil;
@@ -32,6 +31,7 @@ import org.intellij.erlang.macrolayer.ErlangMacroLayer;
 import org.intellij.erlang.psi.*;
 import org.intellij.erlang.sdk.ErlangSdkRelease;
 import org.intellij.erlang.sdk.ErlangSdkType;
+import org.intellij.erlang.stubs.ErlangFunctionStub;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
@@ -186,13 +186,13 @@ public class ErlangFunctionReferenceImpl extends ErlangPsiPolyVariantCachingRefe
   @Override
   protected boolean preferLayerAnswer(@NotNull PsiElement masterAnswer) {
     if (!ErlangMacroLayer.isEnabled() || !(masterAnswer instanceof ErlangFunction)) return false;
-    PsiFile target = masterAnswer.getContainingFile();
-    boolean topLevel = getElement().getParent() instanceof ErlangGlobalFunctionCallExpression
-                       // only a file that uses a macro can have a split form: a plain module's tree stays unloaded
-                       ? masterAnswer.getParent() == target && target != null &&
-                         StringUtil.contains(target.getViewProvider().getContents(), "?")
-                       : masterAnswer.getParent() == getElement().getContainingFile();
-    return topLevel && ErlangMacroLayer.continuesASplitForm(masterAnswer);
+    if (!(getElement().getParent() instanceof ErlangGlobalFunctionCallExpression)) {
+      return masterAnswer.getParent() == getElement().getContainingFile() && ErlangMacroLayer.continuesASplitForm(masterAnswer);
+    }
+    // a function of another file: from its stub, so that the tree of the called module is not loaded
+    ErlangFunctionStub stub = ((ErlangFunction)masterAnswer).getStub();
+    if (stub != null) return stub.continuesASplitForm();
+    return masterAnswer.getParent() instanceof ErlangFile && ErlangMacroLayer.continuesASplitForm(masterAnswer);
   }
 
   private boolean isInExport() {

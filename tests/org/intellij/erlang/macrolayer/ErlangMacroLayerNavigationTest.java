@@ -270,4 +270,17 @@ public class ErlangMacroLayerNavigationTest extends ErlangLightPlatformCodeInsig
     myFixture.doHighlighting();
     assertFalse("plain.erl was parsed", ((com.intellij.psi.impl.source.PsiFileImpl)plain).isContentsLoaded());
   }
+
+  /** #1608: resolving a remote call into a module that uses a macro decides from the stub and does not load its tree. */
+  public void testRemoteCallIntoModuleWithMacroLeavesItsTreeUnloaded() throws Exception {
+    PsiFile pm = myFixture.addFileToProject("nav/pm.erl", "-module(pm).\n-export([f/0]).\nf() -> ?MODULE.\n");
+    PsiFile pc = myFixture.addFileToProject("nav/pc.erl", "-module(pc).\n-export([go/0]).\ngo() -> pm:f().\n");
+    int at = pc.getText().indexOf("f()");
+    PsiElement target = inBackground(() -> {
+      PsiReference ref = pc.findReferenceAt(at);
+      return ref == null ? null : ref.resolve();
+    });
+    assertNotNull(target);
+    assertFalse("pm.erl was parsed", ((com.intellij.psi.impl.source.PsiFileImpl)pm).isContentsLoaded());
+  }
 }

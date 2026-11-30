@@ -51,6 +51,7 @@ public final class ErlangStubChanges {
     "#1561 ?MODULE as the module of a remote type",
     "#1669 reserved words and variable-like names as OTP 29 record names",
     "#1115 a backslash in ~B and ~S sigils no longer escapes the closing delimiter",
+    "#1608 whether a function continues a form split by the parser's recovery",
   };
 
   private ErlangStubChanges() {
