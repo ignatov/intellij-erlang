@@ -1376,15 +1376,15 @@ public class ErlangPsiImplUtil {
     if (relativeToDirectParent != null) return new SmartList<>(relativeToDirectParent);
     //relative to direct parent include file was not found
     //let's search in include directories
-    if (containingVirtualFile != null) {
-      Module module = ModuleUtilCore.findModuleForFile(containingVirtualFile, project);
-      for (VirtualFile includeDir : ErlangIncludeDirectoryUtil.getIncludeDirectories(module)) {
-        ErlangFile includedFile = getRelativeErlangFile(project, relativePath, includeDir);
-        if (includedFile != null) return new SmartList<>(includedFile);
-      }
+    Module module = containingVirtualFile != null ? ModuleUtilCore.findModuleForFile(containingVirtualFile, project) : null;
+    for (VirtualFile includeDir : ErlangIncludeDirectoryUtil.getIncludeDirectories(module)) {
+      ErlangFile includedFile = getRelativeErlangFile(project, relativePath, includeDir);
+      if (includedFile != null) return new SmartList<>(includedFile);
     }
     //TODO consider providing source roots functionality to small IDEs
-    if (ErlangSystemUtil.isSmallIde()) {
+    //files of the SDK and of libraries have no module and no include roots: search their OTP application (#459)
+    boolean noModule = containingVirtualFile != null && module == null;
+    if (ErlangSystemUtil.isSmallIde() || noModule && !DumbService.isDumb(project)) {
       VirtualFile appRoot = getContainingOtpAppRoot(project, parent);
       return getDirectlyIncludedFilesForSmallIde(project, relativePath, appRoot);
     }

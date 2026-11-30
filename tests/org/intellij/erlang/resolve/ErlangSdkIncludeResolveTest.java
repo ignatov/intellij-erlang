@@ -19,9 +19,12 @@ package org.intellij.erlang.resolve;
 import com.intellij.openapi.projectRoots.Sdk;
 import com.intellij.openapi.vfs.LocalFileSystem;
 import com.intellij.openapi.vfs.VirtualFile;
+import com.intellij.psi.PsiElement;
+import com.intellij.psi.PsiReference;
 import com.intellij.testFramework.LightProjectDescriptor;
 import com.intellij.testFramework.fixtures.DefaultLightProjectDescriptor;
 import org.intellij.erlang.psi.ErlangFile;
+import org.intellij.erlang.psi.ErlangRecordDefinition;
 import org.intellij.erlang.psi.impl.ErlangPsiImplUtil;
 import org.intellij.erlang.sdk.ErlangSdkRelease;
 import org.intellij.erlang.sdk.ErlangSdkType;
@@ -52,11 +55,24 @@ public class ErlangSdkIncludeResolveTest extends ErlangLightPlatformCodeInsightF
   }
 
   public void testIncludeFromOtpAppIncludeDirectory() {
-    VirtualFile sdkSource = LocalFileSystem.getInstance().refreshAndFindFileByIoFile(new File(SDK_HOME, "lib/stdlib-6.2.2.3/src/zip.erl").getAbsoluteFile());
-    assertNotNull(sdkSource);
-    myFixture.configureFromExistingVirtualFile(sdkSource);
+    configureSdkSource();
     List<ErlangFile> includedFiles = ErlangPsiImplUtil.getDirectlyIncludedFiles((ErlangFile) myFixture.getFile());
     assertEquals("Include attribute resolved to unexpected number of files.", 1, includedFiles.size());
     assertEquals("zip.hrl", includedFiles.get(0).getName());
+  }
+
+  public void testRecordFromOtpAppIncludeDirectory() {
+    configureSdkSource();
+    PsiReference reference = myFixture.getFile().findReferenceAt(myFixture.getFile().getText().indexOf("zip_file{"));
+    assertNotNull(reference);
+    PsiElement resolved = reference.resolve();
+    assertInstanceOf(resolved, ErlangRecordDefinition.class);
+    assertEquals("zip.hrl", resolved.getContainingFile().getName());
+  }
+
+  private void configureSdkSource() {
+    VirtualFile sdkSource = LocalFileSystem.getInstance().refreshAndFindFileByIoFile(new File(SDK_HOME, "lib/stdlib-6.2.2.3/src/zip.erl").getAbsoluteFile());
+    assertNotNull(sdkSource);
+    myFixture.configureFromExistingVirtualFile(sdkSource);
   }
 }
