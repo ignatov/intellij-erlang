@@ -58,7 +58,7 @@ public class ErlangMacroLayerAnswersTest extends ErlangLightPlatformCodeInsightF
       """);
     String found = inBackground(() -> {
       StringBuilder sb = new StringBuilder();
-      for (String name : new String[]{"alpha", "beta", "'beta'", "gamma", "t", "plain", "nope", "", "?A"}) {
+      for (String name : new String[]{"alpha", "beta", "'beta'", "gamma", "t", "{t}", "plain", "nope", "", "?A"}) {
         PsiElement r = ErlangMacroLayerAnswers.recordNamedByMacro(file, name);
         sb.append(name).append('=').append(r instanceof ErlangRecordDefinition d ? d.getText() : r).append('\n');
       }
@@ -70,6 +70,7 @@ public class ErlangMacroLayerAnswersTest extends ErlangLightPlatformCodeInsightF
                    'beta'=-record(?B, {y}).
                    gamma=null
                    t=null
+                   {t}=null
                    plain=null
                    nope=null
                    =null
