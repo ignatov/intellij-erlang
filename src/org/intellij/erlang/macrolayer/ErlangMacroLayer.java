@@ -14,6 +14,7 @@ import com.intellij.openapi.util.ModificationTracker;
 import com.intellij.openapi.util.TextRange;
 import com.intellij.openapi.util.registry.Registry;
 import com.intellij.psi.*;
+import com.intellij.psi.impl.source.resolve.reference.impl.PsiMultiReference;
 import com.intellij.psi.impl.source.tree.LeafPsiElement;
 import com.intellij.psi.util.PsiModificationTracker;
 import com.intellij.psi.util.PsiTreeUtil;
@@ -1063,6 +1064,55 @@ public final class ErlangMacroLayer {
         if (other == null || range.equals(other.getTextRange()) || other.getContainingFile() != file) continue;
         PsiElement leaf = file.findElementAt(other.getTextRange().getStartOffset());
         if (leaf != null && leaf.getText().equals(madeName.getText())) r.add(leaf);
+      }
+    }
+    return r;
+  }
+
+  /**
+   * The tokens that declare a function a macro makes and are also a call of this function, of the same name and
+   * another arity ({@code two} in {@code ?TWO(two).} with {@code -define(TWO(N), N() -> N(1)).} and a plain
+   * {@code two(_) -> ok.}): renaming one of the two functions renames the token, so it renames the other too (#1819).
+   */
+  public static @NotNull List<PsiElement> madeNamesCallingFunction(@NotNull ErlangFunction function) {
+    ErlangFile file = ErlangMacroLayerTables.layerFile(function);
+    if (file == null || function.getContainingFile() != file) return List.of();
+    Copy copy = ErlangMacroLayerCopies.getCopy(file, "rename");
+    if (copy == null) return List.of();
+    String name = function.getName();
+    List<PsiElement> r = new ArrayList<>();
+    for (Map.Entry<String, PsiElement> e : copy.functionsMadeByMacros().entrySet()) {
+      ProgressManager.checkCanceled();
+      String key = e.getKey();
+      int slash = key.lastIndexOf('/');
+      if (!name.equals(key.substring(0, slash)) || key.substring(slash + 1).equals(String.valueOf(function.getArity()))) continue;
+      PsiElement real = e.getValue();
+      if (real.getContainingFile() != file) continue;
+      PsiElement leaf = file.findElementAt(real.getTextRange().getStartOffset());
+      if (leaf != null && functionsCalledByMadeName(leaf).contains(function)) r.add(leaf);
+    }
+    return r;
+  }
+
+  /**
+   * The functions of the file, of the same name and another arity, that the token declaring a made function also
+   * calls ({@code two/1} at {@code two} in {@code ?TWO(two).}, see {@link #madeNamesCallingFunction}).
+   */
+  public static @NotNull List<ErlangFunction> functionsCalledByMadeName(@NotNull PsiElement madeName) {
+    if (!isMadeNameDeclaration(madeName)) return List.of();
+    PsiFile file = madeName.getContainingFile();
+    PsiReference ref = file == null ? null : file.findReferenceAt(madeName.getTextRange().getStartOffset());
+    if (ref == null) return List.of();
+    String name = StringUtil.unquoteString(madeName.getText(), '\'');
+    List<ErlangFunction> r = new ArrayList<>();
+    for (PsiReference one : ref instanceof PsiMultiReference multi ? multi.getReferences() : new PsiReference[]{ref}) {
+      List<PsiElement> targets = new ArrayList<>();
+      if (one instanceof PsiPolyVariantReference poly) {
+        for (ResolveResult result : poly.multiResolve(false)) targets.add(result.getElement());
+      }
+      else targets.add(one.resolve());
+      for (PsiElement target : targets) {
+        if (target instanceof ErlangFunction f && f.getContainingFile() == file && name.equals(f.getName()) && !r.contains(f)) r.add(f);
       }
     }
     return r;
