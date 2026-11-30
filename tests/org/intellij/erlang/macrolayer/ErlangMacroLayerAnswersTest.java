@@ -4,11 +4,15 @@ import com.intellij.psi.PsiElement;
 import com.intellij.psi.PsiFile;
 import com.intellij.psi.PsiReference;
 import com.intellij.psi.PsiReferenceBase;
+import com.intellij.psi.search.GlobalSearchScope;
 import com.intellij.testFramework.LightProjectDescriptor;
+import org.intellij.erlang.index.ErlangModuleIndex;
 import org.intellij.erlang.psi.ErlangFile;
 import org.intellij.erlang.psi.ErlangFunctionReference;
 import org.intellij.erlang.psi.ErlangRecordDefinition;
 import org.intellij.erlang.utils.ErlangLightPlatformCodeInsightFixtureTestCase;
+
+import java.util.List;
 
 import static org.intellij.erlang.macrolayer.LayerTestSupport.*;
 
@@ -40,22 +44,21 @@ public class ErlangMacroLayerAnswersTest extends ErlangLightPlatformCodeInsightF
       -export([f/0]).
       -define(A, alpha).
       -define(B, 'beta').
-      -define(P(X), X).
-      -define(C, delta).
-      -define(Q, ?C).
+      -define(P(X), gamma).
+      -define(T, {t}).
       -record(plain, {p}).
       -record(?A, {x}).
       -record(?B, {y}).
-      -record(?Q, {w}).
       -ifdef(NEVER).
       -record(?NOPE, {n}).
       -record(?P, {v}).
+      -record(?T, {u}).
       -endif.
-      f() -> {#alpha{}, #beta{}, #delta{}, #plain{}}.
+      f() -> {#alpha{}, #beta{}, #plain{}}.
       """);
     String found = inBackground(() -> {
       StringBuilder sb = new StringBuilder();
-      for (String name : new String[]{"alpha", "beta", "'beta'", "p", "delta", "plain", "nope", "", "?A"}) {
+      for (String name : new String[]{"alpha", "beta", "'beta'", "gamma", "t", "plain", "nope", "", "?A"}) {
         PsiElement r = ErlangMacroLayerAnswers.recordNamedByMacro(file, name);
         sb.append(name).append('=').append(r instanceof ErlangRecordDefinition d ? d.getText() : r).append('\n');
       }
@@ -65,8 +68,8 @@ public class ErlangMacroLayerAnswersTest extends ErlangLightPlatformCodeInsightF
                    alpha=-record(?A, {x}).
                    beta=-record(?B, {y}).
                    'beta'=-record(?B, {y}).
-                   p=null
-                   delta=null
+                   gamma=null
+                   t=null
                    plain=null
                    nope=null
                    =null
@@ -215,11 +218,6 @@ public class ErlangMacroLayerAnswersTest extends ErlangLightPlatformCodeInsightF
       ?MAKE(made).
       plain() -> ok.
       """);
-    myFixture.addFileToProject("rb2/rb.erl", """
-      -module(rb).
-      -export([plain/0]).
-      plain() -> ok.
-      """);
     ErlangFile file = (ErlangFile)myFixture.addFileToProject("ra.erl", """
       -module(ra).
       -export([f/0]).
@@ -240,5 +238,38 @@ public class ErlangMacroLayerAnswersTest extends ErlangLightPlatformCodeInsightF
                    other()=null
                    local()}=null
                    """, found);
+  }
+
+  /** A module of that name that has no copy (here over the copy cap) is skipped: the next file of the module answers. */
+  public void testRemoteFallbackSkipsModuleWithoutCopy() throws Exception {
+    ErlangMacroLayer.setMaxCopyCharsForTests(120, getTestRootDisposable());
+    PsiFile refused = myFixture.addFileToProject("a/rb.erl", """
+      -module(rb).
+      -export([made/0]).
+      -define(MAKE(N), N() -> made).
+      %% this file is longer than the copy cap, so the layer refuses it and gives it no copy
+      ?MAKE(made).
+      """);
+    myFixture.addFileToProject("b/rb.erl", """
+      -module(rb).
+      -export([made/0]).
+      -define(MAKE(N), N() -> made).
+      ?MAKE(made).
+      """);
+    ErlangFile file = (ErlangFile)myFixture.addFileToProject("ra.erl", """
+      -module(ra).
+      -export([f/0]).
+      f() -> rb:made().
+      """);
+    String found = inBackground(() -> {
+      List<ErlangFile> candidates = ErlangModuleIndex.getFilesByName(getProject(), "rb", GlobalSearchScope.allScope(getProject()));
+      assertEquals(2, candidates.size());
+      assertEquals("the file without a copy comes first", refused, candidates.get(0));
+      assertNull(ErlangMacroLayer.getCopy(refused));
+      PsiReference ref = referenceAt(file, "made()");
+      PsiElement r = ErlangMacroLayerAnswers.remoteFallback(file, ref.getElement(), (ErlangFunctionReference)ref);
+      return r == null ? null : r.getContainingFile().getVirtualFile().getPath() + ":" + r.getText();
+    });
+    assertEquals("/src/b/rb.erl:made", found);
   }
 }
