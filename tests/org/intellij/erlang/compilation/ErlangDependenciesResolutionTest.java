@@ -296,6 +296,8 @@ public class ErlangDependenciesResolutionTest extends JavaModuleTestCase {
   }
 
   public void testExecuteWithoutErlangModules() {
+    // Without the early return the missing build process plugin would be reported.
+    ExtensionTestUtil.maskExtensions(CompileServerPlugin.EP_NAME, List.of(), getTestRootDisposable());
     List<String> messages = new ArrayList<>();
     assertTrue(new ErlangPrepareDependenciesCompileTask().execute(createCompileContext(messages)));
     assertEmpty(messages);
