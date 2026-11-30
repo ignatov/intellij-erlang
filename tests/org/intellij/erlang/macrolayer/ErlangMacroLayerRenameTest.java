@@ -117,6 +117,22 @@ public class ErlangMacroLayerRenameTest extends ErlangLightPlatformCodeInsightFi
                 "greet2.erl", "  hello().", "  hello2().");
   }
 
+  /** #1820: from a quoted macro argument, {@code 'big order'} in {@code ?TEST('big order', ok)}, the export and the call too. */
+  public void testFunctionNamedInQuotedMacroArgument() {
+    String text = """
+      -module(q).
+      -export(['big order'/0, go/0]).
+      -define(TEST(N, B), N() -> B).
+      ?TEST('big order', ok).
+      go() -> 'big order'().
+      """;
+    myOriginal.put("q.erl", text);
+    myFiles.put("q.erl", myFixture.addFileToProject("nav/q.erl", text));
+    rename("q.erl", "?TEST('big order'", 7, "huge order");
+    assertTexts("q.erl", "?TEST('big order'", "?TEST('huge order'", "q.erl", "['big order'/0", "['huge order'/0",
+                "q.erl", "-> 'big order'()", "-> 'huge order'()");
+  }
+
   // ------------------------------------------------------------------------------------------------ header used by two files
 
   public void testFunctionNamedInHeaderMacroBody() {

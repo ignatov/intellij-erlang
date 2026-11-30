@@ -115,6 +115,20 @@ public class ErlangMacroLayerShowUsagesTest extends ErlangLightPlatformCodeInsig
     assertEquals("from the macro argument", "LeafPsiElement [2, 5]", showUsages(f, "?TEST('b|ig order'"));
   }
 
+  /** #1820: a quoted atom that no macro makes a name of keeps the atom target. */
+  public void testQuotedPlainAtomKeepsTheAtomTarget() throws Exception {
+    PsiFile f = myFixture.addFileToProject("su/qplain.erl", """
+      -module(qplain).
+      -export([f/0]).
+      -define(TEST(N, B), N() -> B).
+      ?TEST(t, ok).
+      f() -> 'big order'.
+      """);
+    myFixture.configureFromExistingVirtualFile(f.getVirtualFile());
+    myFixture.doHighlighting();
+    assertEquals("ErlangQAtomImpl [5]", showUsages(f, "f() -> 'b|ig order'"));
+  }
+
   public void testPlainAtomKeepsTheAtomTarget() throws Exception {
     PsiFile f = myFixture.addFileToProject("su/plain.erl", """
       -module(plain).
