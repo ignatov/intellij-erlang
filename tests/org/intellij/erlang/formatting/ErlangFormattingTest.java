@@ -619,6 +619,22 @@ public class ErlangFormattingTest extends ErlangLightPlatformCodeInsightFixtureT
   }
 
   public void testTerminatorOnOwnLine() throws Exception { doTest(); }
+  public void testTerminatorOnOwnLineInCase() throws Exception { doTest(); }
+  public void testTerminatorOnOwnLineInCase__IR_OFF() throws Exception { doTest(); }
+
+  public void testTerminatorOnOwnLineSameLine() throws Exception { doTest(); }
+  public void testTerminatorOnOwnLineSameLine__IR_OFF() throws Exception { doTest(); }
+  public void testTerminatorOnOwnLineAfterCommentInCase() throws Exception { doTest(); }
+  public void testSemicolonAfterCommaEnterFunSameLine() throws Exception { doEnterTest(); }
+  public void testSemicolonAfterCommaEnterFunSameLine__IR_OFF() throws Exception { doEnterTest(); }
+  public void testSemicolonAfterCommaEnterCaseSameLine() throws Exception { doEnterTest(); }
+  public void testSemicolonAfterCommaEnterCaseSameLine__IR_OFF() throws Exception { doEnterTest(); }
+
+  public void testSemicolonAfterCommaEnterIndent4() throws Exception {
+    setIndentSize(4);
+    doEnterTest();
+  }
+
   public void testTrailingCommaBeforeDot() throws Exception { doTest(); }
 
   private void setUpFunctionParametersWrapIfLong() {

@@ -56,6 +56,14 @@ public class ErlangAutoIndentTest extends ErlangLightPlatformCodeInsightFixtureT
   public void testNoReformatAfterInsertedText() throws Exception { doTest(); }
   public void testAfterExpressionBeforeDot()       throws Exception { doTest(); }
   public void testAfterExpressionBeforeSemicolon() throws Exception { doTest(); }
+  public void testAfterExpressionBeforeSemicolonInCase() throws Exception { doTest(); }
+  public void testAfterExpressionBeforeSemicolonInNestedCase() throws Exception { doTest(); }
+  public void testAfterExpressionBeforeSemicolonInReceive() throws Exception { doTest(); }
+  public void testAfterExpressionBeforeSemicolonInIf() throws Exception { doTest(); }
+  public void testAfterExpressionBeforeSemicolonInFun() throws Exception { doTest(); }
+  public void testAfterExpressionBeforeSemicolonInCatch() throws Exception { doTest(); }
+  public void testAfterCaseClauseSemicolon() throws Exception { doTest(); }
+  public void testAfterCommentBeforeSemicolonInCase() throws Exception { doTest(); }
   public void testAfterExpressionInCaseBeforeDot()  throws Exception { doTest(); }
   public void testAfterExpressionInBeginBeforeDot() throws Exception { doTest(); }
   public void testAfterExpressionInTryBeforeDot()   throws Exception { doTest(); }
