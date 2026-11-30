@@ -619,6 +619,13 @@ public class ErlangFormattingTest extends ErlangLightPlatformCodeInsightFixtureT
   }
 
   public void testTerminatorOnOwnLine() throws Exception { doTest(); }
+  public void testTerminatorOnOwnLineInCase() throws Exception { doTest(); }
+  public void testTerminatorOnOwnLineInCase__IR_OFF() throws Exception { doTest(); }
+
+  public void testSemicolonAfterCommaEnterIndent4() throws Exception {
+    setIndentSize(4);
+    doEnterTest();
+  }
 
   private void setUpFunctionParametersWrapIfLong() {
     CommonCodeStyleSettings settings = getCommonSettings();

@@ -16,6 +16,7 @@
 
 package org.intellij.erlang.formatter;
 
+import com.intellij.application.options.CodeStyle;
 import com.intellij.formatting.Indent;
 import com.intellij.lang.ASTNode;
 import com.intellij.psi.PsiComment;
@@ -103,11 +104,15 @@ public class ErlangIndentProcessor {
       return Indent.getNoneIndent();
     }
     if (parentType == ERL_TRY_CLAUSES || parentType == ERL_FUN_CLAUSES) {
+      if (elementType == ERL_SEMI && isPrecededByComma(node)) return getClauseBodyIndent(node, false);
       return Indent.getNormalIndent();
     }
     if (parentType == ERL_CASE_EXPRESSION || parentType == ERL_RECEIVE_EXPRESSION || parentType == ERL_TRY_EXPRESSION ||
         parentType == ERL_BEGIN_END_EXPRESSION || parentType == ERL_IF_EXPRESSION || parentType == ERL_FUN_EXPRESSION || 
         parentType == ERL_CATCH_EXPRESSION || parentType == ERL_MAYBE_EXPRESSION ) {
+      if (elementType == ERL_SEMI && isPrecededByComma(node)) {
+        return getClauseBodyIndent(node, myErlangSettings.INDENT_RELATIVE);
+      }
       if (elementType == ERL_CR_CLAUSE || elementType == ERL_IF_CLAUSE || elementType == ERL_BEGIN_END_BODY ||
         elementType == ERL_TRY_EXPRESSIONS_CLAUSE || elementType == ERL_MAYBE_MATCH_EXPRS || elementType == ERL_AFTER_CLAUSE_BODY) {
         return Indent.getNormalIndent(myErlangSettings.INDENT_RELATIVE);
@@ -160,6 +165,16 @@ public class ErlangIndentProcessor {
       prevLeaf = PsiTreeUtil.prevVisibleLeaf(prevLeaf);
     }
     return prevLeaf != null && prevLeaf.getNode().getElementType() == ERL_COMMA;
+  }
+
+  /**
+   * Indent of a semicolon between clauses that follows a trailing comma, as in {@code a -> ok,<caret>;}: the clause
+   * body, which is one level deeper than the clauses themselves.
+   */
+  @NotNull
+  private static Indent getClauseBodyIndent(@NotNull ASTNode node, boolean relativeToDirectParent) {
+    int indentSize = CodeStyle.getIndentOptions(node.getPsi().getContainingFile()).INDENT_SIZE;
+    return Indent.getSpaceIndent(2 * indentSize, relativeToDirectParent);
   }
 
   /**
