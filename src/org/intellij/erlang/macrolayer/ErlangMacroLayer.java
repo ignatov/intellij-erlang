@@ -1158,8 +1158,10 @@ public final class ErlangMacroLayer {
     ErlangFile file = ErlangMacroLayerTables.layerFile(leaf);
     Copy copy = file == null ? null : ErlangMacroLayerCopies.getCopy(file, "named-element");
     String kind = copy == null ? null : copy.madeNameKinds().get(leaf.getTextRange());
-    // a local type made by a macro is left out: no rename is offered at its token (ErlangMacroLayerRename6Test)
-    return "function".equals(kind) || "record".equals(kind) || "record field".equals(kind);
+    // a local type made by a macro counts only at an argument of a macro use (?TY(t)., #1823): no rename is offered
+    // at its token in a -define body (ErlangMacroLayerRename6Test)
+    return "function".equals(kind) || "record".equals(kind) || "record field".equals(kind) ||
+           "type".equals(kind) && PsiTreeUtil.getParentOfType(leaf, ErlangMacrosBody.class) == null;
   }
 
   /** The kind of a name made by a macro at this token of a real .erl file, from a copy that is there; or null. */

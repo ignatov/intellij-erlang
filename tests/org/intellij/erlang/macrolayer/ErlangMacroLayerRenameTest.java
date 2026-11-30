@@ -117,6 +117,15 @@ public class ErlangMacroLayerRenameTest extends ErlangLightPlatformCodeInsightFi
                 "greet2.erl", "  hello().", "  hello2().");
   }
 
+  /** #1823: from the argument of {@code ?TY(t).} that names a local type, its use in the spec is renamed too. */
+  public void testTypeNamedInMacroArgument() {
+    String text = "-module(ty).\n-export([f/0]).\n-define(TY(N), -type N() :: integer()).\n?TY(t).\n-spec f() -> t().\nf() -> 1.\n";
+    myOriginal.put("ty.erl", text);
+    myFiles.put("ty.erl", myFixture.addFileToProject("nav/ty.erl", text));
+    rename("ty.erl", "?TY(t)", 4, "t2");
+    assertTexts("ty.erl", "?TY(t).", "?TY(t2).", "ty.erl", "-> t().", "-> t2().");
+  }
+
   /**
    * #1819: the macro argument names both two/0 (made by the macro) and the callee of two(1), which a plain clause
    * makes two/1. Renaming from the argument renames both arities: the export, the call two() and the plain clause.

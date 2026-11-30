@@ -100,6 +100,22 @@ public class ErlangMacroLayerShowUsagesTest extends ErlangLightPlatformCodeInsig
     assertEquals("from the macro argument", "LeafPsiElement [2, 5]", showUsages(f, "?MK(m|ade"));
   }
 
+  /** #1823: the argument of {@code ?TY(t).} names a local type; Show Usages there finds its use in the spec too. */
+  public void testFromTheMacroArgumentThatNamesAType() throws Exception {
+    PsiFile f = myFixture.addFileToProject("su/ty.erl", """
+      -module(ty).
+      -export([f/0]).
+      -define(TY(N), -type N() :: integer()).
+      ?TY(t).
+      -spec f() -> t().
+      f() -> 1.
+      """);
+    myFixture.configureFromExistingVirtualFile(f.getVirtualFile());
+    myFixture.doHighlighting();
+    assertEquals("from the use", "LeafPsiElement [5]", showUsages(f, "-> t|()"));
+    assertEquals("from the macro argument", "LeafPsiElement [5]", showUsages(f, "?TY(|t)"));
+  }
+
   /** #1820: a quoted name, {@code 'big order'} in {@code ?TEST('big order', ok)}, finds the export and the call too. */
   public void testFromAQuotedMacroArgumentThatNamesAFunction() throws Exception {
     PsiFile f = myFixture.addFileToProject("su/q.erl", """
