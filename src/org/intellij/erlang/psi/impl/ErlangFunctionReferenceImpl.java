@@ -181,11 +181,14 @@ public class ErlangFunctionReferenceImpl extends ErlangPsiPolyVariantCachingRefe
   }
 
   // a function that the parser's recovery made from the rest of a form it split (setup?PAR, hello().) is no function
-  // of the source: a function of the same name made by a macro is the one meant
+  // of the source: a function of the same name made by a macro is the one meant, also for a remote call into that file
   @Override
   protected boolean preferLayerAnswer(@NotNull PsiElement masterAnswer) {
-    return ErlangMacroLayer.isEnabled() && masterAnswer instanceof ErlangFunction &&
-           masterAnswer.getParent() == getElement().getContainingFile() && ErlangMacroLayer.continuesASplitForm(masterAnswer);
+    if (!ErlangMacroLayer.isEnabled() || !(masterAnswer instanceof ErlangFunction)) return false;
+    boolean topLevel = getElement().getParent() instanceof ErlangGlobalFunctionCallExpression
+                       ? masterAnswer.getParent() instanceof ErlangFile
+                       : masterAnswer.getParent() == getElement().getContainingFile();
+    return topLevel && ErlangMacroLayer.continuesASplitForm(masterAnswer);
   }
 
   private boolean isInExport() {
