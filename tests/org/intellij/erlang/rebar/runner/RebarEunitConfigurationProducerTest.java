@@ -23,6 +23,7 @@ import com.intellij.execution.actions.ConfigurationFromContext;
 import com.intellij.execution.actions.RunConfigurationProducer;
 import com.intellij.openapi.actionSystem.CommonDataKeys;
 import com.intellij.openapi.actionSystem.PlatformCoreDataKeys;
+import com.intellij.openapi.command.WriteCommandAction;
 import com.intellij.openapi.util.Disposer;
 import com.intellij.openapi.util.Ref;
 import com.intellij.openapi.vfs.VirtualFile;
@@ -117,6 +118,21 @@ public class RebarEunitConfigurationProducerTest extends BasePlatformTestCase {
     RebarEunitRunConfiguration configuration = new RebarEunitRunConfiguration(getProject(), "eunit");
     ConfigurationContext context = createContext(function(a, "a1_test"), a);
     assertFalse(getProducer().setupConfigurationFromContext(configuration, context, new Ref<>()));
+  }
+
+  public void testNoConfigurationForDeletedElement() {
+    useRebar("rebar3");
+    ErlangFile a = addRebarProjectFile("a.erl", A);
+    ErlangFunction function = function(a, "a1_test");
+    ConfigurationContext context = createContext(function, a);
+    WriteCommandAction.runWriteCommandAction(getProject(), function::delete);
+    assertFalse(function.isValid());
+
+    RebarEunitConfigurationProducer producer = getProducer();
+    RebarEunitRunConfiguration configuration = configuration("eunit --test=a:a1_test", true);
+    assertFalse(producer.setupConfigurationFromContext(configuration, context, new Ref<>(function)));
+    assertEquals("eunit --test=a:a1_test", configuration.getCommand());
+    assertFalse(producer.isConfigurationFromContext(configuration, context));
   }
 
   public void testFactoryIsOfRebarEunitType() {
