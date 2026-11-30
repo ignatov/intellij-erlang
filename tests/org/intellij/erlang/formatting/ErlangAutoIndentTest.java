@@ -17,6 +17,7 @@
 package org.intellij.erlang.formatting;
 
 import com.intellij.application.options.CodeStyle;
+import com.intellij.openapi.actionSystem.IdeActions;
 import com.intellij.openapi.util.io.FileUtil;
 import com.intellij.psi.codeStyle.CodeStyleSettings;
 import com.intellij.psi.codeStyle.CodeStyleSettingsManager;
@@ -62,6 +63,19 @@ public class ErlangAutoIndentTest extends ErlangLightPlatformCodeInsightFixtureT
   public void testAfterExpressionInReceiveBeforeDot() throws Exception { doTest(); }
   public void testAfterExpressionInIndentedFunctionBeforeDot() throws Exception { doTest(); }
   public void testAfterExpressionInCaseInIndentedFunctionBeforeDot() throws Exception { doTest(); }
+  public void testAutoIndentLinesWithExpressionBeforeDot()       throws Exception { doAutoIndentLinesTest(true); }
+  public void testAutoIndentLinesWithExpressionInCaseBeforeDot() throws Exception { doAutoIndentLinesTest(true); }
+  public void testAutoIndentLinesOfDotAfterExpressionInCase()    throws Exception { doAutoIndentLinesTest(false); }
+
+  private void doAutoIndentLinesTest(boolean selectAll) {
+    String testName = getTestName(true);
+    myFixture.configureByFile(testName + ".erl");
+    if (selectAll) {
+      myFixture.getEditor().getSelectionModel().setSelection(0, myFixture.getEditor().getDocument().getTextLength());
+    }
+    myFixture.performEditorAction(IdeActions.ACTION_EDITOR_AUTO_INDENT_LINES);
+    myFixture.checkResultByFile(testName + "-after.erl");
+  }
 
   public void testAfterExpressionIndentedWithTabsInCaseBeforeDot() throws Exception {
     CodeStyleSettings settings = CodeStyle.getSettings(getProject()).clone();

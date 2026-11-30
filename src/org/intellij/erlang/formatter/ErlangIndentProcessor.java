@@ -18,6 +18,7 @@ package org.intellij.erlang.formatter;
 
 import com.intellij.formatting.Indent;
 import com.intellij.lang.ASTNode;
+import com.intellij.openapi.util.TextRange;
 import com.intellij.psi.PsiComment;
 import com.intellij.psi.PsiElement;
 import com.intellij.psi.PsiWhiteSpace;
@@ -49,12 +50,15 @@ public class ErlangIndentProcessor {
   );
   private final ErlangCodeStyleSettings myErlangSettings;
   private final int myTabSize;
-  private final boolean myAdjustIndentOnly;
+  @Nullable private final TextRange myAdjustedRange;
 
-  public ErlangIndentProcessor(@NotNull ErlangCodeStyleSettings erlangSettings, int tabSize, boolean adjustIndentOnly) {
+  /**
+   * @param adjustedRange the range whose lines get their indent adjusted (Enter, Auto-Indent Lines), or null on Reformat Code
+   */
+  public ErlangIndentProcessor(@NotNull ErlangCodeStyleSettings erlangSettings, int tabSize, @Nullable TextRange adjustedRange) {
     myErlangSettings = erlangSettings;
     myTabSize = Math.max(tabSize, 1);
-    myAdjustIndentOnly = adjustIndentOnly;
+    myAdjustedRange = adjustedRange;
   }
 
   public Indent getChildIndent(ASTNode node, int binaryExpressionIndex) {
@@ -149,7 +153,7 @@ public class ErlangIndentProcessor {
       return Indent.getNormalIndent();
     }
     if (parentType == ERL_FUNCTION && (elementType == ERL_DOT || elementType == ERL_SEMI) && isPrecededByComma(node)) {
-      int indent = myAdjustIndentOnly ? getIndentOfExpressionBeforePrecedingComma(node) : -1;
+      int indent = myAdjustedRange != null ? getIndentOfExpressionBeforePrecedingComma(node, myAdjustedRange) : -1;
       return indent > 0 ? Indent.getSpaceIndent(indent) : Indent.getNormalIndent();
     }
     return Indent.getNoneIndent();
@@ -177,14 +181,17 @@ public class ErlangIndentProcessor {
    * to the indent of the line where the function starts, when the expression starts a line, or -1. A case, begin or try
    * before the node may still be open, so the column of the innermost body that holds the comma is measured instead of
    * derived from the function. It is measured only when the indent of a line is adjusted, as on Enter: Reformat Code
-   * moves the expression too, so its column before the reformat is not where it ends up.
+   * moves the expression too, so its column before the reformat is not where it ends up. For the same reason it is not
+   * measured when the line of the expression is in the adjusted range as well.
    */
-  private int getIndentOfExpressionBeforePrecedingComma(@NotNull ASTNode node) {
+  private int getIndentOfExpressionBeforePrecedingComma(@NotNull ASTNode node, @NotNull TextRange adjustedRange) {
     PsiElement comma = getPrecedingComma(node);
     PsiElement expression = comma != null ? PsiTreeUtil.skipWhitespacesAndCommentsBackward(comma) : null;
     if (!(expression instanceof ErlangExpression) || !startsLine(expression.getNode())) return -1;
     CharSequence text = expression.getContainingFile().getNode().getChars();
-    return getColumn(text, expression.getTextRange().getStartOffset()) - getLineIndent(text, node.getTreeParent().getStartOffset());
+    int expressionStart = expression.getTextRange().getStartOffset();
+    if (adjustedRange.getStartOffset() <= expressionStart && adjustedRange.getEndOffset() >= getLineStart(text, expressionStart)) return -1;
+    return getColumn(text, expressionStart) - getLineIndent(text, node.getTreeParent().getStartOffset());
   }
 
   private int getLineIndent(@NotNull CharSequence text, int offset) {
