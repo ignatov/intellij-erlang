@@ -100,6 +100,21 @@ public class ErlangMacroLayerShowUsagesTest extends ErlangLightPlatformCodeInsig
     assertEquals("from the macro argument", "LeafPsiElement [2, 5]", showUsages(f, "?MK(m|ade"));
   }
 
+  /** #1820: a quoted name, {@code 'big order'} in {@code ?TEST('big order', ok)}, finds the export and the call too. */
+  public void testFromAQuotedMacroArgumentThatNamesAFunction() throws Exception {
+    PsiFile f = myFixture.addFileToProject("su/q.erl", """
+      -module(q).
+      -export(['big order'/0, go/0]).
+      -define(TEST(N, B), N() -> B).
+      ?TEST('big order', ok).
+      go() -> 'big order'().
+      """);
+    myFixture.configureFromExistingVirtualFile(f.getVirtualFile());
+    myFixture.doHighlighting();
+    assertEquals("from the call", "LeafPsiElement [2, 5]", showUsages(f, "go() -> 'b|ig order'()"));
+    assertEquals("from the macro argument", "LeafPsiElement [2, 5]", showUsages(f, "?TEST('b|ig order'"));
+  }
+
   public void testPlainAtomKeepsTheAtomTarget() throws Exception {
     PsiFile f = myFixture.addFileToProject("su/plain.erl", """
       -module(plain).
