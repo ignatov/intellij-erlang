@@ -3,6 +3,8 @@ package org.intellij.erlang.highlighting;
 import com.intellij.openapi.projectRoots.Sdk;
 import com.intellij.testFramework.LightProjectDescriptor;
 import com.intellij.testFramework.fixtures.DefaultLightProjectDescriptor;
+import org.intellij.erlang.inspection.ErlangIllegalGuardInspection;
+import org.intellij.erlang.inspection.ErlangIllegalPatternInspection;
 import org.intellij.erlang.sdk.ErlangSdkRelease;
 import org.intellij.erlang.sdk.ErlangSdkType;
 
@@ -22,6 +24,10 @@ public class Erlang27HighlightingTest extends ErlangHighlightingTestBase {
     doTest();
   }
 
+  public void testControlEscapeBadNameErrors() {
+    doTest();
+  }
+
   public void testTripleQuotedStringWhiteSpaceAfterOpening() {
     doTest();
   }
@@ -33,6 +39,16 @@ public class Erlang27HighlightingTest extends ErlangHighlightingTestBase {
   public void testIoFormatSigils() {
     myFixture.addFileToProject("io.erl", "-module(io).\n-export([format/2]).\nformat(_, _) -> ok.\n");
     myFixture.addFileToProject("io_lib.erl", "-module(io_lib).\n-export([format/2]).\nformat(_, _) -> [].\n");
+    doTest();
+  }
+
+  public void testIoFormatMapOrderModifiers() {
+    myFixture.addFileToProject("io.erl", "-module(io).\n-export([format/2]).\nformat(_, _) -> ok.\n");
+    doTest();
+  }
+
+  public void testIoFormatMapOrderModifiersChecks() {
+    myFixture.addFileToProject("io.erl", "-module(io).\n-export([format/2]).\nformat(_, _) -> ok.\n");
     doTest();
   }
 
@@ -65,6 +81,16 @@ public class Erlang27HighlightingTest extends ErlangHighlightingTestBase {
     doTest();
   }
 
+  public void testRecordNameMacroParameter() {
+    enableErlang29SyntaxInspection();
+    doTest();
+  }
+
+  public void testErlang29RecordNameReservedWordOrVarError() {
+    enableErlang29SyntaxInspection();
+    doTest();
+  }
+
   public void testErlang29SyntaxSingleValuedComprehensions() {
     enableErlang29SyntaxInspection();
     doTest();
@@ -73,5 +99,93 @@ public class Erlang27HighlightingTest extends ErlangHighlightingTestBase {
   public void testAutoImportByRelease27() {
     addErlangModuleWithFunctionsAutoImportedSince28();
     doTest();
+  }
+
+  // issue 1506: ceil/1, floor/1, min/2 and max/2 are guard BIFs
+  public void testIllegalGuardCeilFloorMinMax() {
+    myFixture.configureByFile("IllegalGuardCeilFloorMinMax.erl");
+    myFixture.enableInspections(ErlangIllegalGuardInspection.class);
+    myFixture.checkHighlighting(true, false, false);
+  }
+
+  public void testIllegalGuardLocalMaxAndArguments() {
+    myFixture.configureByFile("IllegalGuardLocalMaxAndArguments.erl");
+    myFixture.enableInspections(ErlangIllegalGuardInspection.class);
+    myFixture.checkHighlighting(true, false, false);
+  }
+
+  public void testIllegalGuardImportedMin() {
+    myFixture.configureByFile("IllegalGuardImportedMin.erl");
+    myFixture.enableInspections(ErlangIllegalGuardInspection.class);
+    myFixture.checkHighlighting(true, false, false);
+  }
+
+  public void testIllegalGuardImportedFromErlang() {
+    myFixture.configureByFile("IllegalGuardImportedFromErlang.erl");
+    myFixture.enableInspections(ErlangIllegalGuardInspection.class);
+    myFixture.checkHighlighting(true, false, false);
+  }
+
+  public void testIllegalGuardImportedFromErlangNoAutoImport() {
+    myFixture.configureByFile("IllegalGuardImportedFromErlangNoAutoImport.erl");
+    myFixture.enableInspections(ErlangIllegalGuardInspection.class);
+    myFixture.checkHighlighting(true, false, false);
+  }
+
+  // issue 1805: no_auto_import without an import leaves abs/1 undefined, so erlc says "illegal guard expression"
+  public void testIllegalGuardNoAutoImportWithoutImport() {
+    myFixture.configureByFile("IllegalGuardNoAutoImportWithoutImport.erl");
+    myFixture.enableInspections(ErlangIllegalGuardInspection.class);
+    myFixture.checkHighlighting(true, false, false);
+  }
+
+  public void testIllegalGuardNoAutoImportAllWithoutImport() {
+    myFixture.configureByFile("IllegalGuardNoAutoImportAllWithoutImport.erl");
+    myFixture.enableInspections(ErlangIllegalGuardInspection.class);
+    myFixture.checkHighlighting(true, false, false);
+  }
+
+  public void testIllegalGuardNoAutoImportIsRecord() {
+    myFixture.configureByFile("IllegalGuardNoAutoImportIsRecord.erl");
+    myFixture.enableInspections(ErlangIllegalGuardInspection.class);
+    myFixture.checkHighlighting(true, false, false);
+  }
+
+  public void testIllegalGuardNoAutoImportHeaderImport() {
+    myFixture.configureByFiles("IllegalGuardNoAutoImportHeaderImport.erl", "IllegalGuardNoAutoImportHeaderImport.hrl");
+    myFixture.enableInspections(ErlangIllegalGuardInspection.class, ErlangIllegalPatternInspection.class);
+    myFixture.checkHighlighting(true, false, false);
+  }
+
+  public void testIllegalGuardNoAutoImportInBranch() {
+    myFixture.configureByFile("IllegalGuardNoAutoImportInBranch.erl");
+    myFixture.enableInspections(ErlangIllegalGuardInspection.class);
+    myFixture.checkHighlighting(true, false, false);
+  }
+
+  // issue 1771: ceil/1, floor/1, min/2 and max/2 are guard BIFs in a binary segment size and a map key pattern
+  public void testIllegalPatternSizeGuardBifs() {
+    myFixture.configureByFile("IllegalPatternSizeGuardBifs.erl");
+    myFixture.enableInspections(ErlangIllegalPatternInspection.class);
+    myFixture.checkHighlighting(true, false, false);
+  }
+
+  public void testIllegalPatternSizeGuardBifsQualifiedLocalImported() {
+    myFixture.configureByFile("IllegalPatternSizeGuardBifsQualifiedLocalImported.erl");
+    myFixture.enableInspections(ErlangIllegalPatternInspection.class);
+    myFixture.checkHighlighting(true, false, false);
+  }
+
+  // issue 1805: no_auto_import without an import leaves max/2 undefined in a binary segment size and a map key pattern
+  public void testIllegalPatternSizeGuardBifsNoAutoImport() {
+    myFixture.configureByFile("IllegalPatternSizeGuardBifsNoAutoImport.erl");
+    myFixture.enableInspections(ErlangIllegalPatternInspection.class);
+    myFixture.checkHighlighting(true, false, false);
+  }
+
+  public void testIllegalPatternNoAutoImportIsRecord() {
+    myFixture.configureByFile("IllegalPatternNoAutoImportIsRecord.erl");
+    myFixture.enableInspections(ErlangIllegalPatternInspection.class);
+    myFixture.checkHighlighting(true, false, false);
   }
 }
