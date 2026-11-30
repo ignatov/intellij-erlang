@@ -54,6 +54,16 @@ public class RebarEunitConfigurationProducerTest extends BasePlatformTestCase {
     assertEquals(getModule(), configuration.getConfigurationModule().getModule());
   }
 
+  public void testSetupTurnsOnSkipDependencies() {
+    useRebar("rebar3");
+    ErlangFile a = addRebarProjectFile("a.erl", A);
+    ErlangFunction function = function(a, "a1_test");
+    RebarEunitRunConfiguration configuration = configuration("x", false);
+    assertTrue(getProducer().setupConfigurationFromContext(configuration, createContext(function, a), new Ref<>(function)));
+    assertEquals("eunit --test=a:a1_test", configuration.getCommand());
+    assertTrue(configuration.isSkipDependencies());
+  }
+
   public void testRebar2ConfigurationForTestFunction() {
     useRebar("rebar");
     ErlangFile a = addRebarProjectFile("a.erl", A);
@@ -133,6 +143,8 @@ public class RebarEunitConfigurationProducerTest extends BasePlatformTestCase {
     assertFalse(producer.setupConfigurationFromContext(configuration, context, new Ref<>(function)));
     assertEquals("eunit --test=a:a1_test", configuration.getCommand());
     assertFalse(producer.isConfigurationFromContext(configuration, context));
+    // the command computed for the deleted function, so only the validity check makes it false
+    assertFalse(producer.isConfigurationFromContext(configuration("eunit --module=a", true), context));
   }
 
   public void testFactoryIsOfRebarEunitType() {
