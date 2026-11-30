@@ -20,21 +20,23 @@ import com.intellij.codeInsight.intention.FileModifier.SafeFieldForPreview;
 import com.intellij.codeInsight.intention.preview.IntentionPreviewInfo;
 import com.intellij.codeInspection.ProblemDescriptor;
 import com.intellij.openapi.project.Project;
-import com.intellij.openapi.util.TextRange;
-import com.intellij.openapi.util.text.StringUtil;
 import com.intellij.psi.PsiElement;
 import com.intellij.psi.PsiFile;
 import com.intellij.psi.PsiReference;
 import com.intellij.psi.SmartPointerManager;
 import com.intellij.psi.SmartPsiElementPointer;
+import com.intellij.psi.impl.source.PostprocessReformattingAspect;
 import com.intellij.psi.util.PsiTreeUtil;
 import org.intellij.erlang.psi.ErlangRecordDefinition;
 import org.intellij.erlang.psi.ErlangRecordExpression;
+import org.intellij.erlang.psi.ErlangTypedExpr;
 import org.intellij.erlang.psi.ErlangTypedRecordFields;
 import org.intellij.erlang.psi.impl.ErlangElementFactory;
 import org.intellij.erlang.statistics.ErlangUsageCounters;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
+
+import java.util.List;
 
 public class ErlangIntroduceRecordFieldFix extends ErlangQuickFixBase {
   @SafeFieldForPreview
@@ -64,7 +66,7 @@ public class ErlangIntroduceRecordFieldFix extends ErlangQuickFixBase {
     PsiElement element = descriptor.getPsiElement();
     ErlangTypedRecordFields fields = getRecordFields(element);
     if (fields == null || !fields.getContainingFile().isWritable()) return;
-    fields.replace(createNewFields(project, fields, element));
+    addField(project, fields, element);
   }
 
   @Override
@@ -73,17 +75,16 @@ public class ErlangIntroduceRecordFieldFix extends ErlangQuickFixBase {
     PsiElement element = previewDescriptor.getPsiElement();
     ErlangTypedRecordFields fields = getRecordFields(element);
     if (fields == null) return IntentionPreviewInfo.EMPTY;
-    PsiElement newFields = createNewFields(project, fields, element);
     PsiFile file = fields.getContainingFile();
     if (file == element.getContainingFile()) {
-      fields.replace(newFields);
+      addField(project, fields, element);
       return IntentionPreviewInfo.DIFF;
     }
-    PsiElement definition = fields.getParent();
-    String oldText = definition.getText();
-    TextRange range = fields.getTextRange().shiftLeft(definition.getTextRange().getStartOffset());
-    return new IntentionPreviewInfo.CustomDiff(file.getFileType(), file.getName(), oldText,
-                                               range.replace(oldText, newFields.getText()));
+    PsiFile fileCopy = (PsiFile) file.copy();
+    ErlangTypedRecordFields fieldsCopy = PsiTreeUtil.findSameElementInCopy(fields, fileCopy);
+    addField(project, fieldsCopy, element);
+    return new IntentionPreviewInfo.CustomDiff(file.getFileType(), file.getName(), fields.getParent().getText(),
+                                               fieldsCopy.getParent().getText());
   }
 
   @Nullable
@@ -94,14 +95,46 @@ public class ErlangIntroduceRecordFieldFix extends ErlangQuickFixBase {
     return resolve instanceof ErlangRecordDefinition definition ? definition.getTypedRecordFields() : null;
   }
 
-  @NotNull
-  private static PsiElement createNewFields(@NotNull Project project,
-                                           @NotNull ErlangTypedRecordFields fields,
-                                           @NotNull PsiElement element) {
-    String replace = fields.getText().replaceFirst("\\{", "").replace("}", "");
-    boolean empty = StringUtil.isEmptyOrSpaces(replace);
+  private static void addField(@NotNull Project project, @NotNull ErlangTypedRecordFields fields, @NotNull PsiElement element) {
+    PsiElement rightBrace = fields.getCurlyRight();
+    if (rightBrace != null) {
+      PsiElement lastField = PsiTreeUtil.skipWhitespacesAndCommentsBackward(rightBrace);
+      List<ErlangTypedExpr> fieldsFromText = ((ErlangTypedRecordFields) ErlangElementFactory
+        .createRecordFieldsFromText(project, "x, " + element.getText())).getTypedExprList();
+      if (lastField == null || fieldsFromText.size() != 2) return;
+      PsiElement comma = fieldsFromText.get(0).getNextSibling();
+      PsiElement newField = fieldsFromText.get(1);
+      if (lastField == fields.getCurlyLeft()) {
+        fields.addBefore(newField, rightBrace);
+      }
+      else {
+        PsiElement lastComment = PsiTreeUtil.skipWhitespacesBackward(rightBrace);
+        if (lastComment == lastField) {
+          fields.addRangeAfter(comma, newField, lastField);
+        }
+        else {
+          String indent = getLineIndent(lastField);
+          Runnable insert = () -> {
+            fields.addAfter(comma, lastField);
+            PsiElement addedField = fields.addAfter(newField, lastComment);
+            fields.addBefore(ErlangElementFactory.createWhitespaceFromText(project, "\n" + (indent != null ? indent : "")), addedField);
+          };
+          if (indent != null) {
+            PostprocessReformattingAspect.getInstance(project).disablePostprocessFormattingInside(insert);
+          }
+          else {
+            insert.run();
+          }
+        }
+      }
+    }
+  }
 
-    String newFields = replace + (empty ? "" : ", ") + element.getText();
-    return ErlangElementFactory.createRecordFieldsFromText(project, newFields);
+  @Nullable
+  private static String getLineIndent(@NotNull PsiElement element) {
+    String text = element.getContainingFile().getText();
+    int offset = element.getTextRange().getStartOffset();
+    String indent = text.substring(text.lastIndexOf('\n', offset - 1) + 1, offset);
+    return indent.isBlank() ? indent : null;
   }
 }

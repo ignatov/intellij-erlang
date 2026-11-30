@@ -34,6 +34,7 @@ import com.intellij.psi.tree.IElementType;
 import com.intellij.psi.tree.TokenSet;
 import com.intellij.psi.util.PsiTreeUtil;
 import org.intellij.erlang.formatter.settings.ErlangCodeStyleSettings;
+import org.intellij.erlang.parser.ErlangLexer;
 import org.intellij.erlang.psi.*;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
@@ -74,12 +75,18 @@ public class ErlangFormattingBlock extends AbstractBlock {
     ERL_LIST_OP_EXPRESSION, ERL_ASSIGNMENT_EXPRESSION, ERL_SEND_EXPRESSION, //right-assoc
     ERL_ADDITIVE_EXPRESSION, ERL_MULTIPLICATIVE_EXPRESSION
   );
+  private static final TokenSet SPACED_OPERATORS = TokenSet.create(
+    ERL_OP_PLUS, ERL_OP_MINUS, ERL_OP_PLUS_PLUS, ERL_OP_MINUS_MINUS, ERL_OP_AR_MUL, ERL_OP_AR_DIV,
+    ERL_OP_EQ_EQ, ERL_OP_DIV_EQ, ERL_OP_EQ_COL_EQ, ERL_OP_EQ_DIV_EQ, ERL_OP_LT, ERL_OP_EQ_LT, ERL_OP_GT, ERL_OP_GT_EQ,
+    ERL_OR_OR, ERL_OP_OR, ERL_OP_EQ, ERL_OP_LT_MINUS, ERL_OP_EXL, ERL_ASSOC, ERL_MATCH
+  );
 
   private final Indent myIndent;
   private final AlignmentStrategy myAlignmentStrategy;
   private final CommonCodeStyleSettings mySettings;
   private final ErlangCodeStyleSettings myErlangSettings;
   private final SpacingBuilder mySpacingBuilder;
+  @Nullable private final TextRange myAdjustedRange;
   private List<Block> mySubBlocks;
   @Nullable private Alignment myItemAlignment;
 
@@ -90,13 +97,17 @@ public class ErlangFormattingBlock extends AbstractBlock {
                                @NotNull CommonCodeStyleSettings settings,
                                @NotNull ErlangCodeStyleSettings erlangSettings,
                                @NotNull SpacingBuilder spacingBuilder,
-                               int binaryExpressionIndex) {
+                               int binaryExpressionIndex,
+                               @Nullable TextRange adjustedRange) {
     super(node, wrap, alignment);
     myAlignmentStrategy = alignmentStrategy;
     mySettings = settings;
     myErlangSettings = erlangSettings;
     mySpacingBuilder = spacingBuilder;
-    myIndent = new ErlangIndentProcessor(erlangSettings).getChildIndent(node, binaryExpressionIndex);
+    myAdjustedRange = adjustedRange;
+    CommonCodeStyleSettings.IndentOptions indentOptions = settings.getIndentOptions();
+    int tabSize = (indentOptions != null ? indentOptions : CommonCodeStyleSettings.IndentOptions.DEFAULT_INDENT_OPTIONS).TAB_SIZE;
+    myIndent = new ErlangIndentProcessor(erlangSettings, tabSize, adjustedRange).getChildIndent(node, binaryExpressionIndex);
   }
 
   @Override
@@ -273,7 +284,7 @@ public class ErlangFormattingBlock extends AbstractBlock {
       wrap = Wrap.createWrap(wrapType, true);
     }
     ErlangFormattingBlock block =
-      new ErlangFormattingBlock(child, alignment, alignmentStrategy, wrap, mySettings, myErlangSettings, mySpacingBuilder, binaryExpressionIndex);
+      new ErlangFormattingBlock(child, alignment, alignmentStrategy, wrap, mySettings, myErlangSettings, mySpacingBuilder, binaryExpressionIndex, myAdjustedRange);
     block.myItemAlignment = ErlangIndentProcessor.isTopTypeContainer(parent.getElementType()) ? alignment : myItemAlignment;
     return block;
   }
@@ -436,7 +447,42 @@ public class ErlangFormattingBlock extends AbstractBlock {
       int spaceAfterComma = mySettings.SPACE_AFTER_COMMA ? 1 : 0;
       return Spacing.createSpacing(spaceAfterComma, spaceAfterComma, 0, false, 0);
     }
+    //an operator written next to its operand must not form another token, as A--B or X<-1 would
+    if (child1 instanceof ErlangFormattingBlock && child2 instanceof ErlangFormattingBlock &&
+      operatorWouldMerge(((ErlangFormattingBlock) child1).getNode(), ((ErlangFormattingBlock) child2).getNode())) {
+      return Spacing.createSpacing(1, 1, 0, mySettings.KEEP_LINE_BREAKS, mySettings.KEEP_BLANK_LINES_IN_CODE);
+    }
+    //blocks of nested binary expressions are built flat, so the rules must see the expression the operator belongs to
+    ASTNode operatorParent = getFlatOperatorParent(child1);
+    if (operatorParent == null) operatorParent = getFlatOperatorParent(child2);
+    if (operatorParent != null && operatorParent != myNode) {
+      Block parent = new ErlangFormattingBlock(operatorParent, null, null, null, mySettings, myErlangSettings, mySpacingBuilder, -1, myAdjustedRange);
+      return mySpacingBuilder.getSpacing(parent, child1, child2);
+    }
     return mySpacingBuilder.getSpacing(this, child1, child2);
+  }
+
+  @Nullable
+  private ASTNode getFlatOperatorParent(@Nullable Block child) {
+    if (!myErlangSettings.UNIFORM_BINARY_EXPRESSIONS || !BINARY_EXPRESSIONS.contains(myNode.getElementType())) return null;
+    if (!(child instanceof ErlangFormattingBlock)) return null;
+    ASTNode node = ((ErlangFormattingBlock) child).getNode();
+    if (node.getPsi() instanceof ErlangExpression || COMMENTS.contains(node.getElementType())) return null;
+    ASTNode parent = node.getTreeParent();
+    return parent != null && BINARY_EXPRESSIONS.contains(parent.getElementType()) ? parent : null;
+  }
+
+  private static boolean operatorWouldMerge(@NotNull ASTNode node1, @NotNull ASTNode node2) {
+    ASTNode last = TreeUtil.findLastLeaf(node1);
+    ASTNode first = TreeUtil.findFirstLeaf(node2);
+    if (last == null || first == null) return false;
+    if (!SPACED_OPERATORS.contains(last.getElementType()) && !SPACED_OPERATORS.contains(first.getElementType())) return false;
+    String lastText = last.getText();
+    String firstText = first.getText();
+    if (lastText.isEmpty() || firstText.isEmpty()) return false;
+    ErlangLexer lexer = new ErlangLexer(null);
+    lexer.start(lastText + firstText);
+    return lexer.getTokenEnd() != lastText.length();
   }
 
   @NotNull
@@ -556,8 +602,32 @@ public class ErlangFormattingBlock extends AbstractBlock {
     return prevLeaf == null || prevLeaf.getElementType() == TokenType.WHITE_SPACE && prevLeaf.textContains('\n');
   }
 
+  /**
+   * A function whose last child is a comma is one whose clause body the parser's recovery cut short (as at
+   * {@code setup?PAR,} with {@code -define(PAR, ()).}): a new line after it continues the body.
+   */
+  @Override
+  public boolean isIncomplete() {
+    return super.isIncomplete() || endsInRecoveredComma();
+  }
+
+  private boolean endsInRecoveredComma() {
+    if (myNode.getElementType() != ERL_FUNCTION) return false;
+    ASTNode last = myNode.getLastChildNode();
+    return last != null && last.getElementType() == ERL_COMMA;
+  }
+
+  /** With an indent, the function is the rest of a body that the recovery split: the new line keeps its column. */
+  private static boolean startsAtColumnZero(@NotNull ASTNode node) {
+    ASTNode prevLeaf = TreeUtil.prevLeaf(node);
+    return prevLeaf == null || prevLeaf.getElementType() == TokenType.WHITE_SPACE && StringUtil.endsWithChar(prevLeaf.getChars(), '\n');
+  }
+
   @Nullable
   private Indent getChildIndentByPreviousChild(@Nullable IElementType type, int newChildIndex) {
+    if (getNode().getPsi() instanceof ErlangFunction && type == ERL_COMMA) {
+      return startsAtColumnZero(myNode) ? Indent.getNormalIndent() : Indent.getNoneIndent();
+    }
     if (getNode().getPsi() instanceof ErlangFunction && type == ERL_SEMI) return Indent.getNoneIndent();
 
     if (type == ERL_SEMI || type == ERL_OF && newChildIndex == 3)  {

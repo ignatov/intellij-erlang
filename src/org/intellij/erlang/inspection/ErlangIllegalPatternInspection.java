@@ -16,6 +16,7 @@
 
 package org.intellij.erlang.inspection;
 
+import com.intellij.codeInspection.ProblemDescriptor;
 import com.intellij.codeInspection.ProblemsHolder;
 import com.intellij.openapi.util.text.StringUtil;
 import com.intellij.psi.PsiComment;
@@ -90,7 +91,14 @@ public class ErlangIllegalPatternInspection extends ErlangInspectionBase {
 
     private static void checkExpressionAndReport(@NotNull PsiElement element,
                                                  @NotNull final ProblemsHolder problemsHolder) {
-      element.accept(new ErlangRecursiveVisitor() {
+      checkExpressionAndReport(element, element, problemsHolder);
+    }
+
+    // The pattern is the whole checked expression, which tells whether a part of it is in a guard expression
+    private static void checkExpressionAndReport(@NotNull PsiElement part,
+                                                 @NotNull PsiElement element,
+                                                 @NotNull final ProblemsHolder problemsHolder) {
+      part.accept(new ErlangRecursiveVisitor() {
 
         private void registerProblemIfContainsNonConstant(@NotNull ErlangExpression o) {
           ConstantExpressionChecker checker = new ConstantExpressionChecker();
@@ -102,22 +110,26 @@ public class ErlangIllegalPatternInspection extends ErlangInspectionBase {
 
         @Override
         public void visitAdditiveExpression(@NotNull ErlangAdditiveExpression o) {
-          registerProblemIfContainsNonConstant(o);
+          if (isInSizeOrMapKey(o, element)) super.visitAdditiveExpression(o);
+          else registerProblemIfContainsNonConstant(o);
         }
 
         @Override
         public void visitMultiplicativeExpression(@NotNull ErlangMultiplicativeExpression o) {
-          registerProblemIfContainsNonConstant(o);
+          if (isInSizeOrMapKey(o, element)) super.visitMultiplicativeExpression(o);
+          else registerProblemIfContainsNonConstant(o);
         }
 
         @Override
         public void visitOrelseExpression(@NotNull ErlangOrelseExpression o) {
-          registerProblemIfContainsNonConstant(o);
+          if (isInSizeOrMapKey(o, element)) super.visitOrelseExpression(o);
+          else registerProblemIfContainsNonConstant(o);
         }
 
         @Override
         public void visitAndalsoExpression(@NotNull ErlangAndalsoExpression o) {
-          registerProblemIfContainsNonConstant(o);
+          if (isInSizeOrMapKey(o, element)) super.visitAndalsoExpression(o);
+          else registerProblemIfContainsNonConstant(o);
         }
 
         @Override
@@ -146,13 +158,32 @@ public class ErlangIllegalPatternInspection extends ErlangInspectionBase {
         }
 
         @Override
+        public void visitAssignmentExpression(@NotNull ErlangAssignmentExpression o) {
+          if (!isInSizeOrMapKey(o, element)) {
+            super.visitAssignmentExpression(o);
+            return;
+          }
+          // A match is not a guard expression; report it unless a part of it is reported, checking the parts only once
+          List<ProblemDescriptor> partProblems = checkParts(o, element, problemsHolder);
+          if (partProblems.isEmpty()) {
+            registerProblem(problemsHolder, o, ERROR);
+          }
+          else {
+            partProblems.forEach(problemsHolder::registerProblem);
+          }
+        }
+
+        @Override
         public void visitCompOpExpression(@NotNull ErlangCompOpExpression o) {
-          registerProblem(problemsHolder, o, ERROR);
+          if (isInSizeOrMapKey(o, element)) super.visitCompOpExpression(o);
+          else registerProblem(problemsHolder, o, ERROR);
         }
 
         @Override
         public void visitFunctionCallExpression(@NotNull ErlangFunctionCallExpression o) {
-          if (o.getQAtom().getMacros() == null) {
+          boolean macro = o.getQAtom().getMacros() != null;
+          if (isInSizeOrMapKey(o, element) && (macro || isGuardBifCall(o))) super.visitFunctionCallExpression(o);
+          else if (!macro) {
             registerProblem(problemsHolder, o, ERROR);
           }
         }
@@ -209,7 +240,8 @@ public class ErlangIllegalPatternInspection extends ErlangInspectionBase {
 
         @Override
         public void visitPrefixExpression(@NotNull ErlangPrefixExpression o) {
-          registerProblemIfContainsNonConstant(o);
+          if (isInSizeOrMapKey(o, element)) super.visitPrefixExpression(o);
+          else registerProblemIfContainsNonConstant(o);
         }
 
         @Override
@@ -229,6 +261,15 @@ public class ErlangIllegalPatternInspection extends ErlangInspectionBase {
           }
         }
       });
+    }
+
+    @NotNull
+    private static List<ProblemDescriptor> checkParts(@NotNull PsiElement o, @NotNull PsiElement pattern, @NotNull ProblemsHolder holder) {
+      ProblemsHolder tempHolder = new ProblemsHolder(holder.getManager(), holder.getFile(), holder.isOnTheFly());
+      for (PsiElement child = o.getFirstChild(); child != null; child = child.getNextSibling()) {
+        checkExpressionAndReport(child, pattern, tempHolder);
+      }
+      return tempHolder.getResults();
     }
 
     // Only ++ and -- are checked in the fields of a record in a guard expression; other guard expressions are allowed there
@@ -268,6 +309,34 @@ public class ErlangIllegalPatternInspection extends ErlangInspectionBase {
       }
     }
     return false;
+  }
+
+  // The size of a binary segment and a map key in a pattern are guard expressions, which may compute with bound variables
+  private static boolean isInSizeOrMapKey(@NotNull PsiElement o, @NotNull PsiElement pattern) {
+    for (PsiElement child = o, parent = o.getParent(); child != pattern && parent != null; child = parent, parent = parent.getParent()) {
+      if (parent instanceof ErlangBinElement element) {
+        List<ErlangExpression> valueAndSize = element.getExpressionList();
+        if (valueAndSize.size() == 2 && valueAndSize.get(1) == child) return true;
+      }
+      if (parent instanceof ErlangMapEntry entry && entry.getMatch() != null) {
+        List<ErlangExpression> keyAndValue = entry.getExpressionList();
+        if (keyAndValue.size() == 2 && keyAndValue.get(0) == child) return true;
+      }
+    }
+    return false;
+  }
+
+  private static boolean isGuardBifCall(@NotNull ErlangFunctionCallExpression o) {
+    String name = o.getName();
+    int arity = o.getArgumentList().getExpressionList().size();
+    String presentation = ErlangPsiImplUtil.createFunctionPresentation(name, arity);
+    if (o.getParent() instanceof ErlangGlobalFunctionCallExpression global) {
+      return ErlangIllegalGuardInspection.isGuardBif(ErlangPsiImplUtil.getName(global.getModuleRef().getQAtom()), presentation, o);
+    }
+    ErlangFile file = (ErlangFile) o.getContainingFile();
+    return !ErlangIllegalGuardInspection.isLocalOrImportedFromOtherThanErlang(file, name, arity) &&
+           (!ErlangIllegalGuardInspection.isAutoImportOff(file, name, arity) || ErlangIllegalGuardInspection.isRecordTest(o)) &&
+           ErlangIllegalGuardInspection.isGuardBif(null, presentation, o);
   }
 
   // A predefined macro of a known kind may stand only where its kind may; any other macro may expand to anything

@@ -20,8 +20,11 @@ import com.intellij.codeInsight.daemon.impl.HighlightInfo;
 import com.intellij.lang.annotation.HighlightSeverity;
 import com.intellij.openapi.util.text.StringUtil;
 import com.intellij.psi.PsiFile;
+import com.intellij.refactoring.rename.inplace.MemberInplaceRenameHandler;
+import com.intellij.testFramework.fixtures.CodeInsightTestUtil;
 import com.intellij.util.containers.ContainerUtil;
 import org.intellij.erlang.inspection.ErlangIncorrectModuleNameInspection;
+import org.intellij.erlang.macrolayer.ErlangMacroLayer;
 import org.intellij.erlang.psi.ErlangFile;
 import org.intellij.erlang.utils.ErlangLightPlatformCodeInsightFixtureTestCase;
 
@@ -36,12 +39,30 @@ public class ErlangRenameTest extends ErlangLightPlatformCodeInsightFixtureTestC
   public void testUnquotedFunction()  { doTest("bar"); }
   public void testQuotedFunction()    { doTest("bar"); }
   public void testQuoteFunctionName() { doTest("BAR"); }
+  public void testMultiClauseFunction() { doTest("BAR"); }
+
+  public void testMultiClauseFunctionInplace() {
+    myFixture.configureByText("a.erl", "-module(a).\n-export([foo/1]).\nfo<caret>o(0) -> ok;\n'foo'(N) -> foo(N - 1).\n");
+    CodeInsightTestUtil.doInlineRename(new MemberInplaceRenameHandler(), "bar", myFixture);
+    myFixture.checkResult("-module(a).\n-export([bar/1]).\nbar(0) -> ok;\nbar(N) -> bar(N - 1).\n");
+  }
 
   public void testImportedFunctionInExport() {
     myFixture.configureByFiles("importedFunctionInExport.erl", "importedFunctionInExportUser.erl");
     myFixture.renameElementAtCaret("bar");
     myFixture.checkResultByFile("importedFunctionInExport-after.erl");
     myFixture.checkResultByFile("importedFunctionInExportUser.erl", "importedFunctionInExportUser-after.erl", false);
+  }
+
+  // issue 1561: ?MOD:t() names the type t of another module
+  public void testTypeQualifiedWithOtherMacro() {
+    myFixture.addFileToProject("other.erl", "-module(other).\n-export_type([t/0]).\n-type t() :: atom().\n");
+    myFixture.testRename("typeQualifiedWithOtherMacro.erl", "typeQualifiedWithOtherMacro-after.erl", "zz");
+  }
+
+  public void testTypeQualifiedWithOtherMacroWithoutMacroLayer() {
+    ErlangMacroLayer.setModeForTests(ErlangMacroLayer.Mode.OFF, getTestRootDisposable());
+    testTypeQualifiedWithOtherMacro();
   }
 
   public void testUnquotedMacro()     { doTest("bar"); }
@@ -57,10 +78,19 @@ public class ErlangRenameTest extends ErlangLightPlatformCodeInsightFixtureTestC
   public void testCaseHeadVariable()  { doTest("Renamed"); }
   public void testCaseHeadRematch()            { doTest("New"); }
   public void testCaseHeadRematchArgument()    { doTest("New"); }
+  // #1649: the generator X is a new variable that shadows the parameter X
+  public void testGeneratorVariableShadowsParameter() { doTest("New"); }
+  public void testGeneratorVariableShadowsParameterMap()    { doTest("New"); } // issue 1649
+  public void testGeneratorVariableShadowsParameterBinary() { doTest("New"); } // issue 1649
   public void testCaseHeadRematchFromClause()  { doTest("New"); }
   public void testCaseHeadRematchInLaterCase() { doTest("New"); }
   public void testCaseHeadPattern()            { doTest("New"); }
   public void testCaseHeadPatternFromPattern() { doTest("New"); }
+  public void testMaybeBindingInCallArgument() { doTest("New"); } // issue 1664
+  public void testCaseClauseRematchTwice()     { doTest("New"); }
+  public void testCaseClauseBodyRematchTwice() { doTest("New"); }
+  public void testCaseClauseNestedCasePattern() { doTest("New"); }
+  public void testCaseClauseNestedCaseTwoClauses() { doTest("New"); }
   public void testNamedFunShadowsFromCall()     { doTest("New"); }
   public void testNamedFunShadowsFromOuter()    { doTest("New"); }
   public void testNamedFunShadowsCaseHead()     { doTest("New"); }
@@ -71,10 +101,37 @@ public class ErlangRenameTest extends ErlangLightPlatformCodeInsightFixtureTestC
   public void testMapKeyInFunHeadGuard()          { doTest("Key2"); }
   public void testMapKeyInNestedFunHeads()        { doTest("Key2"); }
   public void testMapKeyInNestedFunHeadsFromOuter() { doTest("Key2"); }
+  public void testComputedBinarySize()            { doTest("Sz"); } // issue 1736
 
   public void testNamedFunName()                  { doTest("Fact"); }
   public void testNamedFunShadowingArgument()     { doTest("Arg"); }
   public void testAnonymousFunLaterClauseVariable() { doTest("Zz"); }
+  public void testGeneratorExpressionVariable()   { doTest("Zz"); } // issue 1641
+  public void testGeneratorTemplateVariable()     { doTest("Zz"); } // issue 1641
+  public void testLaterGeneratorPatternVariable() { doTest("Zz"); } // issue 1641
+  public void testFilterVariableAfterTwoGenerators() { doTest("Zz"); } // issue 1641
+  public void testGeneratorMapKeyFromEarlierGenerator() { doTest("Zz"); } // issue 1641
+  public void testGeneratorMapKeyRenamedFromKey() { doTest("Zz"); } // issue 1641
+  public void testFunArgumentShadowsGeneratorVariable() { doTest("Zz"); } // issue 1652
+  public void testGeneratorVariableShadowedByFunArgument() { doTest("Zz"); } // issue 1652
+  public void testFunHeadRepeatedVariable() { doTest("New"); } // issue 1640
+  public void testFunHeadRepeatedVariableFromSecond() { doTest("B"); } // issue 1640
+  public void testFunArgShadowsOtherCaseClause() { doTest("New"); } // issue 1654
+  public void testComprehensionVarShadowsOtherCaseClause() { doTest("New"); } // issue 1654
+  public void testCaseVarUsedInFunOfOtherClause() { doTest("New"); } // issue 1654
+  public void testCaseVarUsedInComprehensionOfOtherClause() { doTest("New"); } // issue 1654
+  public void testCaseVarUsedInFunOfLaterClause() { doTest("New"); } // issue 1654
+  public void testCatchClassVarAssignment()       { doTest("New"); } // issue 1648
+  public void testCaseClausePatternTwice()        { doTest("Zz"); } // issue 1650
+  public void testMatchLeftSeesEarlierBinding()   { doTest("Zz"); } // issue 1650
+  public void testMatchLeftSeesEarlierCasePattern() { doTest("Zz"); } // issue 1650
+  public void testMapCompKeyValueRematch() { doTest("New"); } // issue 1668
+  public void testListCompTemplateRematch() { doTest("New"); } // issue 1668
+  public void testCompFilterBinding() { doTest("New"); } // issue 1668
+  public void testCompFilterCaseFromGenerator() { doTest("Zz"); } // issue 1668
+  public void testCompFilterCaseFromTemplate() { doTest("Zz"); } // issue 1668
+  public void testCompFilterReceiveFromGenerator() { doTest("Zz"); } // issue 1668
+  public void testCompFilterReceiveFromTemplate() { doTest("Zz"); } // issue 1668
 
   // issue 1295: a chain of n left-associative operators is a PSI tree n levels deep
   public void testLongOperatorChain() {
@@ -84,16 +141,74 @@ public class ErlangRenameTest extends ErlangLightPlatformCodeInsightFixtureTestC
     myFixture.checkResult("-module(chain_12000).\n-export([g/0]).\ng() -> 1" + chain + ".\n");
   }
   
+  // issue 1580: renaming a function replaces the name of each clause separately, so the time grows with the square of the clauses
+  public void testManyClausesFunctionScalesLinearly() {
+    renameManyClauses(500);
+    long small = renameManyClauses(1500);
+    long large = renameManyClauses(6000);
+    assertTrue("renaming 4x as many clauses took " + small + " ms and " + large + " ms (" + large / Math.max(1, small) + "x)",
+               large < 8 * Math.max(small, 100));
+  }
+
+  private long renameManyClauses(int n) {
+    StringBuilder before = new StringBuilder("-module(scale_clauses).\n-export([f/1]).\n");
+    StringBuilder after = new StringBuilder("-module(scale_clauses).\n-export([g/1]).\n");
+    for (int i = 0; i < n; i++) {
+      before.append(i == 0 ? "<caret>" : "").append("f(").append(i).append(") -> ").append(i).append(";\n");
+      after.append("g(").append(i).append(") -> ").append(i).append(";\n");
+    }
+    myFixture.configureByText("scale_clauses.erl", before.append("f(_) -> ok.\n").toString());
+    long start = System.nanoTime();
+    myFixture.renameElementAtCaret("g");
+    long ms = (System.nanoTime() - start) / 1_000_000;
+    myFixture.checkResult(after.append("g(_) -> ok.\n").toString());
+    return ms;
+  }
+
   public void testRecordFromDefinition() {
     myFixture.configureByText("a.erl", "-record(<caret>foo, {a}).\nf() -> #foo{a = 1}.\n");
     myFixture.renameElementAtCaret("bar");
     myFixture.checkResult("-record(bar, {a}).\nf() -> #bar{a = 1}.\n");
   }
 
+  // issue 1669: since OTP 29 #Foo{} and #when{} name the records 'Foo' and 'when'
+  public void testRecordNamedLikeVariable() {
+    myFixture.configureByText("a.erl", "-record('Fo<caret>o', {a}).\nf(R) -> {#Foo{a = 1}, R#Foo.a, R#Foo{a = 2}}.\n");
+    myFixture.renameElementAtCaret("bar");
+    myFixture.checkResult("-record(bar, {a}).\nf(R) -> {#bar{a = 1}, R#bar.a, R#bar{a = 2}}.\n");
+  }
+
+  public void testRecordNamedLikeReservedWordFromUsage() {
+    myFixture.configureByText("a.erl", "-record('when', {a}).\nf(R) -> {#wh<caret>en{a = 1}, R#when.a, R#when{a = 2}}.\n");
+    myFixture.renameElementAtCaret("Bar");
+    myFixture.checkResult("-record('Bar', {a}).\nf(R) -> {#'Bar'{a = 1}, R#'Bar'.a, R#'Bar'{a = 2}}.\n");
+  }
+
+  public void testRecordNamedLikeVariableInHeader() {
+    myFixture.addFileToProject("b.erl", "-module(b).\n-include(\"a.hrl\").\nf() -> #Foo{}.\n");
+    myFixture.configureByText("a.hrl", "-record('F<caret>oo', {}).\n");
+    myFixture.renameElementAtCaret("bar");
+    myFixture.checkResult("-record(bar, {}).\n");
+    myFixture.checkResult("b.erl", "-module(b).\n-include(\"a.hrl\").\nf() -> #bar{}.\n", false);
+  }
+
+  public void testRecordFieldUsedInRecordType() {
+    myFixture.configureByText("a.erl", "-record(r, {<caret>a, b}).\n-type t() :: #r{a :: integer()}.\nf() -> #r{a = 1}.\n");
+    myFixture.renameElementAtCaret("c");
+    myFixture.checkResult("-record(r, {c, b}).\n-type t() :: #r{c :: integer()}.\nf() -> #r{c = 1}.\n");
+  }
+
   public void testTypeFromDefinition() {
     myFixture.configureByText("a.erl", "-type <caret>foo() :: ok.\n-spec f() -> foo().\nf() -> ok.\n");
     myFixture.renameElementAtCaret("bar");
     myFixture.checkResult("-type bar() :: ok.\n-spec f() -> bar().\nf() -> ok.\n");
+  }
+
+  // issue 1554: atoms with the name of the type are not uses of the type
+  public void testTypeNotRenamedInAtomsOfTheSameName() {
+    myFixture.configureByText("a.erl", "-type <caret>foo() :: [].\n-type t() :: foo | {foo} | foo().\n");
+    myFixture.renameElementAtCaret("bar");
+    myFixture.checkResult("-type bar() :: [].\n-type t() :: foo | {foo} | bar().\n");
   }
 
   public void testModuleToQuotedName() { doTest("'moduleToQuotedName-after'", true); }

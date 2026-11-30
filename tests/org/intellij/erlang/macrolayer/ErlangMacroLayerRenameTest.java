@@ -108,6 +108,82 @@ public class ErlangMacroLayerRenameTest extends ErlangLightPlatformCodeInsightFi
                 "greet.erl", "  hello(),", "  hello2(),");
   }
 
+  /** #1604: the call in a later clause, after the fragment macro {@code setup?PAR} in an earlier one, is renamed too. */
+  public void testFunctionNamedInMacroArgumentCalledInLaterClause() throws Exception {
+    myOriginal.put("greet2.erl", read(Paths.get("testData/macroLayer/nav", "greet2.erl")));
+    myFiles.put("greet2.erl", myFixture.addFileToProject("nav/greet2.erl", myOriginal.get("greet2.erl")));
+    rename("greet2.erl", "?DEF(hello)", 5, "hello2");
+    assertTexts("greet2.erl", "?DEF(hello).", "?DEF(hello2).", "greet2.erl", "hello/0", "hello2/0",
+                "greet2.erl", "  hello().", "  hello2().");
+  }
+
+  /** #1823: from the argument of {@code ?TY(t).} that names a local type, its use in the spec is renamed too. */
+  public void testTypeNamedInMacroArgument() {
+    String text = "-module(ty).\n-export([f/0]).\n-define(TY(N), -type N() :: integer()).\n?TY(t).\n-spec f() -> t().\nf() -> 1.\n";
+    myOriginal.put("ty.erl", text);
+    myFiles.put("ty.erl", myFixture.addFileToProject("nav/ty.erl", text));
+    rename("ty.erl", "?TY(t)", 4, "t2");
+    assertTexts("ty.erl", "?TY(t).", "?TY(t2).", "ty.erl", "-> t().", "-> t2().");
+  }
+
+  /**
+   * #1819: the macro argument names both two/0 (made by the macro) and the callee of two(1), which a plain clause
+   * makes two/1. Renaming from the argument renames both arities: the export, the call two() and the plain clause.
+   * Before the fix only two/1 and the argument were renamed, and erlc then reported "function two/0 undefined".
+   */
+  public void testFunctionNamedInMacroArgumentWithAPlainClauseOfAnotherArity() throws Exception {
+    myOriginal.put("two.erl", read(Paths.get("testData/macroLayer/nav", "two.erl")));
+    myFiles.put("two.erl", myFixture.addFileToProject("nav/two.erl", myOriginal.get("two.erl")));
+    rename("two.erl", "?TWO(two)", 6, "three");
+    assertTexts("two.erl", "-export([two/0", "-export([three/0", "two.erl", "?TWO(two).", "?TWO(three).",
+                "two.erl", "two(_) -> ok.", "three(_) -> ok.", "two.erl", "go() -> two().", "go() -> three().");
+  }
+
+  /** #1819: renaming from the plain clause two(_) renames the made two/0 too, whose name is the callee of two(1). */
+  public void testPlainFunctionCalledByMacroArgumentThatMakesAnotherArity() throws Exception {
+    myOriginal.put("two.erl", read(Paths.get("testData/macroLayer/nav", "two.erl")));
+    myFiles.put("two.erl", myFixture.addFileToProject("nav/two.erl", myOriginal.get("two.erl")));
+    rename("two.erl", "two(_) -> ok.", 0, "three");
+    assertTexts("two.erl", "-export([two/0", "-export([three/0", "two.erl", "?TWO(two).", "?TWO(three).",
+                "two.erl", "two(_) -> ok.", "three(_) -> ok.", "two.erl", "go() -> two().", "go() -> three().");
+  }
+
+  /** #1819: renaming from the call two() of the made two/0 renames the plain two/1 that its name calls too. */
+  public void testMadeFunctionCallWithAPlainClauseOfAnotherArity() throws Exception {
+    myOriginal.put("two.erl", read(Paths.get("testData/macroLayer/nav", "two.erl")));
+    myFiles.put("two.erl", myFixture.addFileToProject("nav/two.erl", myOriginal.get("two.erl")));
+    rename("two.erl", "go() -> two().", 8, "three");
+    assertTexts("two.erl", "-export([two/0", "-export([three/0", "two.erl", "?TWO(two).", "?TWO(three).",
+                "two.erl", "two(_) -> ok.", "three(_) -> ok.", "two.erl", "go() -> two().", "go() -> three().");
+  }
+
+  /** The made name of a macro that does not call the plain function of another arity renames only the made function. */
+  public void testMadeFunctionNextToAPlainClauseOfAnotherArityItDoesNotCall() {
+    String text = "-module(two2).\n-export([two/0, go/0]).\n\n-define(TWO(N), N() -> ok).\n\n?TWO(two).\ntwo(_) -> ok.\n\n" +
+                  "go() -> two(), two(1).\n";
+    myOriginal.put("two2.erl", text);
+    myFiles.put("two2.erl", myFixture.addFileToProject("nav/two2.erl", text));
+    rename("two2.erl", "?TWO(two)", 5, "three");
+    assertTexts("two2.erl", "-export([two/0", "-export([three/0", "two2.erl", "?TWO(two).", "?TWO(three).",
+                "two2.erl", "go() -> two(),", "go() -> three(),");
+  }
+
+  /** #1820: from a quoted macro argument, {@code 'big order'} in {@code ?TEST('big order', ok)}, the export and the call too. */
+  public void testFunctionNamedInQuotedMacroArgument() {
+    String text = """
+      -module(q).
+      -export(['big order'/0, go/0]).
+      -define(TEST(N, B), N() -> B).
+      ?TEST('big order', ok).
+      go() -> 'big order'().
+      """;
+    myOriginal.put("q.erl", text);
+    myFiles.put("q.erl", myFixture.addFileToProject("nav/q.erl", text));
+    rename("q.erl", "?TEST('big order'", 7, "huge order");
+    assertTexts("q.erl", "?TEST('big order'", "?TEST('huge order'", "q.erl", "['big order'/0", "['huge order'/0",
+                "q.erl", "-> 'big order'()", "-> 'huge order'()");
+  }
+
   // ------------------------------------------------------------------------------------------------ header used by two files
 
   public void testFunctionNamedInHeaderMacroBody() {

@@ -66,6 +66,10 @@ public class ErlangTargetElementEvaluator extends TargetElementEvaluatorEx2 impl
       }
     }
     PsiElement element = ref.getElement();
-    return element instanceof ErlangQAtom && ref.resolve() == null ? element : null;
+    if (!(element instanceof ErlangQAtom q) || ref.resolve() != null) return null;
+    // the argument of ?TEST(big_order, ...) that makes a function name: its leaf is the declaration (#1484); for a
+    // quoted name, ?TEST('big order', ...), the atom name leaf inside the quotes (#1820)
+    PsiElement leaf = q.getAtom() != null ? q.getAtom().getAtomName() : null;
+    return leaf != null && ErlangMacroLayer.isMadeNameDeclaration(leaf) ? leaf : element;
   }
 }

@@ -92,4 +92,10 @@ public class ErlangMacroLayerMadeNameHighlightTest extends ErlangLightPlatformCo
     check("record made by a macro form", "[3:mr, 5:mr]", "#m|r{", "-record(m|r,");
     check("field made by a macro form", "[3:mf, 5:mf]", "{m|f = 1}", "{m|f})");
   }
+
+  /** #1823 */
+  public void testTypeMadeByASameFileMacroArgument() throws Exception {
+    open("ty.erl", "-module(ty).\n-export([f/0]).\n-define(TY(N), -type N() :: integer()).\n?TY(t).\n-spec f() -> t().\nf() -> 1.\n");
+    check("type made by a macro argument", "[4:t, 5:t]", "-> t|()", "?TY(|t)");
+  }
 }

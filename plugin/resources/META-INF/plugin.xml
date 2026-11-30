@@ -39,14 +39,14 @@
     <change-notes>
         <![CDATA[
             <ul>
-              <li>Importing a rebar project now adds the dependencies listed under profiles in rebar.config (<a href="https://github.com/ignatov/intellij-erlang/issues/1473">#1473</a>)</li>
-              <li>Documentation hover and Highlight Usages titles of built-in functions read as name/arity, such as abs/1 (<a href="https://github.com/ignatov/intellij-erlang/pull/1476">#1476</a>)</li>
-              <li>Uses of ?FEATURE_ENABLED and ?FEATURE_AVAILABLE are no longer reported as unresolved macros (<a href="https://github.com/ignatov/intellij-erlang/pull/1468">#1468</a>)</li>
-              <li>Pressing Enter over a selected comment no longer shows an error or adds a stray comment prefix (<a href="https://github.com/ignatov/intellij-erlang/pull/1464">#1464</a>)</li>
-              <li>Enter after a comma in -export([...]), -export_type([...]) and lists aligns the new element with the first one when "Align multiline… (<a href="https://github.com/ignatov/intellij-erlang/pull/1186">#1186</a>)</li>
-              <li>Completion no longer logs an error when another module has unsaved changes (<a href="https://github.com/ignatov/intellij-erlang/pull/1465">#1465</a>)</li>
-              <li>Completion after mod: in specs, type definitions and record fields offers the module's exported types (<a href="https://github.com/ignatov/intellij-erlang/pull/1191">#1191</a>)</li>
-              <li>and 13 more changes: <a href="https://github.com/ignatov/intellij-erlang/releases/tag/v0.11.1305">full list</a></li>
+              <li>The editor now marks erlang:'++', erlang:'--' and erlang:'!' calls in guards as illegal, as erlc does (<a href="https://github.com/ignatov/intellij-erlang/pull/1796">#1796</a>)</li>
+              <li>Sort Alphabetically in the Call Hierarchy tool window now orders Erlang functions by name (<a href="https://github.com/ignatov/intellij-erlang/pull/1751">#1751</a>)</li>
+              <li>Move Caret to Code Block Start and Move Caret to Matching Brace no longer jump to fun types in specs (<a href="https://github.com/ignatov/intellij-erlang/pull/1702">#1702</a>)</li>
+              <li>The Illegal pattern inspection now flags a match inside a binary segment size or a map key (<a href="https://github.com/ignatov/intellij-erlang/pull/1787">#1787</a>)</li>
+              <li>ceil, floor, min and max in a binary segment size or map key pattern are no longer marked as illegal (<a href="https://github.com/ignatov/intellij-erlang/pull/1788">#1788</a>)</li>
+              <li>Unbound variables in binary segment sizes such as &lt;&lt;D:(Len*8)/bits&gt;&gt; are now reported (<a href="https://github.com/ignatov/intellij-erlang/pull/1785">#1785</a>)</li>
+              <li>Unknown fields in record types, such as #r{c :: integer()}, are now reported as errors (<a href="https://github.com/ignatov/intellij-erlang/pull/1784">#1784</a>)</li>
+              <li>and 1 more change: <a href="https://github.com/ignatov/intellij-erlang/releases/tag/v0.11.1311">full list</a></li>
             </ul>
         ]]>
     </change-notes>

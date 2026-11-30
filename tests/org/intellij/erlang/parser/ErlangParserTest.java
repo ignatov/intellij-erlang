@@ -17,14 +17,19 @@
 package org.intellij.erlang.parser;
 
 import com.intellij.openapi.project.Project;
+import com.intellij.psi.PsiErrorElement;
 import com.intellij.psi.PsiFile;
 import com.intellij.psi.util.PsiTreeUtil;
+import org.intellij.erlang.ErlangFileType;
 import org.intellij.erlang.ErlangParserDefinition;
 import org.intellij.erlang.psi.ErlangFunction;
+import org.intellij.erlang.psi.ErlangRecordDefinition;
 import org.intellij.erlang.psi.ErlangStringLiteral;
 
 import java.io.IOException;
+import java.util.ArrayList;
 import java.util.Collection;
+import java.util.List;
 
 public class ErlangParserTest extends ErlangParserTestBase {
   public ErlangParserTest() {
@@ -89,7 +94,7 @@ public class ErlangParserTest extends ErlangParserTestBase {
   public void test325()                                 { doTest(true);  }
   public void test390()                                 { doTest(true);  }
   public void testMapConstruct()                        { doTest(false); }
-  public void testMapSingleValueAcc()                   { doTest(false); }
+  public void testMapSingleValueAcc()                   { doTest(true);  }
   public void testMapUpdate()                           { doTest(false); }
   public void testMapMatch()                            { doTest(false); }
   public void testMapTypes()                            { doTest(false); }
@@ -106,6 +111,19 @@ public class ErlangParserTest extends ErlangParserTestBase {
   public void testMacroCallsInCompoundStringLiterals()  { doTest(false); }
   public void testTypo()                                { doTest(true);  }
   public void testNewNumbers()                          { doTest(true);  }
+  public void testBasedIntegerSeparators()              { doTest(false); }
+  public void testBasedIntegerSeparatorsErrors()        { doTest(true);  }
+  public void testControlEscapes()                      { doTest(false); }
+  public void testControlEscapesErrors()                { doTest(true);  }
+  public void testGenericEscapes()                      { doTest(false); }
+  public void testHexEscapes()                          { doTest(false); }
+  public void testHexEscapesErrors()                    { doTest(true);  }
+  public void testControlEscapeAtStringEnd()            { doTest(false); }
+  public void testBasedIntegerBaseSeparators()          { doTest(false); }
+  public void testBasedIntegerBaseSeparatorsErrors()    { doTest(true);  }
+  public void testVerbatimSigilControlEscape()          { doTest(false); }
+  public void testHexEscapeInBraceSigil()               { doTest(false); }
+  public void testHexEscapeInBraceSigilErrors()         { doTest(true);  }
   public void testTripleQuotes()                        { doTest(true);  }
   public void testSigils()                              { doTest(true);  }
   public void testTripleQuotesMoreThanThree()           { doTest(false); }
@@ -115,6 +133,8 @@ public class ErlangParserTest extends ErlangParserTestBase {
   public void testOtp29Comprehensions()                 { doTest(false); }
   public void testNativeRecords()                       { doTest(false); }
   public void testNativeRecordAttributesRecovery()      { doTest(true);  }
+  public void testOtp29RecordNames()                    { doTest(false); }
+  public void testOtp29RecordNamesErrors()              { doTest(true);  }
   public void testIntTypeExpressions()                  { doTest(false); }
   public void testIntTypeExpressionsErrors()            { doTest(true);  }
   public void testBinaryTypes()                         { doTest(false); }
@@ -139,10 +159,30 @@ public class ErlangParserTest extends ErlangParserTestBase {
     assertTrue("Parsing took " + millis + " ms", millis < 5000);
   }
 
+  // The parsing tests give the files a mock file type; the Erlang file type comes from the extension then.
+  public void testFileTypeFromExtensionInTests() {
+    PsiFile unknown = createFile("x.foo", "-module(x).\n");
+    assertFalse(unknown.getViewProvider().getFileType() instanceof ErlangFileType);
+    assertSame(ErlangFileType.MODULE, unknown.getFileType());
+    assertSame(ErlangFileType.HEADER, createFile("y.HRL", "-define(A, 1).\n").getFileType());
+  }
+
+  public void testDeeplyNestedMapsParseWithoutBacktracking() {
+    int depth = 20;
+    String text = "f() -> " + "#{a => ".repeat(depth) + "1" + "}".repeat(depth) + ".\n";
+    long start = System.nanoTime();
+    PsiFile file = createPsiFile("nested", text);
+    boolean hasErrors = PsiTreeUtil.hasErrorElements(file);
+    long millis = (System.nanoTime() - start) / 1_000_000;
+    assertFalse("PsiFile contains error elements", hasErrors);
+    assertTrue("Parsing took " + millis + " ms", millis < 5000);
+  }
+
   public void testTypedMacroBody()                      { doTest(false); }
   public void testTypedMacroBodyIncomplete()            { doTest(false); }
   public void testIfElifConditionalCompilation()        { doTest(false); }
   public void testQuotedAttributeNames()                { doTest(false); }
+  public void testModuleMacroQualifiedType()            { doTest(false); }
 
   public void testSixQuoteMultilineStringAndSigil() {
     PsiFile file = parseText("-module(six_quotes).\n" +
@@ -167,6 +207,168 @@ public class ErlangParserTest extends ErlangParserTestBase {
     Collection<ErlangFunction> functions = PsiTreeUtil.findChildrenOfType(file, ErlangFunction.class);
     assertEquals(1, functions.size());
     assertEquals("visible", functions.iterator().next().getName());
+  }
+
+  // #1643: erlc rejects a map entry without '=>' or ':=' ("syntax error before: '}'").
+  public void testMapEntryWithoutOperatorIsError() {
+    String[] bodies = {"#{a = 1}", "X#{a = 1}", "case X of #{a = 1} -> ok end"};
+    List<String> accepted = new ArrayList<>();
+    for (String body : bodies) {
+      PsiFile file = parseText("-module(t).\nf(X) -> " + body + ".\n");
+      if (!PsiTreeUtil.hasErrorElements(file)) accepted.add(body);
+    }
+    assertEmpty("Parsed without a syntax error", accepted);
+  }
+
+  // #1643: a macro alone can expand to a whole entry, which erlc accepts.
+  public void testMapEntryMacroWithoutOperator() {
+    String[] bodies = {"#{?E}", "X#{?E, b => 2}", "#{?F(1)}", "case X of #{?M} -> ok end"};
+    List<String> rejected = new ArrayList<>();
+    for (String body : bodies) {
+      PsiFile file = parseText("-module(t).\n-define(E, a => 1).\n-define(F(V), a => V).\n-define(M, a := 1).\nf(X) -> " + body + ".\n");
+      if (PsiTreeUtil.hasErrorElements(file)) rejected.add(body);
+    }
+    assertEmpty("Parsed with a syntax error", rejected);
+  }
+
+  // #1646: erlc gives "t.erl:3:18: syntax error before: '.'"
+  public void testLoneDotAfterAttributeIsError() {
+    PsiFile file = parseText("-module(t).\n" +
+                             "-export([f/0]).\n" +
+                             "-record(r, {a}). .\n" +
+                             "f() -> #r{}.\n");
+    assertTrue("PsiFile contains no error elements", PsiTreeUtil.hasErrorElements(file));
+  }
+
+  // #1646: erlc gives "t2.erl:1:1: syntax error before: '.'"
+  public void testLoneDotBeforeFirstFormIsError() {
+    PsiFile file = parseText(".\n" +
+                             "-module(t2).\n");
+    assertTrue("PsiFile contains no error elements", PsiTreeUtil.hasErrorElements(file));
+  }
+
+  // #1646: erlc gives "t4.erl:3:12: syntax error before: '.'"; the dot after a function is marked only at the end of the file
+  public void testLoneDotAfterFunctionBeforeNextFormIsError() {
+    PsiFile file = parseText("-module(t4).\n" +
+                             "-export([f/0, g/0]).\n" +
+                             "f() -> ok. .\n" +
+                             "g() -> ok.\n");
+    assertTrue("PsiFile contains no error elements", PsiTreeUtil.hasErrorElements(file));
+  }
+
+  // #1646: one error per lone dot, and the forms after it still parse
+  public void testLoneDotKeepsFollowingForms() {
+    PsiFile file = parseText("-module(t).\n" +
+                             "-record(r, {a}). . % comment\n" +
+                             "f() -> #r{}.\n" +
+                             ".\n" +
+                             "g() -> ok.\n");
+    assertSize(2, PsiTreeUtil.findChildrenOfType(file, PsiErrorElement.class));
+    assertSize(2, PsiTreeUtil.findChildrenOfType(file, ErlangFunction.class));
+    assertSize(1, PsiTreeUtil.findChildrenOfType(file, ErlangRecordDefinition.class));
+  }
+
+  // #1667: erlc accepts only `Var :: Type` and `Name(Type, ...)` as a spec constraint after `when`.
+  public void testSpecConstraintNotVarTypeOrSubtypeIsError() {
+    String[] constraints = {"(other_mod)", "x", "V", "1", "foo()", "(V :: atom())", "V :: atom(), (x)"};
+    List<String> accepted = new ArrayList<>();
+    for (String constraint : constraints) {
+      PsiFile file = parseText("-module(t).\n-export([f/1]).\n-spec f(term()) -> V when " + constraint + ".\nf(X) -> X.\n");
+      if (!PsiTreeUtil.hasErrorElements(file)) accepted.add(constraint);
+    }
+    assertEmpty("Parsed without a syntax error", accepted);
+  }
+
+  // #1667: the constraint forms that erlc accepts.
+  public void testSpecConstraintVarTypeAndSubtype() {
+    String[] constraints = {"V :: atom()", "is_subtype(V, atom())", "V :: atom(), is_subtype(V, term())"};
+    List<String> rejected = new ArrayList<>();
+    for (String constraint : constraints) {
+      PsiFile file = parseText("-module(t).\n-export([f/1]).\n-spec f(term()) -> V when " + constraint + ".\nf(X) -> X.\n");
+      if (PsiTreeUtil.hasErrorElements(file)) rejected.add(constraint);
+    }
+    assertEmpty("Parsed with a syntax error", rejected);
+  }
+
+  // #1667: a macro can expand to a whole constraint, erlc compiles -define(C, V :: atom()) with each of these.
+  public void testSpecConstraintMacro() {
+    String[] specs = {
+      "-spec f(term()) -> V when ?C.",
+      "-spec f(term()) -> V when ?C, is_subtype(V, term()).",
+      "-spec f(term()) -> V when ?C; (atom()) -> atom().",
+      "-spec(f(term()) -> V when ?C).",
+      "-callback f(term()) -> V when ?C."
+    };
+    List<String> rejected = new ArrayList<>();
+    for (String spec : specs) {
+      PsiFile file = parseText("-module(t).\n-export([f/1]).\n-define(C, V :: atom()).\n" + spec + "\nf(X) -> X.\n");
+      if (PsiTreeUtil.hasErrorElements(file)) rejected.add(spec);
+    }
+    assertEmpty("Parsed with a syntax error", rejected);
+  }
+
+  // #1667: an unfinished `when X` above a function must not take the function into the constraint.
+  public void testUnfinishedSpecConstraintKeepsNextFunction() {
+    PsiFile file = parseText("-module(t).\n-export([f/1]).\n-spec f(X) -> X when X\nf(X) -> X.\n");
+    assertTrue(PsiTreeUtil.hasErrorElements(file));
+    assertSize(1, PsiTreeUtil.findChildrenOfType(file, ErlangFunction.class));
+  }
+
+  public void testEmptyParenthesesAsFunctionBody() {
+    assertHasSyntaxError("-module(t).\n-export([f/0]).\nf() ->\n    ().\n");
+  }
+
+  public void testEmptyParenthesesAsMatchRight() {
+    assertHasSyntaxError("-module(t).\n-export([f/0]).\nf() -> X = (), X.\n");
+  }
+
+  public void testEmptyParenthesesAsComprehensionFilter() {
+    assertHasSyntaxError("-module(t).\n-export([f/1]).\nf(X) -> [Z || Z <- X, ()].\n");
+  }
+
+  public void testEmptyParenthesesAsIfGuard() {
+    assertHasSyntaxError("-module(t).\n-export([f/0]).\nf() -> if () -> ok end.\n");
+  }
+
+  public void testEmptyParenthesesOutsideExpressions() {
+    PsiFile file = parseText("-module(t).\n-export([f/0]).\n-type t() :: ok.\n-spec f() -> t().\n-callback c() -> ok.\n-define(PAR, ()).\n" +
+                             "f() -> F = fun() -> ok end, F(), g(), X = (1), <<(X), (X):8>>, ((X)).\n");
+    assertFalse(toParseTreeText(file, skipSpaces(), includeRanges()), PsiTreeUtil.hasErrorElements(file));
+  }
+
+  public void testEmptyParenthesesErrorKeepsNextFunction() {
+    PsiFile file = parseText("-module(t).\nf() -> ().\ng() -> ok.\n");
+    assertTrue(PsiTreeUtil.hasErrorElements(file));
+    Collection<ErlangFunction> functions = PsiTreeUtil.findChildrenOfType(file, ErlangFunction.class);
+    assertEquals(2, functions.size());
+  }
+
+  // #1647: erlc parses a macro body and a macro argument only after the expansion, where () can be a fragment.
+  public void testEmptyParenthesesInMacros() {
+    String[] modules = {
+      "-define(F, () -> ok).\n",
+      "-define(P, (), ok).\n",
+      "-define(E, (())).\n",
+      "-define(P, ()) .\n",
+      "-define(CALL(F, A), F A).\nf() -> ?CALL(g, ()).\n",
+      "-define('CALL'(F, A), F A).\nf() -> ?'CALL'(g, ()).\n",
+    };
+    List<String> rejected = new ArrayList<>();
+    for (String module : modules) {
+      if (PsiTreeUtil.hasErrorElements(parseText("-module(t).\n" + module))) rejected.add(module);
+    }
+    assertEmpty("Parsed with a syntax error", rejected);
+  }
+
+  public void testEmptyParenthesesAsCallArgument() {
+    assertHasSyntaxError("-module(t).\nf() -> g(()).\n");
+  }
+
+  private void assertHasSyntaxError(String text) {
+    PsiFile file = parseText(text);
+    assertTrue("erlc reports a syntax error before ')', the parser gives none:\n" +
+               toParseTreeText(file, skipSpaces(), includeRanges()),
+               PsiTreeUtil.hasErrorElements(file));
   }
 
   private PsiFile parseText(String text) {
