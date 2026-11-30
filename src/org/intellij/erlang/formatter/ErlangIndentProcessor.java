@@ -169,10 +169,16 @@ public class ErlangIndentProcessor {
 
   /**
    * Indent of a semicolon between clauses that follows a trailing comma, as in {@code a -> ok,<caret>;}: the clause
-   * body, which is one level deeper than the clauses themselves.
+   * body. It is one level deeper than the clause when the clause starts a line, and one level inside the block
+   * when the clause starts on the line of the block keyword, as in {@code case X of a -> ok,<caret>;}.
    */
   @NotNull
   private static Indent getClauseBodyIndent(@NotNull ASTNode node, boolean relativeToDirectParent) {
+    ASTNode clause = FormatterUtil.getPreviousNonWhitespaceSibling(node);
+    while (clause != null && ErlangParserDefinition.COMMENTS.contains(clause.getElementType())) {
+      clause = FormatterUtil.getPreviousNonWhitespaceSibling(clause);
+    }
+    if (clause == null || !startsLine(clause)) return Indent.getNormalIndent(relativeToDirectParent);
     int indentSize = CodeStyle.getIndentOptions(node.getPsi().getContainingFile()).INDENT_SIZE;
     return Indent.getSpaceIndent(2 * indentSize, relativeToDirectParent);
   }
