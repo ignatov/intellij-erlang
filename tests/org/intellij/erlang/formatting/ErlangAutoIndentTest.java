@@ -16,7 +16,13 @@
 
 package org.intellij.erlang.formatting;
 
+import com.intellij.application.options.CodeStyle;
+import com.intellij.openapi.actionSystem.IdeActions;
 import com.intellij.openapi.util.io.FileUtil;
+import com.intellij.psi.codeStyle.CodeStyleSettings;
+import com.intellij.psi.codeStyle.CodeStyleSettingsManager;
+import com.intellij.psi.codeStyle.CommonCodeStyleSettings;
+import org.intellij.erlang.ErlangFileType;
 import org.intellij.erlang.utils.ErlangLightPlatformCodeInsightFixtureTestCase;
 
 import java.io.File;
@@ -61,6 +67,51 @@ public class ErlangAutoIndentTest extends ErlangLightPlatformCodeInsightFixtureT
   public void testAfterExpressionBeforeEndInNestedCase() throws Exception { doTest(); }
   public void testAfterCommentBeforeEndInCase() throws Exception { doTest(); }
   public void testAfterLastExpressionBeforeEndInCase() throws Exception { doTest(); }
+  public void testAfterExpressionBeforeSemicolonInCase() throws Exception { doTest(); }
+  public void testAfterExpressionBeforeSemicolonInNestedCase() throws Exception { doTest(); }
+  public void testAfterExpressionBeforeSemicolonInReceive() throws Exception { doTest(); }
+  public void testAfterExpressionBeforeSemicolonInIf() throws Exception { doTest(); }
+  public void testAfterExpressionBeforeSemicolonInFun() throws Exception { doTest(); }
+  public void testAfterExpressionBeforeSemicolonInCatch() throws Exception { doTest(); }
+  public void testAfterCaseClauseSemicolon() throws Exception { doTest(); }
+  public void testAfterCommentBeforeSemicolonInCase() throws Exception { doTest(); }
+  public void testAfterExpressionInCaseBeforeDot()  throws Exception { doTest(); }
+  public void testAfterExpressionInBeginBeforeDot() throws Exception { doTest(); }
+  public void testAfterExpressionInTryBeforeDot()   throws Exception { doTest(); }
+  public void testAfterExpressionInNestedBlocksBeforeDot() throws Exception { doTest(); }
+  public void testAfterExpressionInReceiveBeforeDot() throws Exception { doTest(); }
+  public void testAfterExpressionInIndentedFunctionBeforeDot() throws Exception { doTest(); }
+  public void testAfterExpressionInCaseInIndentedFunctionBeforeDot() throws Exception { doTest(); }
+  public void testAutoIndentLinesWithExpressionBeforeDot()       throws Exception { doAutoIndentLinesTest(true); }
+  public void testAutoIndentLinesWithExpressionInCaseBeforeDot() throws Exception { doAutoIndentLinesTest(true); }
+  public void testAutoIndentLinesOfDotAfterExpressionInCase()    throws Exception { doAutoIndentLinesTest(false); }
+
+  private void doAutoIndentLinesTest(boolean selectAll) {
+    String testName = getTestName(true);
+    myFixture.configureByFile(testName + ".erl");
+    if (selectAll) {
+      myFixture.getEditor().getSelectionModel().setSelection(0, myFixture.getEditor().getDocument().getTextLength());
+    }
+    myFixture.performEditorAction(IdeActions.ACTION_EDITOR_AUTO_INDENT_LINES);
+    myFixture.checkResultByFile(testName + "-after.erl");
+  }
+
+  public void testAfterExpressionIndentedWithTabsInCaseBeforeDot() throws Exception {
+    CodeStyleSettings settings = CodeStyle.getSettings(getProject()).clone();
+    CommonCodeStyleSettings.IndentOptions indentOptions = settings.getIndentOptions(ErlangFileType.MODULE);
+    indentOptions.USE_TAB_CHARACTER = true;
+    indentOptions.TAB_SIZE = 4;
+    indentOptions.INDENT_SIZE = 4;
+    CodeStyleSettingsManager settingsManager = CodeStyleSettingsManager.getInstance(getProject());
+    settingsManager.setTemporarySettings(settings);
+    try {
+      doTest();
+    }
+    finally {
+      settingsManager.dropTemporarySettings();
+    }
+  }
+
   public void testAfterFragmentMacroCall()      throws Exception { doTest(); }
   public void testAfterFunctionClauseSemicolon() throws Exception { doTest(); }
   public void testAfterFunctionEnd()            throws Exception { doTest(); }

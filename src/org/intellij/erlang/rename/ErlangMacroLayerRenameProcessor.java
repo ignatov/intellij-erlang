@@ -48,6 +48,11 @@ public class ErlangMacroLayerRenameProcessor extends RenamePsiElementProcessor {
   @Override
   public void prepareRenaming(@NotNull PsiElement element, @NotNull String newName, @NotNull Map<PsiElement, String> allRenames) {
     for (ErlangFunction f : ErlangMacroLayer.functionsContinuingMadeName(element)) allRenames.put(f, newName);
+    // one token that declares a made function and calls a plain one of another arity: both functions are renamed
+    // (#1819); from the plain function, its reference search adds the made function's references
+    if (!(element instanceof ErlangFunction)) {
+      for (ErlangFunction f : ErlangMacroLayer.functionsCalledByMadeName(element)) allRenames.put(f, newName);
+    }
   }
 
   private static boolean isLayerTarget(@NotNull PsiElement element) {
@@ -57,6 +62,18 @@ public class ErlangMacroLayerRenameProcessor extends RenamePsiElementProcessor {
   @Override
   public @NotNull Collection<PsiReference> findReferences(@NotNull PsiElement element, @NotNull SearchScope searchScope,
                                                          boolean searchInCommentsAndStrings) {
+    if (element instanceof ErlangFunction function) {
+      Collection<PsiReference> refs = super.findReferences(element, searchScope, searchInCommentsAndStrings);
+      List<PsiElement> made = ErlangMacroLayer.madeNamesCallingFunction(function);
+      if (made.isEmpty()) return refs;
+      // the search runs with the copy, which the preparation of an in-place rename may not have had: the shared token
+      // is renamed as a call of this function, the export and the calls of the made function as its references
+      List<PsiReference> r = Collections.synchronizedList(new ArrayList<>(refs));
+      for (PsiElement m : made) {
+        ErlangMacroLayerFindUsages.processReferencesToNameMadeByMacro(m, searchScope.intersectWith(m.getUseScope()), r::add);
+      }
+      return r;
+    }
     if (!ErlangMacroLayer.isNameMadeByMacro(element)) return super.findReferences(element, searchScope, searchInCommentsAndStrings);
     List<PsiReference> r = Collections.synchronizedList(new ArrayList<>());
     ErlangMacroLayerFindUsages.processReferencesToNameMadeByMacro(element, searchScope.intersectWith(element.getUseScope()), r::add);

@@ -16,13 +16,14 @@
 
 package org.intellij.erlang.formatter;
 
+import com.intellij.application.options.CodeStyle;
 import com.intellij.formatting.Indent;
 import com.intellij.lang.ASTNode;
+import com.intellij.openapi.util.TextRange;
 import com.intellij.psi.PsiComment;
 import com.intellij.psi.PsiElement;
 import com.intellij.psi.PsiWhiteSpace;
 import com.intellij.psi.TokenType;
-import com.intellij.psi.codeStyle.CommonCodeStyleSettings;
 import com.intellij.psi.formatter.FormatterUtil;
 import com.intellij.psi.tree.IElementType;
 import com.intellij.psi.util.PsiTreeUtil;
@@ -49,11 +50,16 @@ public class ErlangIndentProcessor {
     ERL_OP_EQ, ERL_OP_EXL, ERL_OP_LT_MINUS, ERL_ANDALSO, ERL_ORELSE
   );
   private final ErlangCodeStyleSettings myErlangSettings;
-  private final CommonCodeStyleSettings mySettings;
+  private final int myTabSize;
+  @Nullable private final TextRange myAdjustedRange;
 
-  public ErlangIndentProcessor(@NotNull CommonCodeStyleSettings settings, @NotNull ErlangCodeStyleSettings erlangSettings) {
-    mySettings = settings;
+  /**
+   * @param adjustedRange the range whose lines get their indent adjusted (Enter, Auto-Indent Lines), or null on Reformat Code
+   */
+  public ErlangIndentProcessor(@NotNull ErlangCodeStyleSettings erlangSettings, int tabSize, @Nullable TextRange adjustedRange) {
     myErlangSettings = erlangSettings;
+    myTabSize = Math.max(tabSize, 1);
+    myAdjustedRange = adjustedRange;
   }
 
   public Indent getChildIndent(ASTNode node, int binaryExpressionIndex) {
@@ -106,11 +112,15 @@ public class ErlangIndentProcessor {
       return Indent.getNoneIndent();
     }
     if (parentType == ERL_TRY_CLAUSES || parentType == ERL_FUN_CLAUSES) {
+      if (elementType == ERL_SEMI && isPrecededByComma(node)) return getClauseBodyIndent(node, false);
       return Indent.getNormalIndent();
     }
     if (parentType == ERL_CASE_EXPRESSION || parentType == ERL_RECEIVE_EXPRESSION || parentType == ERL_TRY_EXPRESSION ||
         parentType == ERL_BEGIN_END_EXPRESSION || parentType == ERL_IF_EXPRESSION || parentType == ERL_FUN_EXPRESSION || 
         parentType == ERL_CATCH_EXPRESSION || parentType == ERL_MAYBE_EXPRESSION ) {
+      if (elementType == ERL_SEMI && isPrecededByComma(node)) {
+        return getClauseBodyIndent(node, myErlangSettings.INDENT_RELATIVE);
+      }
       if (elementType == ERL_CR_CLAUSE || elementType == ERL_IF_CLAUSE || elementType == ERL_BEGIN_END_BODY ||
         elementType == ERL_TRY_EXPRESSIONS_CLAUSE || elementType == ERL_MAYBE_MATCH_EXPRS || elementType == ERL_AFTER_CLAUSE_BODY) {
         return Indent.getNormalIndent(myErlangSettings.INDENT_RELATIVE);
@@ -152,7 +162,8 @@ public class ErlangIndentProcessor {
       return Indent.getNormalIndent();
     }
     if (parentType == ERL_FUNCTION && (elementType == ERL_DOT || elementType == ERL_SEMI) && isPrecededByComma(node)) {
-      return Indent.getNormalIndent();
+      int indent = myAdjustedRange != null ? getIndentOfExpressionBeforePrecedingComma(node, myAdjustedRange) : -1;
+      return indent > 0 ? Indent.getSpaceIndent(indent) : Indent.getNormalIndent();
     }
     return Indent.getNoneIndent();
   }
@@ -169,8 +180,8 @@ public class ErlangIndentProcessor {
     boolean relative = myErlangSettings.INDENT_RELATIVE;
     if (bodyType == ERL_CLAUSE_BODY && body.getTreeParent() != null && startsLine(body.getTreeParent())) {
       // the clause body is indented once from the clause, which is indented once from the expression
-      CommonCodeStyleSettings.IndentOptions options = mySettings.getRootSettings().getIndentOptionsByFile(end.getPsi().getContainingFile());
-      return Indent.getSpaceIndent(2 * options.INDENT_SIZE, relative);
+      int indentSize = CodeStyle.getIndentOptions(end.getPsi().getContainingFile()).INDENT_SIZE;
+      return Indent.getSpaceIndent(2 * indentSize, relative);
     }
     if (bodyType == ERL_CLAUSE_BODY || bodyType == ERL_BEGIN_END_BODY || bodyType == ERL_TRY_EXPRESSIONS_CLAUSE ||
         bodyType == ERL_MAYBE_MATCH_EXPRS) {
@@ -194,6 +205,61 @@ public class ErlangIndentProcessor {
       prevLeaf = PsiTreeUtil.prevVisibleLeaf(prevLeaf);
     }
     return prevLeaf != null && prevLeaf.getNode().getElementType() == ERL_COMMA ? prevLeaf : null;
+  }
+
+  /**
+   * The column of the expression before the comma that the node follows, as {@code ok} in {@code ok,<caret>.}, relative
+   * to the indent of the line where the function starts, when the expression starts a line, or -1. A case, begin or try
+   * before the node may still be open, so the column of the innermost body that holds the comma is measured instead of
+   * derived from the function. It is measured only when the indent of a line is adjusted, as on Enter: Reformat Code
+   * moves the expression too, so its column before the reformat is not where it ends up. For the same reason it is not
+   * measured when the line of the expression is in the adjusted range as well.
+   */
+  private int getIndentOfExpressionBeforePrecedingComma(@NotNull ASTNode node, @NotNull TextRange adjustedRange) {
+    PsiElement comma = getPrecedingComma(node);
+    PsiElement expression = comma != null ? PsiTreeUtil.skipWhitespacesAndCommentsBackward(comma) : null;
+    if (!(expression instanceof ErlangExpression) || !startsLine(expression.getNode())) return -1;
+    CharSequence text = expression.getContainingFile().getNode().getChars();
+    int expressionStart = expression.getTextRange().getStartOffset();
+    if (adjustedRange.getStartOffset() <= expressionStart && adjustedRange.getEndOffset() >= getLineStart(text, expressionStart)) return -1;
+    return getColumn(text, expressionStart) - getLineIndent(text, node.getTreeParent().getStartOffset());
+  }
+
+  private int getLineIndent(@NotNull CharSequence text, int offset) {
+    int lineStart = getLineStart(text, offset);
+    int indentEnd = lineStart;
+    while (indentEnd < offset && (text.charAt(indentEnd) == ' ' || text.charAt(indentEnd) == '\t')) indentEnd++;
+    return getColumn(text, indentEnd);
+  }
+
+  private int getColumn(@NotNull CharSequence text, int offset) {
+    int column = 0;
+    for (int i = getLineStart(text, offset); i < offset; i++) {
+      column = text.charAt(i) == '\t' ? (column / myTabSize + 1) * myTabSize : column + 1;
+    }
+    return column;
+  }
+
+  private static int getLineStart(@NotNull CharSequence text, int offset) {
+    int lineStart = offset;
+    while (lineStart > 0 && text.charAt(lineStart - 1) != '\n') lineStart--;
+    return lineStart;
+  }
+
+  /**
+   * Indent of a semicolon between clauses that follows a trailing comma, as in {@code a -> ok,<caret>;}: the clause
+   * body. It is one level deeper than the clause when the clause starts a line, and one level inside the block
+   * when the clause starts on the line of the block keyword, as in {@code case X of a -> ok,<caret>;}.
+   */
+  @NotNull
+  private static Indent getClauseBodyIndent(@NotNull ASTNode node, boolean relativeToDirectParent) {
+    ASTNode clause = FormatterUtil.getPreviousNonWhitespaceSibling(node);
+    while (clause != null && ErlangParserDefinition.COMMENTS.contains(clause.getElementType())) {
+      clause = FormatterUtil.getPreviousNonWhitespaceSibling(clause);
+    }
+    if (clause == null || !startsLine(clause)) return Indent.getNormalIndent(relativeToDirectParent);
+    int indentSize = CodeStyle.getIndentOptions(node.getPsi().getContainingFile()).INDENT_SIZE;
+    return Indent.getSpaceIndent(2 * indentSize, relativeToDirectParent);
   }
 
   /**
