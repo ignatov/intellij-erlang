@@ -7,8 +7,11 @@ import com.intellij.find.findUsages.FindUsagesHandlerFactory;
 import com.intellij.find.findUsages.FindUsagesManager;
 import com.intellij.find.findUsages.FindUsagesOptions;
 import com.intellij.find.impl.FindManagerImpl;
+import com.intellij.openapi.command.WriteCommandAction;
+import com.intellij.openapi.editor.Document;
 import com.intellij.openapi.editor.Editor;
 import com.intellij.openapi.util.text.StringUtil;
+import com.intellij.psi.PsiDocumentManager;
 import com.intellij.psi.PsiElement;
 import com.intellij.psi.PsiFile;
 import com.intellij.testFramework.LightProjectDescriptor;
@@ -52,11 +55,18 @@ public class ErlangMacroLayerShowUsagesTest extends ErlangLightPlatformCodeInsig
    * find usages handler and the usage searcher. The lines of the usages found.
    */
   private String showUsages(PsiFile f, String marker) throws Exception {
+    return showUsages(f, marker, false);
+  }
+
+  /** As {@link #showUsages(PsiFile, String)}; with {@code uiThread} the target is looked up on the UI thread. */
+  private String showUsages(PsiFile f, String marker, boolean uiThread) throws Exception {
     Editor editor = myFixture.getEditor();
     int caret = f.getText().indexOf(marker.replace("|", "")) + marker.indexOf('|');
     editor.getCaretModel().moveToOffset(caret);
-    PsiElement target = inBackgroundWithIndicator(
-      () -> TargetElementUtil.getInstance().findTargetElement(editor, TargetElementUtil.getInstance().getAllAccepted(), caret));
+    PsiElement target = uiThread
+      ? TargetElementUtil.getInstance().findTargetElement(editor, TargetElementUtil.getInstance().getAllAccepted(), caret)
+      : inBackgroundWithIndicator(
+        () -> TargetElementUtil.getInstance().findTargetElement(editor, TargetElementUtil.getInstance().getAllAccepted(), caret));
     assertNotNull("no target at " + marker, target);
     FindUsagesManager manager = ((FindManagerImpl)FindManager.getInstance(getProject())).getFindUsagesManager();
     FindUsagesHandler handler = manager.getFindUsagesHandler(target, FindUsagesHandlerFactory.OperationMode.USAGES_WITH_DEFAULT_OPTIONS);
@@ -84,6 +94,24 @@ public class ErlangMacroLayerShowUsagesTest extends ErlangLightPlatformCodeInsig
     myFixture.doHighlighting();
     assertEquals("from the call", "LeafPsiElement [2, 6]", showUsages(f, "b|ig_order()."));
     assertEquals("from the macro argument", "LeafPsiElement [2, 6]", showUsages(f, "?TEST(b|ig_order"));
+  }
+
+  /** #1824: the target is looked up on the UI thread before the first highlighting, when no copy is built yet. */
+  public void testFromTheMacroArgumentOnTheUiThreadBeforeHighlighting() throws Exception {
+    PsiFile f = myFixture.addFileToProject("su/shop_tests.erl", TEXT);
+    myFixture.configureFromExistingVirtualFile(f.getVirtualFile());
+    assertEquals("from the macro argument", "LeafPsiElement [2, 6]", showUsages(f, "?TEST(b|ig_order", true));
+  }
+
+  /** #1824: the target is looked up on the UI thread right after an edit, when the copy is out of date. */
+  public void testFromTheMacroArgumentOnTheUiThreadRightAfterTyping() throws Exception {
+    PsiFile f = myFixture.addFileToProject("su/shop_tests.erl", TEXT);
+    myFixture.configureFromExistingVirtualFile(f.getVirtualFile());
+    myFixture.doHighlighting();
+    Document d = myFixture.getEditor().getDocument();
+    WriteCommandAction.runWriteCommandAction(getProject(), () -> d.insertString(d.getTextLength(), "%"));
+    PsiDocumentManager.getInstance(getProject()).commitAllDocuments();
+    assertEquals("from the macro argument", "LeafPsiElement [2, 6]", showUsages(f, "?TEST(b|ig_order", true));
   }
 
   public void testFromTheArgumentOfAOneArgumentMacro() throws Exception {
