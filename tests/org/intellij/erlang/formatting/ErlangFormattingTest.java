@@ -624,6 +624,7 @@ public class ErlangFormattingTest extends ErlangLightPlatformCodeInsightFixtureT
 
   public void testTerminatorOnOwnLineSameLine() throws Exception { doTest(); }
   public void testTerminatorOnOwnLineSameLine__IR_OFF() throws Exception { doTest(); }
+  public void testTerminatorOnOwnLineAfterCommentInCase() throws Exception { doTest(); }
   public void testSemicolonAfterCommaEnterFunSameLine() throws Exception { doEnterTest(); }
   public void testSemicolonAfterCommaEnterFunSameLine__IR_OFF() throws Exception { doEnterTest(); }
   public void testSemicolonAfterCommaEnterCaseSameLine() throws Exception { doEnterTest(); }
