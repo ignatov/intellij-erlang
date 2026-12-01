@@ -448,6 +448,28 @@ public class ErlangDebuggerNodeTest extends ErlangLightPlatformCodeInsightFixtur
     }
   }
 
+  // #1858: OTP 26+ encodes a port as V4_PORT_EXT (tag 120). These are the bytes of term_to_binary of a gen_tcp:listen/2
+  // socket on OTP 27, without the version byte.
+  private static final byte[] OTP_27_PORT = {
+    120, 119, 13, 'n', 'o', 'n', 'o', 'd', 'e', '@', 'n', 'o', 'h', 'o', 's', 't', 0, 0, 0, 0, 0, 0, 0, 4, 0, 0, 0, 0};
+
+  // #1858: a frame binds Socket = a gen_tcp socket. The stop must reach the session.
+  public void testBreakpointWithAPortInABindingIsDelivered() throws Exception {
+    CompletableFuture<List<ErlangProcessSnapshot>> snapshotsFuture = new CompletableFuture<>();
+    ErlangDebuggerNode node = new ErlangDebuggerNode(new RecordingListener(snapshotsFuture));
+    try (Socket peer = new Socket(InetAddress.getLoopbackAddress(), node.getLocalDebuggerPort())) {
+      peer.setSoTimeout(TIMEOUT_SECONDS * 1000);
+      OtpErlangPid pid = new OtpErlangPid("nonode@nohost", 85, 0, 0);
+      sendBytes(peer, breakpointReachedWithBinding(pid, OTP_27_PORT));
+
+      List<ErlangProcessSnapshot> snapshots = snapshotsFuture.get(TIMEOUT_SECONDS, TimeUnit.SECONDS);
+      assertEquals(1, snapshots.size());
+    }
+    finally {
+      node.stop();
+    }
+  }
+
   private static byte[] breakpointReachedWithBinding(OtpErlangPid pid, byte[] value) {
     OtpErlangAtom placeholder = atom("deep_term_placeholder");
     OtpErlangTuple frame = tuple(new OtpErlangLong(2), tuple(atom("t"), atom("main"), list()),
