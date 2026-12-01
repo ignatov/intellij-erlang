@@ -180,6 +180,29 @@ public class ErlangRunConfigurationArgumentsTest extends ErlangLightPlatformCode
     assertEquals("m 'a\\nb'", configuration.getModuleAndFunction());
   }
 
+  // #1845: the call `hello()` after `setup?PAR,` belongs to start/0, not to the function the parser's recovery split off.
+  public void testSplitFormCallRunsEnclosingFunction() {
+    myFixture.configureByText("greet.erl", """
+      -module(greet).
+      -export([start/0, setup/0, hello/0]).
+
+      -define(PAR, ()).
+      -define(DEF(Name), Name() -> ok).
+
+      start() ->
+        setup?PAR,
+        hel<caret>lo().
+
+      setup() ->
+        io:format("ready~n").
+
+      ?DEF(hello).
+      """);
+    ErlangApplicationConfiguration configuration = createConfigurationAtCaret();
+    assertEquals("greet start", configuration.getModuleAndFunction());
+    assertEquals("greet.start", configuration.getName());
+  }
+
   private String getEval(ErlangApplicationConfiguration configuration) throws ExecutionException {
     ErlangRunningState state = new ErlangApplicationRunningState(null, getModule(), configuration);
     List<String> parameters = state.getCommand().getParametersList().getList();
