@@ -379,4 +379,81 @@ public class ErlangMacroLayerCompletionTest extends ErlangLightPlatformCodeInsig
     assertTrue(got.toString(), got.contains("start_link"));
     assertFalse(got.toString(), got.contains("small_order"));
   }
+
+
+  /** The caret right after the closing parenthesis of a macro use: its place in the copy is right after the expansion. */
+  public void testAfterTheClosingParenthesisOfAMacroUse() {
+    int taken0 = takenOver();
+    List<String> got = complete(HEAD + "f(Abc1, Abc2) ->\n  foo?PAR,\n  X1 = ?ID(Abc1)<caret>,\n  X1.\n");
+    assertTrue(got.toString(), got.containsAll(List.of("Abc1", "Abc2")));
+    assertEquals("through the copy", taken0 + 1, takenOver());
+  }
+
+  /** A variable that a macro binds, in a form with a syntax error after the caret: the main tree's position is whole. */
+  public void testVariableBoundThroughAMacroWithASyntaxErrorAfterTheCaret() {
+    check("variable bound by ?BIND(Xyz), error after the caret", MADE + "f(_) -> ?BIND(Xyz), Xy<caret>, ).\ng(_) -> ok.\n",
+          WRITTEN + "f(_) -> Xyz = 1, Xy<caret>, ).\ng(_) -> ok.\n", "Xyz");
+  }
+
+  /** A type in a spec that the main tree loses: the file's type and the type a macro makes, with their real targets. */
+  public void testTypeInASpecWithAMacro() {
+    String head = "-module(m).\n-export([f/0]).\n-define(PAR, ()).\n-define(T(N), -type N() :: integer()).\n-type zq_own() :: atom().\n";
+    check("type in a spec", head + "?T(zq_made).\n-spec f?PAR -> zq_<caret>.\nf() -> ok.\n",
+          head + "-type zq_made() :: integer().\n-spec f() -> zq_<caret>.\nf() -> ok.\n", "zq_own", "zq_made");
+    String text = head + "?T(zq_made).\n-spec f?PAR -> zq_<caret>.\nf() -> ok.\n";
+    PsiFile f = myFixture.addFileToProject("c/types.erl", text.replace("<caret>", "").replace("-module(m).", "-module(types)."));
+    myFixture.configureFromExistingVirtualFile(f.getVirtualFile());
+    myFixture.doHighlighting();
+    myFixture.getEditor().getCaretModel().moveToOffset(text.indexOf("<caret>") + "types".length() - 1);
+    Map<String, PsiElement> targets = new HashMap<>();
+    for (LookupElement e : myFixture.complete(CompletionType.BASIC)) targets.put(e.getLookupString(), e.getPsiElement());
+    PsiElement own = targets.get("zq_own"), made = targets.get("zq_made");
+    assertTrue(String.valueOf(own), own instanceof org.intellij.erlang.psi.ErlangTypeDefinition);
+    assertEquals("-type zq_own() :: atom().", own.getText());
+    assertSame(f, own.getContainingFile());
+    assertNotNull(made);
+    assertEquals("the name in ?T(zq_made)", "zq_made", made.getText());
+    assertSame(f, made.getContainingFile());
+    assertEquals(text.indexOf("?T(zq_made)") + "types".length() - 1 + 3, made.getTextRange().getStartOffset());
+  }
+
+  /** The fields of records that macros make, with a default, a type, none, and a record without fields. */
+  public void testFieldsOfRecordsMadeByAMacro() {
+    String head = "-module(m).\n-export([f/1]).\n";
+    check("fields of ?R2", head + "-define(R2, -record(mr2, {a1 = 1, a2 :: integer(), a3})).\n-define(R3, -record(mr3, {})).\n" +
+                           "?R2.\n?R3.\nf(X) -> X#mr2{a<caret>}.\n",
+          head + "-record(mr2, {a1 = 1, a2 :: integer(), a3}).\n-record(mr3, {}).\nf(X) -> X#mr2{a<caret>}.\n", "a1", "a2", "a3");
+    complete(head + "-define(R2, -record(mr2, {a1 = 1, a2 :: integer(), a3})).\n-define(R3, -record(mr3, {})).\n" +
+             "?R2.\n?R3.\nf(X) -> X#mr2{a<caret>}.\n");
+    ErlangMacroLayerCompletionContributor.Made made = myFixture.getFile().getUserData(ErlangMacroLayerCompletionContributor.MADE_NAMES);
+    assertNotNull(made);
+    assertEquals(Set.of("mr2", "mr3"), made.records().keySet());
+    assertEquals(List.of("a1", "a2", "a3"), made.fields().get("mr2"));
+    assertEquals(List.of(), made.fields().get("mr3"));
+  }
+
+  /**
+   * A completion that replaces a selection: the platform's copy is not the real text with an insertion at the caret, so
+   * the layer does not parse its copy and leaves the completion to the main tree. A selection shorter and longer than
+   * the dummy identifier.
+   */
+  public void testCompletionThatReplacesASelectionIsLeftToTheMainTree() {
+    for (String selected : List.of("xyz", "xyzxyzxyzxyzxyzxyzxyzxyz")) {
+      String text = HEAD + "f(Abc1, Abc2) ->\n  foo?PAR,\n  X1 = Ab" + selected + ",\n  X1.\n";
+      String module = "sel" + (myN++);
+      PsiFile f = myFixture.addFileToProject("c/" + module + ".erl", text.replace("-module(m).", "-module(" + module + ")."));
+      myFixture.configureFromExistingVirtualFile(f.getVirtualFile());
+      myFixture.doHighlighting();
+      int start = text.indexOf("Ab" + selected) + 2 + module.length() - 1;
+      myFixture.getEditor().getCaretModel().moveToOffset(start + selected.length());
+      myFixture.getEditor().getCaretModel().getPrimaryCaret().setSelection(start, start + selected.length());
+      ErlangMacroLayerLog.reset();
+      int taken0 = takenOver();
+      myFixture.complete(CompletionType.BASIC);
+      if (myFixture.getLookup() != null) myFixture.getLookup().hideLookup(true);
+      assertEquals(selected, taken0, takenOver());
+      assertEquals(selected, List.of("skip:no-dummy"), ErlangMacroLayerLog.events().stream()
+        .filter(e -> e.kind().equals("COMPLETION")).map(ErlangMacroLayerLog.Event::reason).toList());
+    }
+  }
 }
