@@ -26,6 +26,9 @@ import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 import javax.swing.*;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
 
 public class ErlangXValueTest extends ErlangLightPlatformCodeInsightFixtureTestCase {
   // #1309: the Variables view, a watch and a value hint all call computePresentation, a watch even on the debugger
@@ -138,6 +141,109 @@ public class ErlangXValueTest extends ErlangLightPlatformCodeInsightFixtureTestC
 
     @Override
     public void setFullValueEvaluator(@NotNull XFullValueEvaluator fullValueEvaluator) {
+    }
+  }
+
+  // #1861: Inspect shows the value of an expanded variable in a second tree node, which calls computeChildren again.
+  public void testChildrenAreComputedForASecondNode() {
+    OtpErlangList list = new OtpErlangList(new OtpErlangObject[]{
+      new OtpErlangLong(1), new OtpErlangLong(2), new OtpErlangLong(3)});
+    XValue value = ErlangXValueFactory.create(list);
+    ChildrenRecordingNode first = new ChildrenRecordingNode();
+    value.computeChildren(first);
+    assertEquals(Arrays.asList("[1]", "[2]", "[3]"), first.myNames);
+    ChildrenRecordingNode second = new ChildrenRecordingNode();
+    value.computeChildren(second);
+    assertEquals(Arrays.asList("[1]", "[2]", "[3]"), second.myNames);
+    assertTrue(second.myLast);
+  }
+
+  public void testSecondNodeOfALongListStartsAtTheFirstElement() {
+    OtpErlangObject[] elements = new OtpErlangObject[150];
+    for (int i = 0; i < elements.length; i++) {
+      elements[i] = new OtpErlangLong(i);
+    }
+    XValue value = ErlangXValueFactory.create(new OtpErlangList(elements));
+    value.computeChildren(new ChildrenRecordingNode());
+    ChildrenRecordingNode second = new ChildrenRecordingNode();
+    value.computeChildren(second);
+    assertEquals(XCompositeNode.MAX_CHILDREN_TO_SHOW, second.myNames.size());
+    assertEquals("[1]", second.myNames.get(0));
+  }
+
+  public void testMoreElementsOfALongListArePagedPerNode() {
+    OtpErlangObject[] elements = new OtpErlangObject[250];
+    for (int i = 0; i < elements.length; i++) {
+      elements[i] = new OtpErlangLong(i);
+    }
+    XValue value = ErlangXValueFactory.create(new OtpErlangList(elements));
+    ChildrenRecordingNode first = new ChildrenRecordingNode();
+    value.computeChildren(first);
+    ChildrenRecordingNode second = new ChildrenRecordingNode();
+    value.computeChildren(second);
+    assertEquals(150, first.myRemaining);
+    first.myAddNextChildren.run();
+    assertEquals(50, first.myRemaining);
+    assertFalse(first.myLast);
+    first.myAddNextChildren.run();
+    assertTrue(first.myLast);
+    assertEquals(250, first.myNames.size());
+    assertEquals("[101]", first.myNames.get(100));
+    assertEquals("[250]", first.myNames.get(249));
+    assertEquals(100, second.myNames.size());
+    second.myAddNextChildren.run();
+    assertEquals("[101]", second.myNames.get(100));
+  }
+
+  public void testTupleChildrenAreComputedForASecondNode() {
+    XValue value = ErlangXValueFactory.create(new OtpErlangTuple(new OtpErlangObject[]{
+      new OtpErlangAtom("a"), new OtpErlangLong(2)}));
+    value.computeChildren(new ChildrenRecordingNode());
+    ChildrenRecordingNode second = new ChildrenRecordingNode();
+    value.computeChildren(second);
+    assertEquals(Arrays.asList("[1]", "[2]"), second.myNames);
+    assertTrue(second.myLast);
+  }
+
+  private static class ChildrenRecordingNode implements XCompositeNode {
+    private final List<String> myNames = new ArrayList<>();
+    private boolean myLast;
+    private int myRemaining;
+    private Runnable myAddNextChildren;
+
+    @Override
+    public void addChildren(@NotNull XValueChildrenList children, boolean last) {
+      for (int i = 0; i < children.size(); i++) {
+        myNames.add(children.getName(i));
+      }
+      myLast = last;
+    }
+
+    @Override
+    public void tooManyChildren(int remaining) {
+    }
+
+    @Override
+    public void tooManyChildren(int remaining, @Nullable Runnable addNextChildren) {
+      myRemaining = remaining;
+      myAddNextChildren = addNextChildren;
+    }
+
+    @Override
+    public void setAlreadySorted(boolean alreadySorted) {
+    }
+
+    @Override
+    public void setErrorMessage(@NotNull String errorMessage) {
+    }
+
+    @Override
+    public void setErrorMessage(@NotNull String errorMessage, @Nullable XDebuggerTreeNodeHyperlink link) {
+    }
+
+    @Override
+    public void setMessage(@NotNull String message, @Nullable Icon icon, @NotNull SimpleTextAttributes attributes,
+                           @Nullable XDebuggerTreeNodeHyperlink link) {
     }
   }
 
