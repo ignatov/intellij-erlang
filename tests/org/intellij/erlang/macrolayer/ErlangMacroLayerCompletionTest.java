@@ -371,6 +371,15 @@ public class ErlangMacroLayerCompletionTest extends ErlangLightPlatformCodeInsig
     assertTrue(got.toString(), got.contains("small_order"));
   }
 
+  /** #1856: after a qualifier that is another expression and a prefix that only the made function matches, it is offered once. */
+  public void testFunctionMadeByMacroIsOfferedAfterAnExpressionQualifierWithAPrefix() {
+    List<String> got = complete("-module(m).\n-export([all/0, small_order/0]).\n\n" +
+                                "-define(TEST(Name, Expr), Name() -> Expr).\n\n" +
+                                "?TEST(small_order, ok).\nlocal_fn() -> m.\n\n" +
+                                "all() ->\n  (local_fn()):sma<caret>.\n");
+    assertEquals(got.toString(), 1, Collections.frequency(got, "small_order"));
+  }
+
   /** #1537: after {@code ssl_manager:} the functions of ssl_manager are offered, not the small_order/0 that ?DEF makes here. */
   public void testFunctionMadeByMacroIsNotOfferedAfterAnotherModuleWithAPrefix() {
     myFixture.addFileToProject("c/ssl_manager.erl", "-module(ssl_manager).\n-export([start_link/1]).\nstart_link(_) -> ok.\n");
