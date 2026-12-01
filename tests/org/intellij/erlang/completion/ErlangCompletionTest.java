@@ -580,6 +580,32 @@ public class ErlangCompletionTest extends ErlangCompletionTestBase {
     doTestVariantsInner(CompletionType.BASIC, 1, CheckType.EQUALS, "module_info", "module_info");
   }
 
+  public void testModuleMacroQualifiedFunctionsOmitModulesStartingWithTheModuleName() {
+    doTestModuleMacroQualifiedFunctionsOmitOwnHelper("all() -> ?MODULE:<caret>.");
+  }
+
+  public void testModuleMacroQualifiedFunctionsBeforeCommaOmitModulesStartingWithTheModuleName() {
+    doTestModuleMacroQualifiedFunctionsOmitOwnHelper("all() -> ?MODULE:<caret>, ok.");
+  }
+
+  public void testModuleMacroQualifiedFunctionsWithoutMacroLayerOmitModulesStartingWithTheModuleName() {
+    ErlangMacroLayer.setModeForTests(ErlangMacroLayer.Mode.OFF, getTestRootDisposable());
+    doTestModuleMacroQualifiedFunctionsOmitOwnHelper("all() -> ?MODULE:<caret>.");
+  }
+
+  private void doTestModuleMacroQualifiedFunctionsOmitOwnHelper(@NotNull String body) {
+    myFixture.addFileToProject("own_helper.erl", "-module(own_helper).\n-export([help/0]).\nhelp() -> ok.\n");
+    String header = "-module(own).\n-export([all/0, exported_fn/0]).\nexported_fn() -> ok.\n";
+    myFixture.configureByText("own.erl", header + body);
+    LookupElement[] elements = myFixture.completeBasic();
+    assertNotNull(elements);
+    List<String> strings = ContainerUtil.map(elements, LookupElement::getLookupString);
+    assertFalse(strings.toString(), strings.contains("own_helper:help"));
+    myFixture.getLookup().setCurrentItem(ContainerUtil.find(elements, e -> e.getLookupString().equals("exported_fn")));
+    myFixture.finishLookup(Lookup.NORMAL_SELECT_CHAR);
+    myFixture.checkResult(header + body.replace("?MODULE:<caret>", "?MODULE:exported_fn()<caret>"));
+  }
+
   private void doTestModuleMacroQualifiedFunctions() {
     myFixture.configureByText("own.erl", """
       -module(own).

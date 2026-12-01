@@ -199,7 +199,7 @@ public class ErlangCompletionContributor extends CompletionContributor {
             String moduleName = moduleAtom != null ? getQualifierModuleName(moduleAtom) : null;
             String prefix = originalColonQExpr != null ?
                             StringUtil.first(originalColonQExpr.getText(), ErlangMacroLayerCompletionContributor.originalOffset(parameters) - originalColonQExpr.getTextOffset(), false) :
-                            moduleName != null ? moduleName + ":" : null;
+                            moduleAtom != null ? getName(moduleAtom) + ":" : null;
             (StringUtil.isEmpty(prefix) ? result : result.withPrefixMatcher(result.getPrefixMatcher().cloneWithPrefix(prefix)))
               .addAllElements(getAllExportedFunctionsWithModuleLookupElements(file.getProject(), false, moduleName));
           }
