@@ -732,6 +732,23 @@ public class ErlangCompletionTest extends ErlangCompletionTestBase {
       small_order() -> sma<caret>.""", CompletionType.BASIC, 2, CheckType.INCLUDES, "sma", "small_order");
   }
 
+  public void testSecondBasicCompletionOffersAtomUsedOnlyInHeader() {
+    myFixture.addFileToProject("shop.hrl", "default_state() -> header_only_state.\n");
+    doTestVariants("""
+      -module(shop).
+      -include("shop.hrl").
+      f() -> header_<caret>.""", CompletionType.BASIC, 2, CheckType.INCLUDES, "header_only_state");
+  }
+
+  public void testSecondBasicCompletionInHeaderOffersAtomsOfModule() {
+    myFixture.addFileToProject("shop.erl", """
+      -module(shop).
+      -include("shop.hrl").
+      f() -> {module_only_state, module_only_mode}.""");
+    myFixture.configureByText("shop.hrl", "-define(DEFAULT_STATE, module_<caret>).\n");
+    doTestVariantsInner(CompletionType.BASIC, 2, CheckType.INCLUDES, "module_only_state", "module_only_mode");
+  }
+
   public void testModuleCompletionContainsFunctions() {
     myFixture.configureByFiles("module-completion/fake_module.erl");
     doTestInclude("foo() -> fake_mod<caret>", "fake_module:bar");
