@@ -25,12 +25,14 @@ import com.intellij.openapi.vfs.VirtualFile;
 import com.intellij.psi.PsiElement;
 import com.intellij.psi.PsiFile;
 import com.intellij.psi.util.PsiTreeUtil;
+import org.intellij.erlang.macrolayer.ErlangMacroLayer;
 import org.intellij.erlang.psi.ErlangFile;
 import org.intellij.erlang.psi.ErlangFunction;
 import org.intellij.erlang.psi.impl.ErlangPsiImplUtil;
 import org.intellij.erlang.runconfig.ErlangDebuggableRunConfigurationProducer;
 import org.intellij.erlang.runconfig.ErlangRunningState;
 import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
 
 public class ErlangApplicationRunConfigurationProducer extends ErlangDebuggableRunConfigurationProducer<ErlangApplicationConfiguration> {
   @NotNull
@@ -43,7 +45,7 @@ public class ErlangApplicationRunConfigurationProducer extends ErlangDebuggableR
   protected boolean setupConfigurationFromContextImpl(@NotNull ErlangApplicationConfiguration configuration,
                                                       @NotNull  ConfigurationContext context,
                                                       @NotNull PsiElement psiElement) {
-    ErlangFunction function = PsiTreeUtil.getParentOfType(psiElement, ErlangFunction.class, false);
+    ErlangFunction function = enclosingFunction(psiElement);
     PsiFile containingFile = psiElement.getContainingFile();
 
     if (!(containingFile instanceof ErlangFile) || function == null ||
@@ -71,13 +73,28 @@ public class ErlangApplicationRunConfigurationProducer extends ErlangDebuggableR
   public boolean isConfigurationFromContextImpl(@NotNull ErlangApplicationConfiguration configuration,
                                                 @NotNull ConfigurationContext context,
                                                 @NotNull PsiElement psiElement) {
-    ErlangFunction function = PsiTreeUtil.getParentOfType(psiElement, ErlangFunction.class);
+    ErlangFunction function = enclosingFunction(psiElement);
     PsiFile containingFile = psiElement.getContainingFile();
     VirtualFile vFile = containingFile != null ? containingFile.getVirtualFile() : null;
     if (function == null || vFile == null) return false;
 
     return StringUtil.equals(configuration.getModuleAndFunction(),
       moduleNameAndFunction(vFile.getNameWithoutExtension(), functionName(function)));
+  }
+
+  /**
+   * The function around the element; for the rest of a form that the parser's recovery split ({@code setup?PAR, hello().}),
+   * the function where that form starts.
+   */
+  @Nullable
+  private static ErlangFunction enclosingFunction(@NotNull PsiElement psiElement) {
+    ErlangFunction function = PsiTreeUtil.getParentOfType(psiElement, ErlangFunction.class, false);
+    PsiFile file = psiElement.getContainingFile();
+    while (function != null && function.getParent() == file && ErlangMacroLayer.continuesASplitForm(function)) {
+      PsiElement prev = PsiTreeUtil.skipWhitespacesAndCommentsBackward(function);
+      function = prev instanceof ErlangFunction ? (ErlangFunction) prev : null;
+    }
+    return function;
   }
 
   @NotNull
