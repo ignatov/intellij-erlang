@@ -104,7 +104,8 @@ public class ErlangCompletionContributor extends CompletionContributor {
       || is(previousByOffset, ErlangTypes.ERL_RADIX)
       || (previousByOffset != null && previousByOffset.getParent() instanceof ErlangRecordField
       || parent instanceof ErlangRecordTuple || recordTuple != null || parent instanceof ErlangRecordField) && !is(previousByOffset, ErlangTypes.ERL_OP_EQ)
-      || typeParent != null || prevIsTypeModuleColon(previousByOffset) || isRecordFunctionCallCompletion(previousByOffset) || behaviour != null) {
+      || typeParent != null || prevIsTypeModuleColon(previousByOffset) || isRecordFunctionCallCompletion(previousByOffset) || behaviour != null
+      || prevIsFunModuleColon(previousByOffset)) {
       context.setDummyIdentifier("a");
     }
   }
@@ -117,6 +118,32 @@ public class ErlangCompletionContributor extends CompletionContributor {
 
   private static boolean isModuleQualifiedType(@Nullable PsiElement element) {
     return element instanceof ErlangTypeRef && PsiTreeUtil.getPrevSiblingOfType(element, ErlangModuleRef.class) != null;
+  }
+
+  private static boolean isModuleQualifiedFunctionWithArity(@Nullable PsiElement element) {
+    return element instanceof ErlangFunctionWithArity && PsiTreeUtil.getPrevSiblingOfType(element, ErlangModuleRef.class) != null;
+  }
+
+  // fun module:<caret> parses as fun module:Var/N with the upper-case dummy identifier
+  // the original file is error-recovered there, so decide from leaves: fun, then atom, 'atom' or ?MACRO, then the colon
+  private static boolean prevIsFunModuleColon(@Nullable PsiElement previousByOffset) {
+    if (!is(previousByOffset, ErlangTypes.ERL_COLON)) return false;
+    PsiElement module = PsiTreeUtil.prevVisibleLeaf(previousByOffset);
+    if (is(module, ErlangTypes.ERL_SINGLE_QUOTE)) {
+      PsiElement name = PsiTreeUtil.prevVisibleLeaf(module);
+      if (!is(name, ErlangTypes.ERL_ATOM_NAME)) return false;
+      module = PsiTreeUtil.prevVisibleLeaf(name);
+      if (!is(module, ErlangTypes.ERL_SINGLE_QUOTE)) return false;
+    }
+    else if (is(module, ErlangTypes.ERL_ATOM_NAME) || is(module, ErlangTypes.ERL_VAR)) {
+      PsiElement qMark = PsiTreeUtil.prevVisibleLeaf(module);
+      if (is(qMark, ErlangTypes.ERL_QMARK)) module = qMark;
+      else if (is(module, ErlangTypes.ERL_VAR)) return false;
+    }
+    else {
+      return false;
+    }
+    return is(PsiTreeUtil.prevVisibleLeaf(module), ErlangTypes.ERL_FUN);
   }
 
   private static boolean prevIsTypeModuleColon(@Nullable PsiElement previousByOffset) {
@@ -213,7 +240,8 @@ public class ErlangCompletionContributor extends CompletionContributor {
           else if (grandPa instanceof ErlangMacros) {
             return;
           }
-          else if (PsiTreeUtil.getParentOfType(position, ErlangExport.class) == null && !isModuleQualifiedType(grandPa)) {
+          else if (PsiTreeUtil.getParentOfType(position, ErlangExport.class) == null && !isModuleQualifiedType(grandPa)
+                   && !isModuleQualifiedFunctionWithArity(grandPa)) {
             boolean inside = PsiTreeUtil.getParentOfType(position, ErlangClauseBody.class, ErlangFunTypeSigs.class, ErlangTypeRef.class) != null;
             boolean insideImport = PsiTreeUtil.getParentOfType(position, ErlangImportDirective.class, ErlangImportFunctions.class) instanceof ErlangImportDirective;
             boolean insideBehaviour = PsiTreeUtil.getParentOfType(position, ErlangBehaviour.class) != null;

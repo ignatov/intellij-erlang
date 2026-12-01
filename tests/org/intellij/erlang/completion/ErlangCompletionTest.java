@@ -964,6 +964,51 @@ public class ErlangCompletionTest extends ErlangCompletionTestBase {
     doCheckResult("foo() -> fun <caret>", "foo() -> fun foo/0", Lookup.NORMAL_SELECT_CHAR);
   }
 
+  public void testRemoteFunctionExpressionWithoutPrefix() {
+    myFixture.configureByText("mymodule.erl",
+                              "-module(mymodule). -export(['тест'/3, 'dec_D-1'/2, bar/1]). 'тест'(A, B, C) -> ok. 'dec_D-1'(A, B) -> ok. bar(A) -> ok.");
+    doTestEquals("foo() -> fun mymodule:<caret>", "bar", "dec_D-1", "тест", "module_info");
+  }
+
+  public void testRemoteFunctionExpressionWithoutPrefixInsertsArity() {
+    doCheckQuotedRemoteFunction("foo() -> fun mymodule:<caret>", "dec_D-1", "foo() -> fun mymodule:'dec_D-1'/2<caret>");
+  }
+
+  public void testRemoteFunctionExpressionWithoutPrefixAsCallArgument() {
+    doCheckRemoteFunctionExpressionWithoutPrefix("foo(L) -> lists:map(fun mymodule:<caret>, L).");
+  }
+
+  public void testRemoteFunctionExpressionWithoutPrefixInMatch() {
+    doCheckRemoteFunctionExpressionWithoutPrefix("foo() -> F = fun mymodule:<caret>, F.");
+  }
+
+  public void testRemoteFunctionExpressionWithoutPrefixInLaterExpression() {
+    doCheckRemoteFunctionExpressionWithoutPrefix("foo() -> X = 1, fun mymodule:<caret>.");
+  }
+
+  public void testRemoteFunctionExpressionWithoutPrefixInList() {
+    doCheckRemoteFunctionExpressionWithoutPrefix("foo() -> [fun mymodule:<caret>].");
+  }
+
+  public void testQuotedRemoteFunctionExpressionWithoutPrefixAsCallArgument() {
+    doCheckRemoteFunctionExpressionWithoutPrefix("foo(L) -> lists:map(fun 'mymodule':<caret>, L).");
+  }
+
+  public void testVariableModuleFunctionExpressionWithoutPrefixAsCallArgument() {
+    myFixture.configureByText("mymodule.erl", "-module(mymodule). -export([bar/1]). bar(A) -> ok.");
+    doTestVariants("foo(L, Mod) -> lists:map(fun Mod:<caret>, L).", CompletionType.BASIC, 1, CheckType.EXCLUDES, "bar");
+  }
+
+  private void doCheckRemoteFunctionExpressionWithoutPrefix(@NotNull String text) {
+    myFixture.configureByText("mymodule.erl", "-module(mymodule). -export([bar/1]). bar(A) -> ok.");
+    doTestEquals(text, "bar", "module_info");
+  }
+
+  public void testModuleMacroFunctionExpressionWithoutPrefix() {
+    doTestInclude("bar(A) -> A. foo() -> fun ?MODULE:<caret>", "bar", "foo");
+    assertDoesntContain(myFixture.getLookupElementStrings(), "a", "lists");
+  }
+
   public void testRemoteFunctionExpressionQuotedWithStartQuote() {
     doCheckQuotedRemoteFunction("foo() -> fun mymodule:'те<caret>", "тест", "foo() -> fun mymodule:'тест'/3<caret>");
   }
