@@ -29,11 +29,14 @@ import org.intellij.erlang.ErlangTypes;
 import org.intellij.erlang.macrolayer.ErlangMacroLayer;
 import org.intellij.erlang.psi.ErlangFile;
 import org.intellij.erlang.psi.ErlangFunction;
+import org.intellij.erlang.psi.ErlangFunctionClause;
 import org.intellij.erlang.psi.impl.ErlangPsiImplUtil;
 import org.intellij.erlang.runconfig.ErlangDebuggableRunConfigurationProducer;
 import org.intellij.erlang.runconfig.ErlangRunningState;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
+
+import java.util.List;
 
 public class ErlangApplicationRunConfigurationProducer extends ErlangDebuggableRunConfigurationProducer<ErlangApplicationConfiguration> {
   @NotNull
@@ -94,11 +97,17 @@ public class ErlangApplicationRunConfigurationProducer extends ErlangDebuggableR
     ErlangFunction start = function;
     while (start != null && start.getParent() == file && ErlangMacroLayer.continuesASplitForm(start)) {
       PsiElement prev = PsiTreeUtil.skipWhitespacesAndCommentsBackward(start);
-      // the form was split at a macro use (setup?PAR,) only when the piece before is a function that uses a macro
-      if (!(prev instanceof ErlangFunction) || !usesMacro(prev)) return function;
-      start = (ErlangFunction) prev;
+      // the form was split at a macro use only when the piece before is a function that uses a macro, and either the
+      // piece is no complete function (hello(). after setup?PAR,) or the piece before never got its body (foo(X) when X ?GT 1,)
+      if (!(prev instanceof ErlangFunction before) || !usesMacro(before) || hasBody(start) && hasBody(before)) return function;
+      start = before;
     }
     return start;
+  }
+
+  private static boolean hasBody(@NotNull ErlangFunction function) {
+    List<ErlangFunctionClause> clauses = function.getFunctionClauseList();
+    return !clauses.isEmpty() && clauses.get(clauses.size() - 1).getClauseBody() != null;
   }
 
   private static boolean usesMacro(@NotNull PsiElement element) {

@@ -259,6 +259,49 @@ public class ErlangRunConfigurationArgumentsTest extends ErlangLightPlatformCode
     assertEquals("m.start", configuration.getName());
   }
 
+  // #1845: a complete function after an unfinished function that only uses a macro runs itself
+  public void testFunctionAfterUnfinishedFunctionWithMacroCallRunsItself() {
+    myFixture.configureByText("m.erl", """
+      -module(m).
+      -export([foo/0, bar/0]).
+
+      foo() -> ?LOG("x"),
+
+      bar() -> o<caret>k.
+      """);
+    ErlangApplicationConfiguration configuration = createConfigurationAtCaret();
+    assertEquals("m bar", configuration.getModuleAndFunction());
+    assertEquals("m.bar", configuration.getName());
+  }
+
+  public void testFunctionAfterUnfinishedCaseWithMacroRunsItself() {
+    myFixture.configureByText("m.erl", """
+      -module(m).
+      -export([foo/0, bar/0]).
+
+      foo() -> case ?X of ok -> 1
+
+      bar() -> o<caret>k.
+      """);
+    ErlangApplicationConfiguration configuration = createConfigurationAtCaret();
+    assertEquals("m bar", configuration.getModuleAndFunction());
+    assertEquals("m.bar", configuration.getName());
+  }
+
+  // #1845: a guard split at a macro use (X ?GT 1, is_integer(X) -> ...) belongs to the function of its head
+  public void testSplitGuardRunsEnclosingFunction() {
+    myFixture.configureByText("m.erl", """
+      -module(m).
+      -export([foo/1, is_integer/1]).
+
+      -define(GT, >).
+
+      foo(X) when X ?GT 1, is_integer(X) -> o<caret>k.
+      """);
+    ErlangApplicationConfiguration configuration = createConfigurationAtCaret();
+    assertEquals("m foo", configuration.getModuleAndFunction());
+  }
+
   private String getEval(ErlangApplicationConfiguration configuration) throws ExecutionException {
     ErlangRunningState state = new ErlangApplicationRunningState(null, getModule(), configuration);
     List<String> parameters = state.getCommand().getParametersList().getList();
