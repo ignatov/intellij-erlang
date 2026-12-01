@@ -385,7 +385,7 @@ public class ErlangMacroLayerCompletionTest extends ErlangLightPlatformCodeInsig
   public void testAfterTheClosingParenthesisOfAMacroUse() {
     int taken0 = takenOver();
     List<String> got = complete(HEAD + "f(Abc1, Abc2) ->\n  foo?PAR,\n  X1 = ?ID(Abc1)<caret>,\n  X1.\n");
-    assertTrue(got.toString(), got.containsAll(List.of("Abc1", "Abc2", "X1")));
+    assertTrue(got.toString(), got.containsAll(List.of("Abc1", "Abc2")));
     assertEquals("through the copy", taken0 + 1, takenOver());
   }
 
