@@ -246,9 +246,11 @@ public final class ErlangMacroLayerCompletionContributor extends CompletionContr
     ErlangColonQualifiedExpression qualified = PsiTreeUtil.getParentOfType(position, ErlangColonQualifiedExpression.class);
     ErlangQAtom moduleAtom = ErlangPsiImplUtil.getQAtom(qualified);
     boolean ownModule = moduleAtom != null && isOwnModule(moduleAtom, real);
+    // the main provider's condition, not the prefix-filtered results: Mod:sma offers the made small_order/0 (#1856)
+    boolean afterExpression = qualified != null && moduleAtom == null && PsiTreeUtil.getParentOfType(position, ErlangClauseBody.class) != null;
     // in -import(other, [...]) only other's functions: importing a function the file defines is an error
     boolean imports = PsiTreeUtil.getParentOfType(position, ErlangImportFunctions.class) != null;
-    if ((moduleAtom == null ? saw[0] || export || functionPosition(position) : ownModule) && !afterRadix && !inBraces && !imports) {
+    if ((moduleAtom == null ? saw[0] || export || afterExpression || functionPosition(position) : ownModule) && !afterRadix && !inBraces && !imports) {
       for (Map.Entry<String, PsiElement> e : made.functions().entrySet()) {
         // a function the recovery made from the rest of a split form has the same name/arity: offered once
         if (seenFunctions.contains(e.getKey())) continue;
