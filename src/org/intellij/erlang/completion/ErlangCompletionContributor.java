@@ -125,10 +125,25 @@ public class ErlangCompletionContributor extends CompletionContributor {
   }
 
   // fun module:<caret> parses as fun module:Var/N with the upper-case dummy identifier
+  // the original file is error-recovered there, so decide from leaves: fun, then atom, 'atom' or ?MACRO, then the colon
   private static boolean prevIsFunModuleColon(@Nullable PsiElement previousByOffset) {
-    if (!is(previousByOffset, ErlangTypes.ERL_COLON) || !(previousByOffset.getParent() instanceof ErlangFunExpression)) return false;
+    if (!is(previousByOffset, ErlangTypes.ERL_COLON)) return false;
     PsiElement module = PsiTreeUtil.prevVisibleLeaf(previousByOffset);
-    return !is(module, ErlangTypes.ERL_VAR) || is(PsiTreeUtil.prevVisibleLeaf(module), ErlangTypes.ERL_QMARK);
+    if (is(module, ErlangTypes.ERL_SINGLE_QUOTE)) {
+      PsiElement name = PsiTreeUtil.prevVisibleLeaf(module);
+      if (!is(name, ErlangTypes.ERL_ATOM_NAME)) return false;
+      module = PsiTreeUtil.prevVisibleLeaf(name);
+      if (!is(module, ErlangTypes.ERL_SINGLE_QUOTE)) return false;
+    }
+    else if (is(module, ErlangTypes.ERL_ATOM_NAME) || is(module, ErlangTypes.ERL_VAR)) {
+      PsiElement qMark = PsiTreeUtil.prevVisibleLeaf(module);
+      if (is(qMark, ErlangTypes.ERL_QMARK)) module = qMark;
+      else if (is(module, ErlangTypes.ERL_VAR)) return false;
+    }
+    else {
+      return false;
+    }
+    return is(PsiTreeUtil.prevVisibleLeaf(module), ErlangTypes.ERL_FUN);
   }
 
   private static boolean prevIsTypeModuleColon(@Nullable PsiElement previousByOffset) {
