@@ -29,6 +29,7 @@ import com.intellij.testFramework.fixtures.DefaultLightProjectDescriptor;
 import com.intellij.util.ArrayUtilRt;
 import com.intellij.util.containers.ContainerUtil;
 import org.intellij.erlang.index.ErlangModuleIndex;
+import org.intellij.erlang.macrolayer.ErlangMacroLayer;
 import org.intellij.erlang.psi.impl.ErlangPsiImplUtil;
 import org.intellij.erlang.sdk.ErlangSdkRelease;
 import org.intellij.erlang.sdk.ErlangSdkType;
@@ -538,6 +539,26 @@ public class ErlangCompletionTest extends ErlangCompletionTestBase {
       -type priv_list() :: [priv()].
       -spec f() -> ?MODULE:p<caret>.""");
     doTestVariantsInner(CompletionType.BASIC, 1, CheckType.EQUALS, "priv", "priv_list");
+  }
+
+  public void testModuleMacroQualifiedFunctions() {
+    doTestModuleMacroQualifiedFunctions();
+  }
+
+  public void testModuleMacroQualifiedFunctionsWithoutMacroLayer() {
+    ErlangMacroLayer.setModeForTests(ErlangMacroLayer.Mode.OFF, getTestRootDisposable());
+    doTestModuleMacroQualifiedFunctions();
+  }
+
+  private void doTestModuleMacroQualifiedFunctions() {
+    myFixture.configureByText("own.erl", """
+      -module(own).
+      -export([all/0, exported_fn/0]).
+      exported_fn() -> ok.
+      priv_fn() -> ok.
+      all() -> ?MODULE:<caret>.""");
+    doTestVariantsInner(CompletionType.BASIC, 1, CheckType.EQUALS, "all", "exported_fn", "module_info", "module_info");
+    // means "all/0", "exported_fn/0", "module_info/0", "module_info/1"
   }
 
   private void addTypesRemoteModule() {
