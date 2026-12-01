@@ -353,6 +353,24 @@ public class ErlangMacroLayerCompletionTest extends ErlangLightPlatformCodeInsig
     assertFalse(got.toString(), got.contains("hidden_order"));
   }
 
+  /** #1850: after ?MODULE the functions ?TEST makes in the file are offered as after its own name, only the exported ones, once. */
+  public void testExportedFunctionMadeByMacroIsOfferedAfterModuleMacro() {
+    String text = "-module(shop).\n-export([all/0, small_order/0]).\n\n" +
+                  "-define(TEST(Name, Expr), Name() -> Expr).\n\n" +
+                  "?TEST(small_order, ok).\n?TEST(hidden_order, ok).\n\n" +
+                  "all() ->\n  hidden_order(),\n  ?MODULE:<caret>.\n";
+    PsiFile f = myFixture.addFileToProject("c/shop.erl", text.replace("<caret>", ""));
+    myFixture.configureFromExistingVirtualFile(f.getVirtualFile());
+    myFixture.doHighlighting();
+    myFixture.getEditor().getCaretModel().moveToOffset(text.indexOf("<caret>"));
+    myFixture.complete(CompletionType.BASIC);
+    List<String> got = myFixture.getLookupElementStrings();
+    assertNotNull(got);
+    assertEquals(got.toString(), 1, Collections.frequency(got, "small_order"));
+    assertTrue(got.toString(), got.contains("all"));
+    assertFalse(got.toString(), got.contains("hidden_order"));
+  }
+
   /** #1538: after a variable qualifier the file's functions are offered, and the functions ?TEST makes there with them. */
   public void testFunctionMadeByMacroIsOfferedAfterAVariableQualifier() {
     List<String> got = complete("-module(m).\n-export([all/0, small_order/0]).\n\n" +

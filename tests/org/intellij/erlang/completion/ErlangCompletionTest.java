@@ -550,6 +550,36 @@ public class ErlangCompletionTest extends ErlangCompletionTestBase {
     doTestModuleMacroQualifiedFunctions();
   }
 
+  public void testModuleMacroQualifiedFunctionsWithPrefix() {
+    myFixture.configureByText("own.erl", """
+      -module(own).
+      -export([all/0, exported_fn/0, exported_other/0]).
+      exported_fn() -> ok.
+      exported_other() -> ok.
+      all() -> ?MODULE:exported_<caret>.""");
+    doTestVariantsInner(CompletionType.BASIC, 1, CheckType.EQUALS, "exported_fn", "exported_other");
+  }
+
+  public void testModuleMacroQualifiedFunctionsBeforeComma() {
+    myFixture.configureByText("own.erl", """
+      -module(own).
+      -export([all/0, exported_fn/0]).
+      exported_fn() -> ok.
+      priv_fn() -> ok.
+      all() -> ?MODULE:<caret>, ok.""");
+    doTestVariantsInner(CompletionType.BASIC, 1, CheckType.EQUALS, "all", "exported_fn", "module_info", "module_info");
+  }
+
+  public void testOtherMacroQualifiedFunctions() {
+    myFixture.configureByText("own.erl", """
+      -module(own).
+      -export([all/0, exported_fn/0]).
+      -define(OTHER, own).
+      exported_fn() -> ok.
+      all() -> ?OTHER:<caret>.""");
+    doTestVariantsInner(CompletionType.BASIC, 1, CheckType.EQUALS, "module_info", "module_info");
+  }
+
   private void doTestModuleMacroQualifiedFunctions() {
     myFixture.configureByText("own.erl", """
       -module(own).
