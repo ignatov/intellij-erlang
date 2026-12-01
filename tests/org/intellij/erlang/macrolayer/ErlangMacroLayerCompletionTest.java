@@ -353,6 +353,24 @@ public class ErlangMacroLayerCompletionTest extends ErlangLightPlatformCodeInsig
     assertFalse(got.toString(), got.contains("hidden_order"));
   }
 
+  /** #1857: after the own module name the exported functions ?TEST makes are offered also when the clause uses a fragment macro. */
+  public void testExportedFunctionMadeByMacroIsOfferedAfterTheOwnModuleWithFragmentMacro() {
+    String text = "-module(shop).\n-export([all/0, small_order/0]).\n\n" +
+                  "-define(PAR, ()).\n-define(TEST(Name, Expr), Name() -> Expr).\n\n" +
+                  "?TEST(small_order, ok).\n?TEST(hidden_order, ok).\n\nlocal_fn() -> ok.\n\n" +
+                  "all() ->\n  hidden_order(),\n  local_fn?PAR,\n  shop:<caret>.\n";
+    PsiFile f = myFixture.addFileToProject("c/shop.erl", text.replace("<caret>", ""));
+    myFixture.configureFromExistingVirtualFile(f.getVirtualFile());
+    myFixture.doHighlighting();
+    myFixture.getEditor().getCaretModel().moveToOffset(text.indexOf("<caret>"));
+    myFixture.complete(CompletionType.BASIC);
+    List<String> got = myFixture.getLookupElementStrings();
+    assertNotNull(got);
+    assertTrue(got.toString(), got.contains("all"));
+    assertTrue(got.toString(), got.contains("small_order"));
+    assertFalse(got.toString(), got.contains("hidden_order"));
+  }
+
   /** #1538: after a variable qualifier the file's functions are offered, and the functions ?TEST makes there with them. */
   public void testFunctionMadeByMacroIsOfferedAfterAVariableQualifier() {
     List<String> got = complete("-module(m).\n-export([all/0, small_order/0]).\n\n" +
