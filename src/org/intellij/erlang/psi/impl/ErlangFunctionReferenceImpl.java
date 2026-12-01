@@ -31,6 +31,7 @@ import org.intellij.erlang.macrolayer.ErlangMacroLayer;
 import org.intellij.erlang.psi.*;
 import org.intellij.erlang.sdk.ErlangSdkRelease;
 import org.intellij.erlang.sdk.ErlangSdkType;
+import org.intellij.erlang.stubs.ErlangFunctionStub;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
@@ -181,11 +182,17 @@ public class ErlangFunctionReferenceImpl extends ErlangPsiPolyVariantCachingRefe
   }
 
   // a function that the parser's recovery made from the rest of a form it split (setup?PAR, hello().) is no function
-  // of the source: a function of the same name made by a macro is the one meant
+  // of the source: a function of the same name made by a macro is the one meant, also for a remote call into that file
   @Override
   protected boolean preferLayerAnswer(@NotNull PsiElement masterAnswer) {
-    return ErlangMacroLayer.isEnabled() && masterAnswer instanceof ErlangFunction &&
-           masterAnswer.getParent() == getElement().getContainingFile() && ErlangMacroLayer.continuesASplitForm(masterAnswer);
+    if (!ErlangMacroLayer.isEnabled() || !(masterAnswer instanceof ErlangFunction)) return false;
+    if (!(getElement().getParent() instanceof ErlangGlobalFunctionCallExpression)) {
+      return masterAnswer.getParent() == getElement().getContainingFile() && ErlangMacroLayer.continuesASplitForm(masterAnswer);
+    }
+    // a function of another file: from its stub, so that the tree of the called module is not loaded
+    ErlangFunctionStub stub = ((ErlangFunction)masterAnswer).getStub();
+    if (stub != null) return stub.continuesASplitForm();
+    return masterAnswer.getParent() instanceof ErlangFile && ErlangMacroLayer.continuesASplitForm(masterAnswer);
   }
 
   private boolean isInExport() {

@@ -238,4 +238,49 @@ public class ErlangMacroLayerNavigationTest extends ErlangLightPlatformCodeInsig
     myFixture.doHighlighting();
     assertEquals("greet2.erl:11:hello greet2.erl:2:hello", usages(startAt("greet2.erl", "hello/0", 0)));
   }
+
+  private void addGreetAndCaller() throws Exception {
+    for (String n : List.of("greet.erl", "caller.erl")) {
+      myFiles.put(n, myFixture.addFileToProject("nav/" + n, read(Paths.get("testData/macroLayer/nav", n))));
+    }
+    for (String n : List.of("greet.erl", "caller.erl")) {
+      myFixture.configureFromExistingVirtualFile(myFiles.get(n).getVirtualFile());
+      myFixture.doHighlighting();
+    }
+  }
+
+  /** #1608: the remote call {@code greet:hello()} goes to {@code hello} in {@code ?DEF(hello).}, not to the call in start/0. */
+  public void testRemoteCallOfFunctionNamedByMacroArgumentAfterFragmentMacro() throws Exception {
+    addGreetAndCaller();
+    assertEquals("greet.erl:18:hello", navigate("caller.erl", "hello()", 0));
+  }
+
+  /** #1608: usages of {@code hello()} made by {@code ?DEF(hello).} include the remote call from another module. */
+  public void testUsagesOfFunctionNamedByMacroArgumentIncludeRemoteCall() throws Exception {
+    addGreetAndCaller();
+    assertEquals("caller.erl:4:hello greet.erl:11:hello greet.erl:2:hello", usages(startAt("greet.erl", "hello(),", 0)));
+  }
+
+  /** #1608: highlighting a remote call into a module that uses no macro does not load that module's tree. */
+  public void testRemoteCallIntoPlainModuleLeavesItsTreeUnloaded() {
+    PsiFile plain = myFixture.addFileToProject("nav/plain.erl", "-module(plain).\n-export([f/0]).\nf() -> ok.\n");
+    PsiFile caller = myFixture.addFileToProject("nav/caller2.erl", "-module(caller2).\n-export([go/0]).\ngo() -> plain:f().\n");
+    assertFalse(((com.intellij.psi.impl.source.PsiFileImpl)plain).isContentsLoaded());
+    myFixture.configureFromExistingVirtualFile(caller.getVirtualFile());
+    myFixture.doHighlighting();
+    assertFalse("plain.erl was parsed", ((com.intellij.psi.impl.source.PsiFileImpl)plain).isContentsLoaded());
+  }
+
+  /** #1608: resolving a remote call into a module that uses a macro decides from the stub and does not load its tree. */
+  public void testRemoteCallIntoModuleWithMacroLeavesItsTreeUnloaded() throws Exception {
+    PsiFile pm = myFixture.addFileToProject("nav/pm.erl", "-module(pm).\n-export([f/0]).\nf() -> ?MODULE.\n");
+    PsiFile pc = myFixture.addFileToProject("nav/pc.erl", "-module(pc).\n-export([go/0]).\ngo() -> pm:f().\n");
+    int at = pc.getText().indexOf("f()");
+    PsiElement target = inBackground(() -> {
+      PsiReference ref = pc.findReferenceAt(at);
+      return ref == null ? null : ref.resolve();
+    });
+    assertNotNull(target);
+    assertFalse("pm.erl was parsed", ((com.intellij.psi.impl.source.PsiFileImpl)pm).isContentsLoaded());
+  }
 }
