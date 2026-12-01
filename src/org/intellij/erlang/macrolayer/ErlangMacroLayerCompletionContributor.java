@@ -291,7 +291,7 @@ public final class ErlangMacroLayerCompletionContributor extends CompletionContr
   /** The qualifier of {@code module:} is the name of the completion's own module. */
   private static boolean isOwnModule(@NotNull ErlangQAtom atom, @NotNull ErlangFile real) {
     ErlangModule module = real.getModule();
-    return module != null && ErlangPsiImplUtil.getName(atom).equals(module.getName());
+    return module != null && ErlangPsiImplUtil.getQualifierModuleName(atom).equals(module.getName());
   }
 
   private static @Nullable PsiElement realTarget(@Nullable PsiElement e, @NotNull ErlangFile real) {
