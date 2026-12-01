@@ -29,6 +29,7 @@ import com.intellij.testFramework.fixtures.DefaultLightProjectDescriptor;
 import com.intellij.util.ArrayUtilRt;
 import com.intellij.util.containers.ContainerUtil;
 import org.intellij.erlang.index.ErlangModuleIndex;
+import org.intellij.erlang.macrolayer.ErlangMacroLayer;
 import org.intellij.erlang.psi.impl.ErlangPsiImplUtil;
 import org.intellij.erlang.sdk.ErlangSdkRelease;
 import org.intellij.erlang.sdk.ErlangSdkType;
@@ -538,6 +539,82 @@ public class ErlangCompletionTest extends ErlangCompletionTestBase {
       -type priv_list() :: [priv()].
       -spec f() -> ?MODULE:p<caret>.""");
     doTestVariantsInner(CompletionType.BASIC, 1, CheckType.EQUALS, "priv", "priv_list");
+  }
+
+  public void testModuleMacroQualifiedFunctions() {
+    doTestModuleMacroQualifiedFunctions();
+  }
+
+  public void testModuleMacroQualifiedFunctionsWithoutMacroLayer() {
+    ErlangMacroLayer.setModeForTests(ErlangMacroLayer.Mode.OFF, getTestRootDisposable());
+    doTestModuleMacroQualifiedFunctions();
+  }
+
+  public void testModuleMacroQualifiedFunctionsWithPrefix() {
+    myFixture.configureByText("own.erl", """
+      -module(own).
+      -export([all/0, exported_fn/0, exported_other/0]).
+      exported_fn() -> ok.
+      exported_other() -> ok.
+      all() -> ?MODULE:exported_<caret>.""");
+    doTestVariantsInner(CompletionType.BASIC, 1, CheckType.EQUALS, "exported_fn", "exported_other");
+  }
+
+  public void testModuleMacroQualifiedFunctionsBeforeComma() {
+    myFixture.configureByText("own.erl", """
+      -module(own).
+      -export([all/0, exported_fn/0]).
+      exported_fn() -> ok.
+      priv_fn() -> ok.
+      all() -> ?MODULE:<caret>, ok.""");
+    doTestVariantsInner(CompletionType.BASIC, 1, CheckType.EQUALS, "all", "exported_fn", "module_info", "module_info");
+  }
+
+  public void testOtherMacroQualifiedFunctions() {
+    myFixture.configureByText("own.erl", """
+      -module(own).
+      -export([all/0, exported_fn/0]).
+      -define(OTHER, own).
+      exported_fn() -> ok.
+      all() -> ?OTHER:<caret>.""");
+    doTestVariantsInner(CompletionType.BASIC, 1, CheckType.EQUALS, "module_info", "module_info");
+  }
+
+  public void testModuleMacroQualifiedFunctionsOmitModulesStartingWithTheModuleName() {
+    doTestModuleMacroQualifiedFunctionsOmitOwnHelper("all() -> ?MODULE:<caret>.");
+  }
+
+  public void testModuleMacroQualifiedFunctionsBeforeCommaOmitModulesStartingWithTheModuleName() {
+    doTestModuleMacroQualifiedFunctionsOmitOwnHelper("all() -> ?MODULE:<caret>, ok.");
+  }
+
+  public void testModuleMacroQualifiedFunctionsWithoutMacroLayerOmitModulesStartingWithTheModuleName() {
+    ErlangMacroLayer.setModeForTests(ErlangMacroLayer.Mode.OFF, getTestRootDisposable());
+    doTestModuleMacroQualifiedFunctionsOmitOwnHelper("all() -> ?MODULE:<caret>.");
+  }
+
+  private void doTestModuleMacroQualifiedFunctionsOmitOwnHelper(@NotNull String body) {
+    myFixture.addFileToProject("own_helper.erl", "-module(own_helper).\n-export([help/0]).\nhelp() -> ok.\n");
+    String header = "-module(own).\n-export([all/0, exported_fn/0]).\nexported_fn() -> ok.\n";
+    myFixture.configureByText("own.erl", header + body);
+    LookupElement[] elements = myFixture.completeBasic();
+    assertNotNull(elements);
+    List<String> strings = ContainerUtil.map(elements, LookupElement::getLookupString);
+    assertFalse(strings.toString(), strings.contains("own_helper:help"));
+    myFixture.getLookup().setCurrentItem(ContainerUtil.find(elements, e -> e.getLookupString().equals("exported_fn")));
+    myFixture.finishLookup(Lookup.NORMAL_SELECT_CHAR);
+    myFixture.checkResult(header + body.replace("?MODULE:<caret>", "?MODULE:exported_fn()<caret>"));
+  }
+
+  private void doTestModuleMacroQualifiedFunctions() {
+    myFixture.configureByText("own.erl", """
+      -module(own).
+      -export([all/0, exported_fn/0]).
+      exported_fn() -> ok.
+      priv_fn() -> ok.
+      all() -> ?MODULE:<caret>.""");
+    doTestVariantsInner(CompletionType.BASIC, 1, CheckType.EQUALS, "all", "exported_fn", "module_info", "module_info");
+    // means "all/0", "exported_fn/0", "module_info/0", "module_info/1"
   }
 
   private void addTypesRemoteModule() {

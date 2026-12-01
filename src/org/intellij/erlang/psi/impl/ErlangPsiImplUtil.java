@@ -682,7 +682,7 @@ public class ErlangPsiImplUtil {
 
       ErlangSdkRelease release = ErlangSdkType.getRelease(containingFile);
       if (moduleAtom != null) {
-        String moduleName = getName(moduleAtom);
+        String moduleName = getQualifierModuleName(moduleAtom);
         functions.addAll(getExternalFunctionForCompletion(containingFile.getProject(), moduleName));
 
         if (release == null || release.needBifCompletion(moduleName)) {
@@ -1034,6 +1034,16 @@ public class ErlangPsiImplUtil {
   @NotNull
   public static String getName(@NotNull ErlangQAtom o) {
     return getNameIdentifier(o).getText();
+  }
+
+  /** The module that the qualifier of {@code module:} names: {@code ?MODULE} is the module of its own file. */
+  @NotNull
+  public static String getQualifierModuleName(@NotNull ErlangQAtom moduleAtom) {
+    if (moduleAtom.getMacros() != null && moduleAtom.getText().equals("?MODULE")) {
+      ErlangModule module = moduleAtom.getContainingFile() instanceof ErlangFile file ? file.getModule() : null;
+      if (module != null) return module.getName();
+    }
+    return getName(moduleAtom);
   }
 
   @NotNull
