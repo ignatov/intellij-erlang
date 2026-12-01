@@ -198,6 +198,35 @@ public class ErlangMacroLayerTypingBuildTest extends ErlangLightPlatformCodeInsi
     assertEquals("highlighting reuses that copy", 3, builds().size());
   }
 
+  /**
+   * #1872: the typing of {@link #testTypingInsideAFunctionThatUsesAMacro}, with the default quiet time, on a runner
+   * that stalls once between two key presses for longer than the quiet time (a slow type and commit, a GC pause, a
+   * loaded macOS runner). Its check "no build while typing" should not depend on how fast the runner is.
+   */
+  public void testTypingInsideAFunctionThatUsesAMacroOnAStalledRunner() throws Exception {
+    PsiFile f = myFixture.addFileToProject("s.erl", "-module(s).\n-define(BIND(V), V = 1).\n-export([f/0]).\nf() -> ?BIND(Z), Z.\n");
+    myFixture.configureFromExistingVirtualFile(f.getVirtualFile());
+    myFixture.doHighlighting();
+    assertEquals(1, builds().size());
+    com.intellij.openapi.editor.Editor editor = myFixture.getEditor();
+    editor.getCaretModel().moveToOffset(f.getText().lastIndexOf("Z."));
+    List<java.util.concurrent.Future<?>> queries = new java.util.ArrayList<>();
+    String keys = "Y = Z + 1, ";
+    for (int i = 0; i < keys.length(); i++) {
+      myFixture.type(keys.charAt(i));
+      PsiDocumentManager.getInstance(getProject()).commitAllDocuments();
+      int caret = editor.getCaretModel().getOffset();
+      queries.add(ApplicationManager.getApplication().executeOnPooledThread(() -> ProgressManager.getInstance().runProcess(() -> ReadAction.run(
+        () -> new IdentifierHighlightingComputer(f, editor, ProperTextRange.create(0, f.getTextLength()), caret).computeRanges()),
+                                                                                                             new EmptyProgressIndicator())));
+      Thread.sleep(i == 5 ? ErlangMacroLayerCopies.quietMillis() + 300 : 80); // the one stall, after "Y = Z "
+    }
+    assertEquals("no build while typing: the editor and the identifier highlighting; log: " + ErlangMacroLayerLog.events(),
+                 1, builds().size());
+    myFixture.doHighlighting();
+    for (java.util.concurrent.Future<?> q : queries) q.get(30, java.util.concurrent.TimeUnit.SECONDS);
+  }
+
   /** The target of the reference at the marker, from a pooled thread under a progress indicator (not a passive query). */
   private static String resolveInBackground(PsiFile f, String marker) throws Exception {
     return inBackgroundWithIndicator(() -> {
