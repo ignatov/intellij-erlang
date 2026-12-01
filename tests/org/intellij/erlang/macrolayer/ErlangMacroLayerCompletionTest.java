@@ -371,6 +371,34 @@ public class ErlangMacroLayerCompletionTest extends ErlangLightPlatformCodeInsig
     assertFalse(got.toString(), got.contains("hidden_order"));
   }
 
+  /** #1857: with a fragment macro in the clause, the made functions are still not offered after another module. */
+  public void testFunctionMadeByMacroIsNotOfferedAfterAnotherModuleWithFragmentMacro() {
+    myFixture.addFileToProject("c/ssl_manager.erl", "-module(ssl_manager).\n-export([start_link/1, cache/0]).\n" +
+                                                    "start_link(_) -> ok.\ncache() -> ok.\n");
+    List<String> got = complete("-module(m).\n-export([all/0, small_order/0]).\n\n" +
+                                "-define(PAR, ()).\n-define(TEST(Name, Expr), Name() -> Expr).\n\n" +
+                                "?TEST(small_order, ok).\n\nlocal_fn() -> ok.\n\n" +
+                                "all() ->\n  local_fn?PAR,\n  ssl_manager:<caret>.\n");
+    assertTrue(got.toString(), got.containsAll(List.of("cache", "start_link")));
+    assertFalse(got.toString(), got.contains("small_order"));
+  }
+
+  /** #1857: with a fragment macro and a prefix after the own module name, the exported made function is offered once. */
+  public void testExportedFunctionMadeByMacroIsOfferedOnceAfterTheOwnModuleWithFragmentMacroAndPrefix() {
+    String text = "-module(shop).\n-export([all/0, small_order/0, small_fn/0]).\n\n" +
+                  "-define(PAR, ()).\n-define(TEST(Name, Expr), Name() -> Expr).\n\n" +
+                  "?TEST(small_order, ok).\n\nsmall_fn() -> ok.\n\n" +
+                  "all() ->\n  small_fn?PAR,\n  shop:sm<caret>.\n";
+    PsiFile f = myFixture.addFileToProject("c/shop.erl", text.replace("<caret>", ""));
+    myFixture.configureFromExistingVirtualFile(f.getVirtualFile());
+    myFixture.doHighlighting();
+    myFixture.getEditor().getCaretModel().moveToOffset(text.indexOf("<caret>"));
+    myFixture.complete(CompletionType.BASIC);
+    List<String> got = myFixture.getLookupElementStrings();
+    assertNotNull(got);
+    assertEquals(got.toString(), List.of("small_fn", "small_order"), got.stream().sorted().toList());
+  }
+
   /** #1538: after a variable qualifier the file's functions are offered, and the functions ?TEST makes there with them. */
   public void testFunctionMadeByMacroIsOfferedAfterAVariableQualifier() {
     List<String> got = complete("-module(m).\n-export([all/0, small_order/0]).\n\n" +

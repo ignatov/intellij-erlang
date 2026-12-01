@@ -90,8 +90,10 @@ public final class ErlangMacroLayerCompletionContributor extends CompletionContr
     // the main tree's items, by name and target: a copy item is dropped only when the main tree has the same one
     // (bar/0 and bar/1 have the same name and both stay)
     Set<Object> seen = new HashSet<>();
+    Set<String> seenFunctions = new HashSet<>();
     result.runRemainingContributors(parameters, r -> {
       seen.add(key(r.getLookupElement()));
+      if (r.getLookupElement().getPsiElement() instanceof ErlangFunction f) seenFunctions.add(f.getName() + "/" + f.getArity());
       result.passResult(r);
     });
     ourLastMainNanos = System.nanoTime() - t0;
@@ -101,9 +103,14 @@ public final class ErlangMacroLayerCompletionContributor extends CompletionContr
     if (p != null) {
       TAKEN_OVER.incrementAndGet();
       result.runRemainingContributors(parameters.withPosition(p.position, p.offset), r -> {
+        if (r.getLookupElement().getPsiElement() instanceof ErlangFunction f) seenFunctions.add(f.getName() + "/" + f.getArity());
         LookupElement real = realLookup(p, r.getLookupElement());
         if (!seen.contains(key(real))) result.passResult(r.withLookupElement(real));
       });
+      // after the own module name the contributors offer the real file's functions only (from the index), not the
+      // exported ones that expansions make (#1857): as addMadeNames does
+      ErlangQAtom moduleAtom = ErlangPsiImplUtil.getQAtom(PsiTreeUtil.getParentOfType(p.position, ErlangColonQualifiedExpression.class));
+      if (moduleAtom != null && isOwnModule(moduleAtom, p.real)) addMadeFunctions(result, Made.of(p.copy), p.real, seenFunctions, true, false);
     }
     ourLastTotalNanos = System.nanoTime() - t0;
     result.stopHere();
@@ -249,16 +256,7 @@ public final class ErlangMacroLayerCompletionContributor extends CompletionContr
     // in -import(other, [...]) only other's functions: importing a function the file defines is an error
     boolean imports = PsiTreeUtil.getParentOfType(position, ErlangImportFunctions.class) != null;
     if ((moduleAtom == null ? saw[0] || export || functionPosition(position) : ownModule) && !afterRadix && !inBraces && !imports) {
-      for (Map.Entry<String, PsiElement> e : made.functions().entrySet()) {
-        // a function the recovery made from the rest of a split form has the same name/arity: offered once
-        if (seenFunctions.contains(e.getKey())) continue;
-        if (ownModule && !real.isExported(e.getKey())) continue;
-        int slash = e.getKey().lastIndexOf('/');
-        String name = e.getKey().substring(0, slash);
-        int arity = Integer.parseInt(e.getKey().substring(slash + 1));
-        LookupElement l = ErlangPsiImplUtil.createFunctionLookupElement(name, arity, withArity, ErlangCompletionContributor.MODULE_FUNCTIONS_PRIORITY);
-        result.addElement(new RealTarget(l, realTarget(e.getValue(), real)));
-      }
+      addMadeFunctions(result, made, real, seenFunctions, ownModule, withArity);
     }
     if ((afterRadix || saw[1]) && !inBraces) {
       for (Map.Entry<String, PsiElement> e : made.records().entrySet()) {
@@ -271,6 +269,21 @@ public final class ErlangMacroLayerCompletionContributor extends CompletionContr
     }
     MADE_ADDED.incrementAndGet();
     result.stopHere();
+  }
+
+  /** The functions that expansions make and that are not offered yet; after the own module name only the exported ones. */
+  private static void addMadeFunctions(@NotNull CompletionResultSet result, @NotNull Made made, @NotNull ErlangFile real,
+                                       @NotNull Set<String> seenFunctions, boolean ownModule, boolean withArity) {
+    for (Map.Entry<String, PsiElement> e : made.functions().entrySet()) {
+      // a function the recovery made from the rest of a split form has the same name/arity: offered once
+      if (seenFunctions.contains(e.getKey())) continue;
+      if (ownModule && !real.isExported(e.getKey())) continue;
+      int slash = e.getKey().lastIndexOf('/');
+      String name = e.getKey().substring(0, slash);
+      int arity = Integer.parseInt(e.getKey().substring(slash + 1));
+      LookupElement l = ErlangPsiImplUtil.createFunctionLookupElement(name, arity, withArity, ErlangCompletionContributor.MODULE_FUNCTIONS_PRIORITY);
+      result.addElement(new RealTarget(l, realTarget(e.getValue(), real)));
+    }
   }
 
   /**
