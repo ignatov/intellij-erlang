@@ -890,7 +890,16 @@ public class ErlangCompletionTest extends ErlangCompletionTestBase {
   public void testRemoteFunctionExpressionWithoutPrefix() {
     myFixture.configureByText("mymodule.erl",
                               "-module(mymodule). -export(['тест'/3, 'dec_D-1'/2, bar/1]). 'тест'(A, B, C) -> ok. 'dec_D-1'(A, B) -> ok. bar(A) -> ok.");
-    doTestEquals("foo() -> fun mymodule:<caret>", "bar", "dec_D-1", "тест");
+    doTestEquals("foo() -> fun mymodule:<caret>", "bar", "dec_D-1", "тест", "module_info");
+  }
+
+  public void testRemoteFunctionExpressionWithoutPrefixInsertsArity() {
+    doCheckQuotedRemoteFunction("foo() -> fun mymodule:<caret>", "dec_D-1", "foo() -> fun mymodule:'dec_D-1'/2<caret>");
+  }
+
+  public void testModuleMacroFunctionExpressionWithoutPrefix() {
+    doTestInclude("bar(A) -> A. foo() -> fun ?MODULE:<caret>", "bar", "foo");
+    assertDoesntContain(myFixture.getLookupElementStrings(), "a", "lists");
   }
 
   public void testRemoteFunctionExpressionQuotedWithStartQuote() {
