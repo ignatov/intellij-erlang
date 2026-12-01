@@ -399,6 +399,24 @@ public class ErlangMacroLayerCompletionTest extends ErlangLightPlatformCodeInsig
     assertEquals(got.toString(), List.of("small_fn", "small_order"), got.stream().sorted().toList());
   }
 
+  /** #1850: after ?MODULE the functions ?TEST makes in the file are offered as after its own name, only the exported ones, once. */
+  public void testExportedFunctionMadeByMacroIsOfferedAfterModuleMacro() {
+    String text = "-module(shop).\n-export([all/0, small_order/0]).\n\n" +
+                  "-define(TEST(Name, Expr), Name() -> Expr).\n\n" +
+                  "?TEST(small_order, ok).\n?TEST(hidden_order, ok).\n\n" +
+                  "all() ->\n  hidden_order(),\n  ?MODULE:<caret>.\n";
+    PsiFile f = myFixture.addFileToProject("c/shop.erl", text.replace("<caret>", ""));
+    myFixture.configureFromExistingVirtualFile(f.getVirtualFile());
+    myFixture.doHighlighting();
+    myFixture.getEditor().getCaretModel().moveToOffset(text.indexOf("<caret>"));
+    myFixture.complete(CompletionType.BASIC);
+    List<String> got = myFixture.getLookupElementStrings();
+    assertNotNull(got);
+    assertEquals(got.toString(), 1, Collections.frequency(got, "small_order"));
+    assertTrue(got.toString(), got.contains("all"));
+    assertFalse(got.toString(), got.contains("hidden_order"));
+  }
+
   /** #1538: after a variable qualifier the file's functions are offered, and the functions ?TEST makes there with them. */
   public void testFunctionMadeByMacroIsOfferedAfterAVariableQualifier() {
     List<String> got = complete("-module(m).\n-export([all/0, small_order/0]).\n\n" +
@@ -406,6 +424,24 @@ public class ErlangMacroLayerCompletionTest extends ErlangLightPlatformCodeInsig
                                 "?TEST(small_order, ok).\nlocal_fn() -> ok.\n\n" +
                                 "all() ->\n  local_fn(),\n  Mod = m,\n  Mod:<caret>.\n");
     assertTrue(got.toString(), got.containsAll(List.of("local_fn", "small_order")));
+  }
+
+  /** #1856: after a variable qualifier and a prefix that only the made function matches, the made function is offered. */
+  public void testFunctionMadeByMacroIsOfferedAfterAVariableQualifierWithAPrefix() {
+    List<String> got = complete("-module(m).\n-export([all/0, small_order/0]).\n\n" +
+                                "-define(TEST(Name, Expr), Name() -> Expr).\n\n" +
+                                "?TEST(small_order, ok).\nlocal_fn() -> ok.\n\n" +
+                                "all() ->\n  local_fn(),\n  Mod = m,\n  Mod:sma<caret>.\n");
+    assertTrue(got.toString(), got.contains("small_order"));
+  }
+
+  /** #1856: after a qualifier that is another expression and a prefix that only the made function matches, it is offered once. */
+  public void testFunctionMadeByMacroIsOfferedAfterAnExpressionQualifierWithAPrefix() {
+    List<String> got = complete("-module(m).\n-export([all/0, small_order/0]).\n\n" +
+                                "-define(TEST(Name, Expr), Name() -> Expr).\n\n" +
+                                "?TEST(small_order, ok).\nlocal_fn() -> m.\n\n" +
+                                "all() ->\n  (local_fn()):sma<caret>.\n");
+    assertEquals(got.toString(), 1, Collections.frequency(got, "small_order"));
   }
 
   /** #1537: after {@code ssl_manager:} the functions of ssl_manager are offered, not the small_order/0 that ?DEF makes here. */

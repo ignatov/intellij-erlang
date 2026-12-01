@@ -196,10 +196,10 @@ public class ErlangCompletionContributor extends CompletionContributor {
 
             // when completing at my_module:<caret>, ... the cursor is actually located at comma and not at the colon qualified expression
             ErlangColonQualifiedExpression originalColonQExpr = PsiTreeUtil.getParentOfType(originalPosition, ErlangColonQualifiedExpression.class);
-            String moduleName = moduleAtom != null ? getName(moduleAtom) : null;
+            String moduleName = moduleAtom != null ? getQualifierModuleName(moduleAtom) : null;
             String prefix = originalColonQExpr != null ?
                             StringUtil.first(originalColonQExpr.getText(), ErlangMacroLayerCompletionContributor.originalOffset(parameters) - originalColonQExpr.getTextOffset(), false) :
-                            moduleName != null ? moduleName + ":" : null;
+                            moduleAtom != null ? getName(moduleAtom) + ":" : null;
             (StringUtil.isEmpty(prefix) ? result : result.withPrefixMatcher(result.getPrefixMatcher().cloneWithPrefix(prefix)))
               .addAllElements(getAllExportedFunctionsWithModuleLookupElements(file.getProject(), false, moduleName));
           }
