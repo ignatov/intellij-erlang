@@ -25,6 +25,7 @@ import com.intellij.openapi.vfs.VirtualFile;
 import com.intellij.psi.PsiElement;
 import com.intellij.psi.PsiFile;
 import com.intellij.psi.util.PsiTreeUtil;
+import org.intellij.erlang.ErlangTypes;
 import org.intellij.erlang.macrolayer.ErlangMacroLayer;
 import org.intellij.erlang.psi.ErlangFile;
 import org.intellij.erlang.psi.ErlangFunction;
@@ -84,17 +85,24 @@ public class ErlangApplicationRunConfigurationProducer extends ErlangDebuggableR
 
   /**
    * The function around the element; for the rest of a form that the parser's recovery split ({@code setup?PAR, hello().}),
-   * the function where that form starts.
+   * the function where that form starts. A function after a form that is only unfinished or broken is its own.
    */
   @Nullable
   private static ErlangFunction enclosingFunction(@NotNull PsiElement psiElement) {
     ErlangFunction function = PsiTreeUtil.getParentOfType(psiElement, ErlangFunction.class, false);
     PsiFile file = psiElement.getContainingFile();
-    while (function != null && function.getParent() == file && ErlangMacroLayer.continuesASplitForm(function)) {
-      PsiElement prev = PsiTreeUtil.skipWhitespacesAndCommentsBackward(function);
-      function = prev instanceof ErlangFunction ? (ErlangFunction) prev : null;
+    ErlangFunction start = function;
+    while (start != null && start.getParent() == file && ErlangMacroLayer.continuesASplitForm(start)) {
+      PsiElement prev = PsiTreeUtil.skipWhitespacesAndCommentsBackward(start);
+      // the form was split at a macro use (setup?PAR,) only when the piece before is a function that uses a macro
+      if (!(prev instanceof ErlangFunction) || !usesMacro(prev)) return function;
+      start = (ErlangFunction) prev;
     }
-    return function;
+    return start;
+  }
+
+  private static boolean usesMacro(@NotNull PsiElement element) {
+    return !PsiTreeUtil.processElements(element, e -> e.getNode().getElementType() != ErlangTypes.ERL_QMARK);
   }
 
   @NotNull

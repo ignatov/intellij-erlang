@@ -230,6 +230,35 @@ public class ErlangRunConfigurationArgumentsTest extends ErlangLightPlatformCode
     assertFalse(producer.isConfigurationFromContext(configuration, contextAtCaret()));
   }
 
+  // #1845: a function after a form that is only unfinished, not split at a macro use, runs itself
+  public void testFunctionAfterFunctionWithoutPeriodRunsItself() {
+    myFixture.configureByText("m.erl", """
+      -module(m).
+      -export([foo/0, bar/0]).
+
+      foo() -> ok
+
+      bar() -> o<caret>k.
+      """);
+    ErlangApplicationConfiguration configuration = createConfigurationAtCaret();
+    assertEquals("m bar", configuration.getModuleAndFunction());
+    assertEquals("m.bar", configuration.getName());
+  }
+
+  public void testFunctionAfterUnfinishedRecordRunsItself() {
+    myFixture.configureByText("m.erl", """
+      -module(m).
+      -export([start/0]).
+
+      -record(r, {a
+
+      start() -> o<caret>k.
+      """);
+    ErlangApplicationConfiguration configuration = createConfigurationAtCaret();
+    assertEquals("m start", configuration.getModuleAndFunction());
+    assertEquals("m.start", configuration.getName());
+  }
+
   private String getEval(ErlangApplicationConfiguration configuration) throws ExecutionException {
     ErlangRunningState state = new ErlangApplicationRunningState(null, getModule(), configuration);
     List<String> parameters = state.getCommand().getParametersList().getList();
