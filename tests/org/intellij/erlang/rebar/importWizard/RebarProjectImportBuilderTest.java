@@ -466,6 +466,41 @@ public class RebarProjectImportBuilderTest extends ProjectWizardTestCase {
     assertEmpty(builder.getList());
   }
 
+  // #1902: Next again on the same directory after ticking "Import examples" must scan the examples directory.
+  public void testBuilderImportExamplesChangedForSameRoot() throws Exception {
+    VirtualFile projectRoot = copyBuilderFixture("builderScan");
+    RebarProjectImportBuilder builder = new RebarProjectImportBuilder();
+    assertTrue(builder.setProjectRoot(projectRoot));
+    assertEquals(Collections.singletonList("main"), appNames(builder.getList()));
+
+    builder.setImportExamples(true);
+    assertTrue(builder.setProjectRoot(projectRoot));
+    assertEquals(Arrays.asList("main", "ex"), appNames(builder.getList()));
+  }
+
+  // #1902: a directory without apps is refused on every Next, not only on the first one.
+  public void testBuilderSetProjectRootTwiceWithoutApps() throws Exception {
+    VirtualFile projectRoot = copyBuilderFixture("builderNoApps");
+    RebarProjectImportBuilder builder = new RebarProjectImportBuilder();
+    assertFalse(builder.setProjectRoot(projectRoot));
+    assertFalse(builder.setProjectRoot(projectRoot));
+    assertEmpty(builder.getList());
+  }
+
+  // #1902: after the wizard fetched dependencies, the same directory is scanned again and the fetched apps are found.
+  public void testBuilderForgetScannedProjectRootScansAgain() throws Exception {
+    RebarProjectImportBuilder builder = new RebarProjectImportBuilder();
+    VirtualFile projectRoot = copyBuilderFixture("builderApps");
+    assertTrue(builder.setProjectRoot(projectRoot));
+    assertEquals(Arrays.asList("a", "b"), appNames(builder.getList()));
+
+    FileUtil.writeToFile(new File(projectRoot.getPath(), "apps/c/src/c.app.src"), "{application, c, []}.\n");
+    VfsUtil.markDirtyAndRefresh(false, true, true, projectRoot);
+    builder.forgetScannedProjectRoot();
+    assertTrue(builder.setProjectRoot(projectRoot));
+    assertEquals(Arrays.asList("a", "b", "c"), appNames(builder.getList()));
+  }
+
   // A project SDK that is not an Erlang SDK is replaced with the most recent Erlang SDK.
   public void testBuilderCommitReplacesNonErlangProjectSdk() throws Exception {
     Sdk erlangSdk = ProjectJdkTable.getInstance().getSdksOfType(ErlangSdkType.getInstance()).get(0);
