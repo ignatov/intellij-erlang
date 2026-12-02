@@ -495,9 +495,21 @@ public class ErlangXDebugProcess extends XDebugProcess implements ErlangDebugger
 
   @Override
   public void runToPosition(@NotNull XSourcePosition position, @Nullable XSuspendContext context) {
+    ErlangSourcePosition target = ErlangSourcePosition.create(position);
+    // the interpreter accepts a breakpoint on a line without code and never stops there
+    VirtualFile file = position.getFile();
+    if (file.getFileType() == ErlangFileType.MODULE && !ReadAction.compute(
+      () -> ErlangLineBreakpointType.isLineBreakpointAvailable(file, position.getLine(), myLocationResolver.getProject()))) {
+      getSession().reportMessage("Run to Cursor cannot stop at line " + (position.getLine() + 1) + " of " +
+                                 target.getErlangModuleName() + ": the line has no executable code", MessageType.WARNING);
+      // the platform has marked the session as resumed, but the process has not moved
+      if (context != null) {
+        getSession().positionReached(context);
+      }
+      return;
+    }
     failUnsentEvaluationsOfLastSuspendedProcess();
     removeRunToPositionBreakpoint();
-    ErlangSourcePosition target = ErlangSourcePosition.create(position);
     synchronized (myRunToPositionLock) {
       // a user breakpoint on the line stops the process there already, and must outlive this run
       if (!myPositionToLineBreakpointMap.containsKey(target)) {
