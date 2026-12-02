@@ -48,6 +48,7 @@ import com.intellij.psi.PsiFile;
 import com.intellij.util.ObjectUtils;
 import com.intellij.util.containers.ContainerUtil;
 import org.intellij.erlang.ErlangFileType;
+import org.intellij.erlang.sdk.ErlangSdkType;
 import org.intellij.erlang.sdk.ErlangSystemUtil;
 import org.intellij.erlang.statistics.ErlangUsageCounters;
 import org.intellij.erlang.statistics.ErlangUsageKey;
@@ -126,10 +127,8 @@ public class ErlangDialyzerExternalAnnotator extends ExternalAnnotator<ErlangDia
     if (canonicalPath == null) return null;
     Module module = ModuleUtilCore.findModuleForPsiElement(file);
     if (module == null) return null;
-    Sdk sdk = ModuleRootManager.getInstance(module).getSdk();
-    if (sdk == null) return null;
-    String homePath = sdk.getHomePath();
-    if (homePath == null) return null;
+    String homePath = erlangHomePath(module);
+    if (StringUtil.isEmpty(homePath)) return null;
 
     InspectionProfile profile = InspectionProjectProfileManager.getInstance(file.getProject()).getCurrentProfile();
     HighlightDisplayKey key = HighlightDisplayKey.find(ErlangDialyzerInspection.INSPECTION_SHORT_NAME);
@@ -144,6 +143,14 @@ public class ErlangDialyzerExternalAnnotator extends ExternalAnnotator<ErlangDia
     state.myText = file.getText();
     state.myCharset = vFile.getCharset();
     return state;
+  }
+
+  // outside IntelliJ IDEA the Erlang SDK is the path of Erlang External Tools; a module SDK of another type has no Dialyzer
+  @Nullable
+  private static String erlangHomePath(@NotNull Module module) {
+    if (ErlangSystemUtil.isSmallIde()) return ErlangSdkType.getSdkPath(module.getProject());
+    Sdk sdk = ModuleRootManager.getInstance(module).getSdk();
+    return sdk != null && sdk.getSdkType() == ErlangSdkType.getInstance() ? sdk.getHomePath() : ErlangSdkType.getSdkPath(module.getProject());
   }
 
   @Nullable
