@@ -17,6 +17,11 @@
 package org.intellij.erlang.refactoring;
 
 import com.intellij.openapi.application.ApplicationManager;
+import com.intellij.openapi.application.WriteAction;
+import com.intellij.openapi.vcs.readOnlyHandler.ReadonlyStatusHandlerImpl;
+import com.intellij.openapi.vfs.ReadonlyStatusHandler;
+import com.intellij.psi.PsiElement;
+import com.intellij.refactoring.util.CommonRefactoringUtil;
 import org.intellij.erlang.refactoring.introduce.ErlangExtractFunctionHandler;
 import org.intellij.erlang.utils.ErlangLightPlatformCodeInsightFixtureTestCase;
 
@@ -30,6 +35,58 @@ public class ErlangExtractFunctionTest extends ErlangLightPlatformCodeInsightFix
   public void testAtom()   { doTest(); }
   public void testQuotedAtom() { doTest(); }
   public void testQuotedAtomNotAWord() { doTest(); }
+  public void testCaretInExpression() { doTest(); }
+  public void testSelectionEndsWithSemicolon() { doTest(); }
+  public void testSelectionEndsWithDot() { doTest(); }
+  public void testVariableNotUsedAfterSelection() { doTest(); }
+
+  public void testCaretOutsideClauseBody()           { doTestCannotPerform(); }
+  public void testSelectionOfTrailingWhitespace()    { doTestCannotPerform(); }
+  public void testSelectionOfLeadingWhitespace()     { doTestCannotPerform(); }
+  public void testSelectionInLeftPartOfAssignment()  { doTestCannotPerform(); }
+  public void testSelectionStartsInsideExpression()  { doTestCannotPerform(); }
+
+  public void testReadOnlyFile() throws Exception {
+    myFixture.configureByText("readOnly.erl", "foo() ->\n    <selection>ok</selection>,\n    not.\n");
+    String before = myFixture.getEditor().getDocument().getText();
+    ReadonlyStatusHandlerImpl handler = (ReadonlyStatusHandlerImpl) ReadonlyStatusHandler.getInstance(getProject());
+    WriteAction.runAndWait(() -> myFixture.getFile().getVirtualFile().setWritable(false));
+    handler.setClearReadOnlyInTests(false);
+    try {
+      invokeHandler();
+    }
+    finally {
+      handler.setClearReadOnlyInTests(true);
+      WriteAction.runAndWait(() -> myFixture.getFile().getVirtualFile().setWritable(true));
+    }
+    assertEquals(before, myFixture.getEditor().getDocument().getText());
+    assertEquals("ok", myFixture.getEditor().getSelectionModel().getSelectedText());
+  }
+
+  public void testInvokeWithElementsDoesNothing() {
+    myFixture.configureByText("elements.erl", "foo() ->\n    ok.\n");
+    String before = myFixture.getEditor().getDocument().getText();
+    PsiElement[] elements = {myFixture.getFile().getFirstChild()};
+    new ErlangExtractFunctionHandler().invoke(myFixture.getProject(), elements, null);
+    assertEquals(before, myFixture.getEditor().getDocument().getText());
+  }
+
+  private void doTestCannotPerform() {
+    myFixture.configureByFile(getTestName(true) + ".erl");
+    String before = myFixture.getEditor().getDocument().getText();
+    try {
+      invokeHandler();
+      fail("The refactoring must be refused");
+    }
+    catch (CommonRefactoringUtil.RefactoringErrorHintException e) {
+      assertEquals("Cannot perform refactoring", e.getMessage());
+    }
+    assertEquals(before, myFixture.getEditor().getDocument().getText());
+  }
+
+  private void invokeHandler() {
+    ApplicationManager.getApplication().runWriteAction(() -> new ErlangExtractFunctionHandler().invoke(myFixture.getProject(), myFixture.getEditor(), myFixture.getFile(), null));
+  }
 
   private void doTest() {
     myFixture.configureByFile(getTestName(true) + ".erl");
