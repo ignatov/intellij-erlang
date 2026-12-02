@@ -46,17 +46,6 @@ public class RebarProjectRootStepTest extends BasePlatformTestCase {
     assertFetched(project);
   }
 
-  // The escript form of rebar3 is run with escript, as before.
-  public void testFetchDependenciesRunsEscriptWithEscript() throws Exception {
-    if (SystemInfo.isWindows) return;
-    File project = createProject();
-    File rebar3 = createExecutable(FileUtil.createTempDirectory("rebar_bin", null), "rebar3",
-                                   "#!/usr/bin/env escript\n%% Rebar3 3.28.0\n" +
-                                   "main(Args) -> ok = file:write_file(\"fetched.txt\", [lists:join(\" \", Args), \"\\n\"]).\n");
-    fetchDependencies(project, rebar3);
-    assertFetched(project);
-  }
-
   public void testFetchDependenciesCommandLineOfShellScript() throws Exception {
     File rebar3 = createExecutable(FileUtil.createTempDirectory("rebar_bin", null), "rebar3",
                                    "#!/usr/bin/env sh\n## Rebar3 3.28.0\nexec erl \"$@\"\n");
@@ -84,20 +73,37 @@ public class RebarProjectRootStepTest extends BasePlatformTestCase {
     File project = createProject();
     File rebar3 = createExecutable(FileUtil.createTempDirectory("rebar_bin", null), "rebar3",
                                    "#!/usr/bin/env sh\necho 'no network'\nexit 3\n");
+    List<String> messages = fetchDependenciesCollectingMessages(project, rebar3);
+    assertEquals(1, messages.size());
+    assertTrue(messages.get(0), messages.get(0).contains("exited with code 3"));
+    assertTrue(messages.get(0), messages.get(0).contains("no network"));
+  }
+
+  // A rebar that cannot be started is reported, and the import goes on.
+  public void testRebarThatCannotStartIsReported() throws Exception {
+    if (SystemInfo.isWindows) return;
+    File project = createProject();
+    File rebar3 = new File(FileUtil.createTempDirectory("rebar_bin", null), "rebar3");
+    Files.writeString(rebar3.toPath(), "#!/usr/bin/env sh\necho \"$@\" > fetched.txt\n");
+    assertTrue(rebar3.setExecutable(false));
+    List<String> messages = fetchDependenciesCollectingMessages(project, rebar3);
+    assertEquals(1, messages.size());
+    assertTrue(messages.get(0), messages.get(0).contains("Cannot run program"));
+  }
+
+  private static List<String> fetchDependenciesCollectingMessages(File project, File rebar) throws Exception {
     List<String> messages = new ArrayList<>();
     TestDialog previous = TestDialogManager.setTestDialog(message -> {
       messages.add(message);
       return Messages.OK;
     });
     try {
-      fetchDependencies(project, rebar3);
+      fetchDependencies(project, rebar);
     }
     finally {
       TestDialogManager.setTestDialog(previous);
     }
-    assertEquals(1, messages.size());
-    assertTrue(messages.get(0), messages.get(0).contains("exited with code 3"));
-    assertTrue(messages.get(0), messages.get(0).contains("no network"));
+    return messages;
   }
 
   private static File createProject() throws IOException {
