@@ -19,6 +19,7 @@ package org.intellij.erlang.formatter;
 import com.intellij.formatting.*;
 import com.intellij.formatting.alignment.AlignmentStrategy;
 import com.intellij.lang.ASTNode;
+import com.intellij.lang.parser.GeneratedParserUtilBase;
 import com.intellij.openapi.util.Ref;
 import com.intellij.openapi.util.TextRange;
 import com.intellij.openapi.util.text.StringUtil;
@@ -625,30 +626,45 @@ public class ErlangFormattingBlock extends AbstractBlock {
 
   /**
    * The function whose clause body the recovery cut short at a comma, when only the tokens of the rest of that body,
-   * which the parser leaves at file level, lie between it and the node, as {@code X = 1,} in
-   * {@code start() -> setup?PAR, X = 1,}; {@code null} otherwise.
+   * which the parser leaves at file level, lie between it and the comma, as {@code X = 1,} in
+   * {@code start() -> setup?PAR, X = 1,}; {@code null} otherwise. The recovery puts some of those tokens, such as
+   * {@code (1)} in {@code foo(1)}, into dummy blocks or error elements of the file; a period among them ends the body.
    */
   @Nullable
-  private static ASTNode getFunctionContinuedByStrayTokens(@NotNull ASTNode last) {
-    for (ASTNode node = last; node != null; node = node.getTreePrev()) {
-      IElementType type = node.getElementType();
-      if (type == ERL_FUNCTION) {
-        ASTNode lastChild = node.getLastChildNode();
-        return lastChild != null && lastChild.getElementType() == ERL_COMMA ? node : null;
-      }
+  private static ASTNode getFunctionContinuedByStrayTokens(@NotNull ASTNode comma) {
+    for (ASTNode leaf = TreeUtil.prevLeaf(comma); leaf != null; leaf = TreeUtil.prevLeaf(leaf)) {
+      IElementType type = leaf.getElementType();
       if (type == TokenType.WHITE_SPACE || COMMENTS.contains(type)) continue;
-      boolean strayToken = node.getFirstChildNode() == null || type == TokenType.ERROR_ELEMENT;
-      if (!strayToken || containsDot(node)) return null;
+      if (type == ERL_DOT || type == TokenType.ERROR_ELEMENT && ".".equals(leaf.getText())) return null;
+      ASTNode form = getFileLevelAncestor(leaf);
+      if (form == null) return null;
+      IElementType formType = form.getElementType();
+      if (formType == ERL_FUNCTION) {
+        ASTNode lastChild = form.getLastChildNode();
+        return lastChild != null && lastChild.getElementType() == ERL_COMMA ? form : null;
+      }
+      if (form != leaf && formType != TokenType.ERROR_ELEMENT && formType != GeneratedParserUtilBase.DUMMY_BLOCK) {
+        return null;
+      }
     }
     return null;
   }
 
-  private static boolean containsDot(@NotNull ASTNode node) {
-    if (node.getElementType() == ERL_DOT) return true;
-    for (ASTNode child = node.getFirstChildNode(); child != null; child = child.getTreeNext()) {
-      if (containsDot(child)) return true;
+  @Nullable
+  private static ASTNode getFileLevelAncestor(@NotNull ASTNode node) {
+    ASTNode parent = node.getTreeParent();
+    while (parent != null && !(parent.getPsi() instanceof ErlangFile)) {
+      node = parent;
+      parent = node.getTreeParent();
     }
-    return false;
+    return parent != null ? node : null;
+  }
+
+  /** The file or a dummy block of the file, where the recovery leaves the stray tokens of a body cut short. */
+  private boolean isStrayTokensContainer() {
+    if (myNode.getPsi() instanceof ErlangFile) return true;
+    ASTNode parent = myNode.getTreeParent();
+    return myNode.getElementType() == GeneratedParserUtilBase.DUMMY_BLOCK && parent != null && parent.getPsi() instanceof ErlangFile;
   }
 
   @Nullable
@@ -657,9 +673,10 @@ public class ErlangFormattingBlock extends AbstractBlock {
       return startsAtColumnZero(myNode) ? Indent.getNormalIndent() : Indent.getNoneIndent();
     }
     if (getNode().getPsi() instanceof ErlangFunction && type == ERL_SEMI) return Indent.getNoneIndent();
-    if (getNode().getPsi() instanceof ErlangFile && type == ERL_COMMA &&
+    if (type == ERL_COMMA && isStrayTokensContainer() &&
         getSubBlocks().get(newChildIndex - 1) instanceof ErlangFormattingBlock previous) {
-      ASTNode function = getFunctionContinuedByStrayTokens(previous.getNode());
+      ASTNode comma = TreeUtil.findLastLeaf(previous.getNode());
+      ASTNode function = comma != null && comma.getElementType() == ERL_COMMA ? getFunctionContinuedByStrayTokens(comma) : null;
       if (function != null) return startsAtColumnZero(function) ? Indent.getNormalIndent() : Indent.getNoneIndent();
     }
 
