@@ -16,17 +16,24 @@
 
 package org.intellij.erlang.rebar.importWizard;
 
+import com.intellij.execution.configurations.GeneralCommandLine;
+import com.intellij.openapi.ui.Messages;
+import com.intellij.openapi.ui.TestDialog;
+import com.intellij.openapi.ui.TestDialogManager;
 import com.intellij.openapi.util.SystemInfo;
 import com.intellij.openapi.util.io.FileUtil;
 import com.intellij.openapi.vfs.LocalFileSystem;
 import com.intellij.openapi.vfs.VirtualFile;
 import com.intellij.testFramework.fixtures.BasePlatformTestCase;
+import org.intellij.erlang.jps.model.JpsErlangSdkType;
 
 import java.io.File;
 import java.io.IOException;
 import java.lang.reflect.Method;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.util.ArrayList;
+import java.util.List;
 
 public class RebarProjectRootStepTest extends BasePlatformTestCase {
   // The sh script that `rebar3 local install` writes is not an escript; "Fetch dependencies with rebar" must run it directly.
@@ -48,6 +55,49 @@ public class RebarProjectRootStepTest extends BasePlatformTestCase {
                                    "main(Args) -> ok = file:write_file(\"fetched.txt\", [lists:join(\" \", Args), \"\\n\"]).\n");
     fetchDependencies(project, rebar3);
     assertFetched(project);
+  }
+
+  public void testFetchDependenciesCommandLineOfShellScript() throws Exception {
+    File rebar3 = createExecutable(FileUtil.createTempDirectory("rebar_bin", null), "rebar3",
+                                   "#!/usr/bin/env sh\n## Rebar3 3.28.0\nexec erl \"$@\"\n");
+    String sdkPath = new File("testData/mockSdk-R15B02").getAbsolutePath();
+    GeneralCommandLine commandLine = RebarProjectRootStep.getFetchDependenciesCommandLine("/project", rebar3.getPath(), sdkPath);
+    assertEquals(rebar3.getPath(), commandLine.getExePath());
+    assertEquals(List.of("get-deps"), commandLine.getParametersList().getList());
+    String sdkBin = JpsErlangSdkType.getByteCodeInterpreterExecutable(sdkPath).getParent();
+    assertTrue(commandLine.getEnvironment().get("PATH").startsWith(sdkBin + File.pathSeparator));
+  }
+
+  public void testFetchDependenciesCommandLineOfEscript() throws Exception {
+    File rebar3 = createExecutable(FileUtil.createTempDirectory("rebar_bin", null), "rebar3",
+                                   "#!/usr/bin/env escript\n%% Rebar3 3.28.0\n");
+    String sdkPath = new File("testData/mockSdk-R15B02").getAbsolutePath();
+    GeneralCommandLine commandLine = RebarProjectRootStep.getFetchDependenciesCommandLine("/project", rebar3.getPath(), sdkPath);
+    assertEquals(JpsErlangSdkType.getScriptInterpreterExecutable(sdkPath).getAbsolutePath(), commandLine.getExePath());
+    assertEquals(List.of(rebar3.getPath(), "get-deps"), commandLine.getParametersList().getList());
+    assertNull(commandLine.getEnvironment().get("PATH"));
+  }
+
+  // A fetch that fails is reported, and the import goes on.
+  public void testFailedFetchIsReported() throws Exception {
+    if (SystemInfo.isWindows) return;
+    File project = createProject();
+    File rebar3 = createExecutable(FileUtil.createTempDirectory("rebar_bin", null), "rebar3",
+                                   "#!/usr/bin/env sh\necho 'no network'\nexit 3\n");
+    List<String> messages = new ArrayList<>();
+    TestDialog previous = TestDialogManager.setTestDialog(message -> {
+      messages.add(message);
+      return Messages.OK;
+    });
+    try {
+      fetchDependencies(project, rebar3);
+    }
+    finally {
+      TestDialogManager.setTestDialog(previous);
+    }
+    assertEquals(1, messages.size());
+    assertTrue(messages.get(0), messages.get(0).contains("exited with code 3"));
+    assertTrue(messages.get(0), messages.get(0).contains("no network"));
   }
 
   private static File createProject() throws IOException {
