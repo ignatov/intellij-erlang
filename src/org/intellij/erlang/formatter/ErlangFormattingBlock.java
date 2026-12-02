@@ -626,6 +626,25 @@ public class ErlangFormattingBlock extends AbstractBlock {
   }
 
   /**
+   * A function that starts on the line of another one, as {@code hello(),} after {@code setup?PAR, } that the recovery
+   * split: a new line after it keeps the indent of that line, or gets a body indent when that line is not indented.
+   */
+  @NotNull
+  private Indent getIndentAfterFunctionOnLineOfAnother() {
+    CharSequence text = myNode.getPsi().getContainingFile().getNode().getChars();
+    int offset = myNode.getStartOffset();
+    int lineStart = offset;
+    while (lineStart > 0 && text.charAt(lineStart - 1) != '\n') lineStart--;
+    CommonCodeStyleSettings.IndentOptions indentOptions = mySettings.getIndentOptions();
+    int tabSize = Math.max((indentOptions != null ? indentOptions : CommonCodeStyleSettings.IndentOptions.DEFAULT_INDENT_OPTIONS).TAB_SIZE, 1);
+    int column = 0;
+    for (int i = lineStart; i < offset && (text.charAt(i) == ' ' || text.charAt(i) == '\t'); i++) {
+      column = text.charAt(i) == '\t' ? (column / tabSize + 1) * tabSize : column + 1;
+    }
+    return column > 0 ? Indent.getSpaceIndent(column) : Indent.getNormalIndent();
+  }
+
+  /**
    * The recovery ends a function at {@code setup?PAR,} and leaves the comments after the comma to the file, so a new
    * line after them is a child of the file, not of the incomplete function: it continues the body of that function.
    */
@@ -649,6 +668,7 @@ public class ErlangFormattingBlock extends AbstractBlock {
   @Nullable
   private Indent getChildIndentByPreviousChild(@Nullable IElementType type, int newChildIndex) {
     if (getNode().getPsi() instanceof ErlangFunction && type == ERL_COMMA) {
+      if (!startsLine(myNode)) return getIndentAfterFunctionOnLineOfAnother();
       return startsAtColumnZero(myNode) ? Indent.getNormalIndent() : Indent.getNoneIndent();
     }
     if (getNode().getPsi() instanceof ErlangFunction && type == ERL_SEMI) return Indent.getNoneIndent();
