@@ -1,0 +1,187 @@
+/*
+ * Copyright 2012-2026 Sergey Ignatov
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ * http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+package org.intellij.erlang.actions;
+
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+import com.intellij.ide.actions.CreateFileFromTemplateDialog;
+import com.intellij.ide.fileTemplates.FileTemplateManager;
+import com.intellij.openapi.ui.InputValidatorEx;
+import com.intellij.psi.PsiDirectory;
+import com.intellij.psi.PsiErrorElement;
+import com.intellij.psi.PsiFile;
+import com.intellij.psi.util.PsiTreeUtil;
+import org.intellij.erlang.ErlangFileType;
+import org.intellij.erlang.psi.ErlangFile;
+import org.intellij.erlang.statistics.ErlangUsageCollector;
+import org.intellij.erlang.statistics.ErlangUsageStatistics;
+import org.intellij.erlang.utils.ErlangLightPlatformCodeInsightFixtureTestCase;
+import org.jetbrains.annotations.NotNull;
+
+import java.lang.reflect.Proxy;
+import java.util.ArrayList;
+import java.util.List;
+
+public class CreateErlangFileActionTest extends ErlangLightPlatformCodeInsightFixtureTestCase {
+  private static final List<String> TEMPLATES = List.of(
+    "Erlang Module", "Erlang Header", "Erlang EUnit Tests",
+    "Erlang Application", "Erlang Application Minimal", "Erlang Application Resource File",
+    "Erlang Supervisor Legacy", "Erlang Supervisor", "Erlang Supervisor Minimal",
+    "Erlang Gen Server", "Erlang Gen Server Minimal",
+    "Erlang Gen Statem", "Erlang Gen FSM", "Erlang Gen FSM Minimal", "Erlang Gen Event");
+
+  private String myTitle;
+  private final List<String> myKinds = new ArrayList<>();
+  private final List<String> myTemplates = new ArrayList<>();
+  private InputValidatorEx myValidator;
+
+  @Override
+  protected void tearDown() throws Exception {
+    try {
+      ErlangUsageStatistics.getInstance().resetForTests();
+      ErlangUsageStatistics.setAllowedForTests(null);
+      ErlangUsageStatistics.setErlangProjectForTests(getProject(), null);
+    }
+    catch (Throwable e) {
+      addSuppressedException(e);
+    }
+    finally {
+      super.tearDown();
+    }
+  }
+
+  public void testDialogOffersEveryErlangTemplate() {
+    buildDialog();
+    assertEquals("Create a new Erlang file from template", myTitle);
+    assertEquals(TEMPLATES, myTemplates);
+    assertEquals(TEMPLATES.size(), myKinds.size());
+    assertEquals("Empty module", myKinds.get(0));
+    assertEquals("Header file", myKinds.get(1));
+    assertEquals("OTP gen_event", myKinds.get(myKinds.size() - 1));
+    FileTemplateManager manager = FileTemplateManager.getInstance(getProject());
+    for (String template : myTemplates) {
+      assertNotNull(template, manager.findInternalTemplate(template));
+    }
+  }
+
+  public void testValidatorAcceptsFileName() {
+    buildDialog();
+    assertNotNull(myValidator);
+    assertTrue(myValidator.checkInput("my_module"));
+    assertTrue(myValidator.canClose("my_module"));
+    assertNull(myValidator.getErrorText("my_module"));
+  }
+
+  public void testValidatorRejectsEmptyName() {
+    buildDialog();
+    assertFalse(myValidator.checkInput(""));
+    assertFalse(myValidator.canClose(""));
+    assertEquals("'' is not a valid Erlang module name", myValidator.getErrorText(""));
+    assertEquals("'null' is not a valid Erlang module name", myValidator.getErrorText(null));
+  }
+
+  public void testValidatorRejectsNameThatIsNotAFileName() {
+    buildDialog();
+    assertFalse(myValidator.checkInput("my/module"));
+    assertFalse(myValidator.canClose("my/module"));
+    assertEquals("'my/module' is not a valid Erlang module name", myValidator.getErrorText("my/module"));
+  }
+
+  public void testActionName() {
+    assertEquals("New Erlang File", new CreateErlangFileAction().getActionName(directory(), "my_module", "Erlang Module"));
+  }
+
+  public void testActionsAreEqual() {
+    CreateErlangFileAction action = new CreateErlangFileAction();
+    assertEquals(action, new CreateErlangFileAction());
+    assertEquals(action.hashCode(), new CreateErlangFileAction().hashCode());
+    assertFalse(action.equals(new Object()));
+  }
+
+  public void testCreateModuleCountsNewFile() {
+    ErlangUsageCollector collector = startCounting();
+    PsiFile file = new CreateErlangFileAction().createFile("my_module", "Erlang Module", directory());
+    assertNotNull(file);
+    assertEquals("my_module.erl", file.getName());
+    assertInstanceOf(file, ErlangFile.class);
+    assertTrue(file.getText(), file.getText().contains("-module(my_module).\n"));
+    assertTrue(file.getText(), file.getText().endsWith("%% API\n-export([]).\n"));
+    assertNull(file.getText(), PsiTreeUtil.findChildOfType(file, PsiErrorElement.class));
+    JsonObject properties = previewProperties(collector);
+    assertEquals(1, properties.get("new_file_module").getAsInt());
+    assertFalse(properties.has("new_file_header"));
+  }
+
+  public void testCreateHeaderCountsNewFile() {
+    ErlangUsageCollector collector = startCounting();
+    PsiFile file = new CreateErlangFileAction().createFile("my_header", "Erlang Header", directory());
+    assertNotNull(file);
+    assertEquals("my_header.hrl", file.getName());
+    assertEquals(ErlangFileType.HEADER, file.getFileType());
+    assertFalse(file.getText(), file.getText().contains("-module("));
+    JsonObject properties = previewProperties(collector);
+    assertEquals(1, properties.get("new_file_header").getAsInt());
+    assertFalse(properties.has("new_file_module"));
+  }
+
+  public void testCreateModuleQuotesNameThatIsNotAnAtom() {
+    PsiFile file = new CreateErlangFileAction().createFile("My-Module", "Erlang Module", directory());
+    assertNotNull(file);
+    assertEquals("My-Module.erl", file.getName());
+    assertTrue(file.getText(), file.getText().contains("-module('My-Module').\n"));
+  }
+
+  private void buildDialog() {
+    CreateFileFromTemplateDialog.Builder builder = (CreateFileFromTemplateDialog.Builder)Proxy.newProxyInstance(
+      getClass().getClassLoader(), new Class<?>[]{CreateFileFromTemplateDialog.Builder.class}, (proxy, method, args) -> {
+        switch (method.getName()) {
+          case "setTitle" -> myTitle = (String)args[0];
+          case "addKind" -> {
+            myKinds.add((String)args[0]);
+            myTemplates.add((String)args[2]);
+          }
+          case "setValidator" -> myValidator = (InputValidatorEx)args[0];
+          default -> fail("unexpected call of " + method.getName());
+        }
+        return proxy;
+      });
+    new CreateErlangFileAction().buildDialog(getProject(), directory(), builder);
+  }
+
+  @NotNull
+  private PsiDirectory directory() {
+    PsiDirectory directory = myFixture.getPsiManager().findDirectory(myFixture.getTempDirFixture().getFile(""));
+    assertNotNull(directory);
+    return directory;
+  }
+
+  @NotNull
+  private ErlangUsageCollector startCounting() {
+    ErlangUsageStatistics.getInstance().resetForTests();
+    ErlangUsageStatistics.setAllowedForTests(true);
+    ErlangUsageStatistics.setErlangProjectForTests(getProject(), true);
+    ErlangUsageCollector collector = ErlangUsageStatistics.getInstance().getCollector();
+    collector.setEnabled(true);
+    return collector;
+  }
+
+  @NotNull
+  private static JsonObject previewProperties(@NotNull ErlangUsageCollector collector) {
+    return JsonParser.parseString(collector.previewToday()).getAsJsonObject().getAsJsonArray("events").get(0).getAsJsonObject()
+      .getAsJsonObject("event_properties");
+  }
+}
