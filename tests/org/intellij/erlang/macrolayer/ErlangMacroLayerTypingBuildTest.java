@@ -160,6 +160,9 @@ public class ErlangMacroLayerTypingBuildTest extends ErlangLightPlatformCodeInsi
    * right after a key press and gets the layer's answer, and highlighting then reuses that copy.
    */
   public void testTypingInsideAFunctionThatUsesAMacro() throws Exception {
+    // #1872: a quiet time far longer than any stall of a slow runner between two keys, so that no waiting query sees it
+    // over and builds; the rule after the quiet time is pinned by testOtherCallersBuildNoCopyWhileTheFileChanges
+    ErlangMacroLayer.setQuietMillisForTests(600_000, getTestRootDisposable());
     PsiFile f = myFixture.addFileToProject("w.erl", "-module(w).\n-define(BIND(V), V = 1).\n-export([f/0]).\nf() -> ?BIND(Z), Z.\n");
     myFixture.configureFromExistingVirtualFile(f.getVirtualFile());
     myFixture.doHighlighting();
@@ -196,6 +199,36 @@ public class ErlangMacroLayerTypingBuildTest extends ErlangLightPlatformCodeInsi
     assertEquals(3, builds().size());
     myFixture.doHighlighting();
     assertEquals("highlighting reuses that copy", 3, builds().size());
+  }
+
+  /**
+   * #1872: the typing of {@link #testTypingInsideAFunctionThatUsesAMacro}, with its quiet time, on a runner that stalls
+   * once between two key presses for longer than the default quiet time (a slow type and commit, a GC pause, a loaded
+   * macOS runner). Its check "no build while typing" should not depend on how fast the runner is.
+   */
+  public void testTypingInsideAFunctionThatUsesAMacroOnAStalledRunner() throws Exception {
+    ErlangMacroLayer.setQuietMillisForTests(600_000, getTestRootDisposable());
+    PsiFile f = myFixture.addFileToProject("s.erl", "-module(s).\n-define(BIND(V), V = 1).\n-export([f/0]).\nf() -> ?BIND(Z), Z.\n");
+    myFixture.configureFromExistingVirtualFile(f.getVirtualFile());
+    myFixture.doHighlighting();
+    assertEquals(1, builds().size());
+    com.intellij.openapi.editor.Editor editor = myFixture.getEditor();
+    editor.getCaretModel().moveToOffset(f.getText().lastIndexOf("Z."));
+    List<java.util.concurrent.Future<?>> queries = new java.util.ArrayList<>();
+    String keys = "Y = Z + 1, ";
+    for (int i = 0; i < keys.length(); i++) {
+      myFixture.type(keys.charAt(i));
+      PsiDocumentManager.getInstance(getProject()).commitAllDocuments();
+      int caret = editor.getCaretModel().getOffset();
+      queries.add(ApplicationManager.getApplication().executeOnPooledThread(() -> ProgressManager.getInstance().runProcess(() -> ReadAction.run(
+        () -> new IdentifierHighlightingComputer(f, editor, ProperTextRange.create(0, f.getTextLength()), caret).computeRanges()),
+                                                                                                             new EmptyProgressIndicator())));
+      Thread.sleep(i == 5 ? ErlangMacroLayerCopies.QUIET_MS + 300 : 80); // the one stall, after "Y = Z "
+    }
+    assertEquals("no build while typing: the editor and the identifier highlighting; log: " + ErlangMacroLayerLog.events(),
+                 1, builds().size());
+    myFixture.doHighlighting();
+    for (java.util.concurrent.Future<?> q : queries) q.get(30, java.util.concurrent.TimeUnit.SECONDS);
   }
 
   /** The target of the reference at the marker, from a pooled thread under a progress indicator (not a passive query). */

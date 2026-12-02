@@ -548,6 +548,65 @@ public class ErlangXDebugProcessTest extends ErlangLightPlatformCodeInsightFixtu
     }
   }
 
+  // #1878: a user breakpoint that was on the line of the caret before Run to Cursor, removed while the process runs to it,
+  // must leave the interpreter breakpoint there until the process stops at the line.
+  public void testRemovingAUserBreakpointSetBeforeRunToPositionKeepsTheStopAtTheLine() throws Exception {
+    ErlangDebuggerNode node = new ErlangDebuggerNode(new ResponseForwardingListener(new ErlangXDebugProcess[1], new CountDownLatch(0)));
+    try (Socket peer = new Socket(InetAddress.getLoopbackAddress(), node.getLocalDebuggerPort())) {
+      peer.setSoTimeout(TIMEOUT_SECONDS * 1000);
+      ErlangXDebugProcess process = createProcessWithoutTarget(node);
+      VirtualFile file = configurePricing();
+      XSourcePosition position = XDebuggerUtil.getInstance().createPosition(file, 4);
+      XLineBreakpoint<ErlangLineBreakpointProperties> breakpoint = lineBreakpointAt(position);
+      process.addBreakpoint(breakpoint);
+      assertEquals(breakpointCommand("set_breakpoint", "pricing", 5), receive(peer));
+      OtpErlangPid pid = new OtpErlangPid("nonode@nohost", 85, 0, 0);
+      node.processSuspended(pid);
+
+      process.runToPosition(position, null);
+      assertEquals(new OtpErlangTuple(new OtpErlangObject[]{atom("continue"), pid}), receive(peer));
+      process.removeBreakpoint(breakpoint);
+      assertNoCommand(peer);
+
+      process.breakpointReached(pid, List.of(snapshotAt(pid, "pricing", 4)));
+      assertEquals(breakpointCommand("remove_breakpoint", "pricing", 5), receive(peer));
+    }
+    finally {
+      node.stop();
+    }
+  }
+
+  // #1878: a user breakpoint that was on the line of the caret before Run to Cursor, removed and added again while
+  // the process runs to it, stays in the interpreter after the process stops there.
+  public void testReaddingAUserBreakpointSetBeforeRunToPositionKeepsIt() throws Exception {
+    ErlangDebuggerNode node = new ErlangDebuggerNode(new ResponseForwardingListener(new ErlangXDebugProcess[1], new CountDownLatch(0)));
+    try (Socket peer = new Socket(InetAddress.getLoopbackAddress(), node.getLocalDebuggerPort())) {
+      peer.setSoTimeout(TIMEOUT_SECONDS * 1000);
+      List<String> sessionCalls = new CopyOnWriteArrayList<>();
+      ErlangXDebugProcess process = createProcessWithoutTarget(node, sessionCalls);
+      VirtualFile file = configurePricing();
+      XSourcePosition position = XDebuggerUtil.getInstance().createPosition(file, 4);
+      XLineBreakpoint<ErlangLineBreakpointProperties> breakpoint = lineBreakpointAt(position);
+      process.addBreakpoint(breakpoint);
+      assertEquals(breakpointCommand("set_breakpoint", "pricing", 5), receive(peer));
+      OtpErlangPid pid = new OtpErlangPid("nonode@nohost", 85, 0, 0);
+      node.processSuspended(pid);
+
+      process.runToPosition(position, null);
+      assertEquals(new OtpErlangTuple(new OtpErlangObject[]{atom("continue"), pid}), receive(peer));
+      process.removeBreakpoint(breakpoint);
+      process.addBreakpoint(breakpoint);
+      assertNoCommand(peer);
+
+      process.breakpointReached(pid, List.of(snapshotAt(pid, "pricing", 4)));
+      assertTrue(sessionCalls.toString(), sessionCalls.contains("breakpointReached"));
+      assertNoCommand(peer);
+    }
+    finally {
+      node.stop();
+    }
+  }
+
   // #1541: when the temporary breakpoint cannot be set the process runs on as after Resume Program; the user is told,
   // and nothing is removed at the next suspend.
   public void testFailedRunToPositionBreakpointIsReportedAndNotRemoved() throws Exception {

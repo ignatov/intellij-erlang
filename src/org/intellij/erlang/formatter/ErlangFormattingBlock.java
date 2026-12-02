@@ -511,6 +511,8 @@ public class ErlangFormattingBlock extends AbstractBlock {
    */
   @NotNull
   private ChildAttributes getFlatChildAttributes(int newChildIndex) {
+    Indent recoveredBodyIndent = getRecoveredBodyIndentAfterComments(newChildIndex);
+    if (recoveredBodyIndent != null) return new ChildAttributes(recoveredBodyIndent, null);
     IElementType type = getPreviousElementType(newChildIndex);
     Indent childIndent = getChildIndent(myNode.getElementType(), newChildIndex);
     Alignment recoveredBodyAlignment = type == ERL_COMMA ? getRecoveredBodyAlignment(newChildIndex) : null;
@@ -662,6 +664,27 @@ public class ErlangFormattingBlock extends AbstractBlock {
   private static boolean startsAtColumnZero(@NotNull ASTNode node) {
     ASTNode prevLeaf = TreeUtil.prevLeaf(node);
     return prevLeaf == null || prevLeaf.getElementType() == TokenType.WHITE_SPACE && StringUtil.endsWithChar(prevLeaf.getChars(), '\n');
+  }
+
+  /**
+   * The recovery ends a function at {@code setup?PAR,} and leaves the comments after the comma to the file, so a new
+   * line after them is a child of the file, not of the incomplete function: it continues the body of that function.
+   */
+  @Nullable
+  private Indent getRecoveredBodyIndentAfterComments(int newChildIndex) {
+    if (!(myNode.getPsi() instanceof ErlangFile)) return null;
+    List<Block> subBlocks = getSubBlocks();
+    for (int i = Math.min(newChildIndex, subBlocks.size()) - 1; i >= 0; i--) {
+      if (!(subBlocks.get(i) instanceof ErlangFormattingBlock block)) return null;
+      ASTNode node = block.getNode();
+      if (COMMENTS.contains(node.getElementType())) continue;
+      if (!block.endsInRecoveredComma()) return null;
+      if (startsAtColumnZero(node)) return Indent.getNormalIndent();
+      CharSequence text = myNode.getChars();
+      int offset = node.getStartOffset();
+      return Indent.getSpaceIndent(offset - StringUtil.lastIndexOf(text, '\n', 0, offset) - 1);
+    }
+    return null;
   }
 
   @Nullable
