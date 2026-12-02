@@ -623,6 +623,24 @@ public class ErlangXDebugProcessTest extends ErlangLightPlatformCodeInsightFixtu
     }
   }
 
+  // #1874: the interpreter accepts a breakpoint on a line without code (int:break returns ok) and never stops there,
+  // so Run to Cursor on a blank line must tell the user instead of letting the process run on silently.
+  public void testRunToPositionOnALineWithoutCodeIsReported() throws Exception {
+    ErlangDebuggerNode node = new ErlangDebuggerNode(new ResponseForwardingListener(new ErlangXDebugProcess[1], new CountDownLatch(0)));
+    try (Socket ignored = new Socket(InetAddress.getLoopbackAddress(), node.getLocalDebuggerPort())) {
+      List<String> sessionCalls = new CopyOnWriteArrayList<>();
+      ErlangXDebugProcess process = createProcessWithoutTarget(node, sessionCalls);
+      VirtualFile file = configurePricing();
+      node.processSuspended(new OtpErlangPid("nonode@nohost", 85, 0, 0));
+
+      process.runToPosition(XDebuggerUtil.getInstance().createPosition(file, 2), null);
+      assertTrue(sessionCalls.toString(), sessionCalls.contains("reportMessage"));
+    }
+    finally {
+      node.stop();
+    }
+  }
+
   // the usage statistics count a started debug session of this plugin only
   public void testUsageStatisticsCountErlangDebugSessions() throws Exception {
     ErlangUsageStatistics statistics = ErlangUsageStatistics.getInstance();
