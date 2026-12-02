@@ -160,6 +160,9 @@ public class ErlangMacroLayerTypingBuildTest extends ErlangLightPlatformCodeInsi
    * right after a key press and gets the layer's answer, and highlighting then reuses that copy.
    */
   public void testTypingInsideAFunctionThatUsesAMacro() throws Exception {
+    // #1872: a quiet time far longer than any stall of a slow runner between two keys, so that no waiting query sees it
+    // over and builds; the rule after the quiet time is pinned by testOtherCallersBuildNoCopyWhileTheFileChanges
+    ErlangMacroLayer.setQuietMillisForTests(600_000, getTestRootDisposable());
     PsiFile f = myFixture.addFileToProject("w.erl", "-module(w).\n-define(BIND(V), V = 1).\n-export([f/0]).\nf() -> ?BIND(Z), Z.\n");
     myFixture.configureFromExistingVirtualFile(f.getVirtualFile());
     myFixture.doHighlighting();
@@ -199,11 +202,12 @@ public class ErlangMacroLayerTypingBuildTest extends ErlangLightPlatformCodeInsi
   }
 
   /**
-   * #1872: the typing of {@link #testTypingInsideAFunctionThatUsesAMacro}, with the default quiet time, on a runner
-   * that stalls once between two key presses for longer than the quiet time (a slow type and commit, a GC pause, a
-   * loaded macOS runner). Its check "no build while typing" should not depend on how fast the runner is.
+   * #1872: the typing of {@link #testTypingInsideAFunctionThatUsesAMacro}, with its quiet time, on a runner that stalls
+   * once between two key presses for longer than the default quiet time (a slow type and commit, a GC pause, a loaded
+   * macOS runner). Its check "no build while typing" should not depend on how fast the runner is.
    */
   public void testTypingInsideAFunctionThatUsesAMacroOnAStalledRunner() throws Exception {
+    ErlangMacroLayer.setQuietMillisForTests(600_000, getTestRootDisposable());
     PsiFile f = myFixture.addFileToProject("s.erl", "-module(s).\n-define(BIND(V), V = 1).\n-export([f/0]).\nf() -> ?BIND(Z), Z.\n");
     myFixture.configureFromExistingVirtualFile(f.getVirtualFile());
     myFixture.doHighlighting();
@@ -219,7 +223,7 @@ public class ErlangMacroLayerTypingBuildTest extends ErlangLightPlatformCodeInsi
       queries.add(ApplicationManager.getApplication().executeOnPooledThread(() -> ProgressManager.getInstance().runProcess(() -> ReadAction.run(
         () -> new IdentifierHighlightingComputer(f, editor, ProperTextRange.create(0, f.getTextLength()), caret).computeRanges()),
                                                                                                              new EmptyProgressIndicator())));
-      Thread.sleep(i == 5 ? ErlangMacroLayerCopies.quietMillis() + 300 : 80); // the one stall, after "Y = Z "
+      Thread.sleep(i == 5 ? ErlangMacroLayerCopies.QUIET_MS + 300 : 80); // the one stall, after "Y = Z "
     }
     assertEquals("no build while typing: the editor and the identifier highlighting; log: " + ErlangMacroLayerLog.events(),
                  1, builds().size());
