@@ -32,6 +32,7 @@ import org.intellij.erlang.ErlangParserDefinition;
 import org.intellij.erlang.formatter.settings.ErlangCodeStyleSettings;
 import org.intellij.erlang.psi.ErlangArgumentDefinition;
 import org.intellij.erlang.psi.ErlangExpression;
+import org.intellij.erlang.psi.ErlangFunctionClause;
 import org.intellij.erlang.psi.ErlangListOpExpression;
 import org.intellij.erlang.psi.ErlangParenthesizedExpression;
 import org.jetbrains.annotations.NotNull;
@@ -74,7 +75,8 @@ public class ErlangIndentProcessor {
     IElementType prevSiblingElementType = prevSibling != null ? prevSibling.getElementType() : null;
 
     if (parent == null || parent.getTreeParent() == null) {
-      return Indent.getNoneIndent();
+      ASTNode function = getFunctionEndingInCommaBeforeFileLevelPeriod(node);
+      return function != null ? getIndentAfterTrailingComma(node, function) : Indent.getNoneIndent();
     }
 
     boolean containerNormal = ErlangFormattingBlock.isContainerNormal(parentType);
@@ -162,10 +164,29 @@ public class ErlangIndentProcessor {
       return Indent.getNormalIndent();
     }
     if (parentType == ERL_FUNCTION && (elementType == ERL_DOT || elementType == ERL_SEMI) && isPrecededByComma(node)) {
-      int indent = myAdjustedRange != null ? getIndentOfExpressionBeforePrecedingComma(node, myAdjustedRange) : -1;
-      return indent > 0 ? Indent.getSpaceIndent(indent) : Indent.getNormalIndent();
+      return getIndentAfterTrailingComma(node, parent);
     }
     return Indent.getNoneIndent();
+  }
+
+  @NotNull
+  private Indent getIndentAfterTrailingComma(@NotNull ASTNode node, @NotNull ASTNode function) {
+    int indent = myAdjustedRange != null ? getIndentOfExpressionBeforePrecedingComma(node, function, myAdjustedRange) : -1;
+    return indent > 0 ? Indent.getSpaceIndent(indent) : Indent.getNormalIndent();
+  }
+
+  /**
+   * The function before a period at file level that follows a trailing comma of the function, as in
+   * {@code setup?PAR,<caret>.} at the end of a file: the parser ends the function at the comma that it cannot continue,
+   * and the last period of a file then becomes an error element of the file; {@code null} otherwise.
+   */
+  @Nullable
+  private static ASTNode getFunctionEndingInCommaBeforeFileLevelPeriod(@NotNull ASTNode node) {
+    if (node.getElementType() != TokenType.ERROR_ELEMENT || !".".equals(node.getText())) return null;
+    PsiElement comma = getPrecedingComma(node);
+    PsiElement function = comma != null ? comma.getParent() : null;
+    if (function == null || function.getNode().getElementType() != ERL_FUNCTION || function.getLastChild() != comma) return null;
+    return function.getNode();
   }
 
   /**
@@ -215,14 +236,18 @@ public class ErlangIndentProcessor {
    * moves the expression too, so its column before the reformat is not where it ends up. For the same reason it is not
    * measured when the line of the expression is in the adjusted range as well.
    */
-  private int getIndentOfExpressionBeforePrecedingComma(@NotNull ASTNode node, @NotNull TextRange adjustedRange) {
+  private int getIndentOfExpressionBeforePrecedingComma(@NotNull ASTNode node, @NotNull ASTNode function, @NotNull TextRange adjustedRange) {
     PsiElement comma = getPrecedingComma(node);
     PsiElement expression = comma != null ? PsiTreeUtil.skipWhitespacesAndCommentsBackward(comma) : null;
+    if (expression instanceof ErlangFunctionClause clause && clause.getClauseBody() != null) {
+      // the parser ends the clause before a comma that it cannot continue, as after setup?PAR of a fragment macro
+      expression = ContainerUtil.getLastItem(clause.getClauseBody().getExpressionList());
+    }
     if (!(expression instanceof ErlangExpression) || !startsLine(expression.getNode())) return -1;
     CharSequence text = expression.getContainingFile().getNode().getChars();
     int expressionStart = expression.getTextRange().getStartOffset();
     if (adjustedRange.getStartOffset() <= expressionStart && adjustedRange.getEndOffset() >= getLineStart(text, expressionStart)) return -1;
-    return getColumn(text, expressionStart) - getLineIndent(text, node.getTreeParent().getStartOffset());
+    return getColumn(text, expressionStart) - getLineIndent(text, function.getStartOffset());
   }
 
   private int getLineIndent(@NotNull CharSequence text, int offset) {
