@@ -7,13 +7,18 @@ import com.intellij.codeInsight.daemon.impl.IdentifierHighlightingComputer;
 import com.intellij.codeInsight.daemon.impl.IdentifierOccurrence;
 import com.intellij.codeInsight.lookup.LookupElement;
 import com.intellij.codeInsight.navigation.actions.GotoDeclarationHandler;
+import com.intellij.openapi.command.WriteCommandAction;
 import com.intellij.openapi.editor.Editor;
 import com.intellij.openapi.util.ProperTextRange;
 import com.intellij.openapi.util.Segment;
 import com.intellij.openapi.util.text.StringUtil;
 import com.intellij.psi.*;
+import com.intellij.psi.impl.source.resolve.reference.impl.PsiMultiReference;
 import com.intellij.psi.search.searches.ReferencesSearch;
 import com.intellij.testFramework.LightProjectDescriptor;
+import com.intellij.util.IncorrectOperationException;
+import org.intellij.erlang.ErlangTypes;
+import org.intellij.erlang.psi.ErlangFunctionReference;
 import org.intellij.erlang.utils.ErlangLightPlatformCodeInsightFixtureTestCase;
 
 import java.util.*;
@@ -220,5 +225,104 @@ public class ErlangMacroLayerTokenReferenceTest extends ErlangLightPlatformCodeI
     assertEquals("main.erl:4:V", gotoDeclaration("main.erl", "?ARGS(|V)"));
     assertEquals("[main.erl:4:V, main.erl:4:V]", identifierHighlighting("main.erl", "f(|V)"));
     assertEquals("g/1 is called and V is used", List.of(), problems("main.erl"));
+  }
+
+  // ------------------------------------------------------------------------------------------------ the token and its rename
+
+  private static final String BEGIN = "-module(main).\n-export([f/0]).\n-define(B, begin).\nf() -> ?B foo(), ok end.\nfoo() -> ok.\n";
+
+  /** The token reference at the marker, after the file was highlighted once (the layer has its table then). */
+  private ErlangMacroLayerTokenReference tokenReference(String file, String marker) {
+    int offset = caret(file, marker);
+    myFixture.configureFromExistingVirtualFile(myFiles.get(file).getVirtualFile());
+    myFixture.doHighlighting();
+    PsiReference r = myFiles.get(file).findReferenceAt(offset);
+    for (PsiReference x : r instanceof PsiMultiReference m ? m.getReferences() : new PsiReference[]{r}) {
+      if (x instanceof ErlangMacroLayerTokenReference t) return t;
+    }
+    fail("no token reference at " + marker + ": " + r);
+    return null;
+  }
+
+  private PsiElement renameToken(ErlangMacroLayerTokenReference t, String newName) {
+    PsiElement[] r = new PsiElement[1];
+    WriteCommandAction.writeCommandAction(getProject()).run(() -> r[0] = t.handleElementRename(newName));
+    return r[0];
+  }
+
+  /** The copy's answer at foo in foo?PAR: the call foo() of the expansion, mapped back to foo/0 of the file. */
+  public void testAnswerOfCallNameFromFragment() throws Exception {
+    files("main.erl", OWNER);
+    ErlangMacroLayerTokenReference t = tokenReference("main.erl", "f|oo?PAR");
+    assertEquals("foo", t.getToken().getText());
+    assertEquals(ErlangTypes.ERL_ATOM_NAME, t.getToken().getNode().getElementType());
+    assertEquals("main.erl:12:foo", where(t.getToken()));
+    String answer = inBackground(() -> {
+      ErlangMacroLayerTokenReference.Answer a = ErlangMacroLayerTokenReference.answer(t.getToken(), "test");
+      assertNotNull(a);
+      PsiReference c = a.copyReference();
+      List<String> targets = new ArrayList<>();
+      for (ResolveResult r : a.results()) targets.add(where(r.getElement()));
+      return (c instanceof ErlangFunctionReference f ? f.getName() + "/" + f.getArity() : String.valueOf(c)) + " " + targets;
+    });
+    assertEquals("foo/0 [main.erl:16:foo() ->   ok.]", answer);
+  }
+
+  /** The bare token of a form the recovery split; the new name needs quotes, and the result compiles with erlc. */
+  public void testRenameBareAtomToNameThatNeedsQuotes() {
+    files("main.erl", BEGIN);
+    ErlangMacroLayerTokenReference t = tokenReference("main.erl", "o|k end");
+    assertEquals("ok", t.getToken().getText());
+    PsiElement host = t.getElement();
+    assertSame(host, renameToken(t, "1"));
+    assertEquals(BEGIN.replace("ok end", "'1' end"), text("main.erl"));
+  }
+
+  /** The quotes of a quoted bare atom are replaced together with its name; the result compiles with erlc. */
+  public void testRenameQuotedBareAtomToNameThatNeedsQuotes() {
+    String quoted = BEGIN.replace("ok end", "'ok' end");
+    files("main.erl", quoted);
+    ErlangMacroLayerTokenReference t = tokenReference("main.erl", "o|k' end");
+    assertEquals("ok", t.getToken().getText());
+    renameToken(t, "1");
+    assertEquals(BEGIN.replace("ok end", "'1' end"), text("main.erl"));
+  }
+
+  /** A new name that is already a quoted atom replaces the bare token as it is; the result compiles with erlc. */
+  public void testRenameBareAtomToQuotedName() {
+    files("main.erl", BEGIN);
+    ErlangMacroLayerTokenReference t = tokenReference("main.erl", "o|k end");
+    renameToken(t, "'x y'");
+    assertEquals(BEGIN.replace("ok end", "'x y' end"), text("main.erl"));
+  }
+
+  /** An atom cannot become a variable: the rename is refused and nothing changes. */
+  public void testRenameBareAtomToVariableNameIsRefused() {
+    files("main.erl", BEGIN);
+    ErlangMacroLayerTokenReference t = tokenReference("main.erl", "o|k end");
+    try {
+      renameToken(t, "NewName");
+      fail("the rename was not refused");
+    }
+    catch (IncorrectOperationException e) {
+      assertEquals("Cannot rename ok to NewName here", e.getMessage());
+    }
+    assertEquals(BEGIN, text("main.erl"));
+  }
+
+  /** A variable cannot become an atom: the rename is refused and nothing changes. */
+  public void testRenameBareVariableToAtomNameIsRefused() {
+    String text = "-module(main).\n-export([f/1]).\n-define(ARGS(X), (X)).\nf(V) -> g?ARGS(V).\ng(X) -> X.\n";
+    files("main.erl", text);
+    ErlangMacroLayerTokenReference t = tokenReference("main.erl", "?ARGS(|V)");
+    assertEquals(ErlangTypes.ERL_VAR, t.getToken().getNode().getElementType());
+    try {
+      renameToken(t, "new_name");
+      fail("the rename was not refused");
+    }
+    catch (IncorrectOperationException e) {
+      assertEquals("Cannot rename V to new_name here", e.getMessage());
+    }
+    assertEquals(text, text("main.erl"));
   }
 }
