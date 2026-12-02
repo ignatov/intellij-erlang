@@ -623,12 +623,45 @@ public class ErlangFormattingBlock extends AbstractBlock {
     return prevLeaf == null || prevLeaf.getElementType() == TokenType.WHITE_SPACE && StringUtil.endsWithChar(prevLeaf.getChars(), '\n');
   }
 
+  /**
+   * The function whose clause body the recovery cut short at a comma, when only the tokens of the rest of that body,
+   * which the parser leaves at file level, lie between it and the node, as {@code X = 1,} in
+   * {@code start() -> setup?PAR, X = 1,}; {@code null} otherwise.
+   */
+  @Nullable
+  private static ASTNode getFunctionContinuedByStrayTokens(@NotNull ASTNode last) {
+    for (ASTNode node = last; node != null; node = node.getTreePrev()) {
+      IElementType type = node.getElementType();
+      if (type == ERL_FUNCTION) {
+        ASTNode lastChild = node.getLastChildNode();
+        return lastChild != null && lastChild.getElementType() == ERL_COMMA ? node : null;
+      }
+      if (type == TokenType.WHITE_SPACE || COMMENTS.contains(type)) continue;
+      boolean strayToken = node.getFirstChildNode() == null || type == TokenType.ERROR_ELEMENT;
+      if (!strayToken || containsDot(node)) return null;
+    }
+    return null;
+  }
+
+  private static boolean containsDot(@NotNull ASTNode node) {
+    if (node.getElementType() == ERL_DOT) return true;
+    for (ASTNode child = node.getFirstChildNode(); child != null; child = child.getTreeNext()) {
+      if (containsDot(child)) return true;
+    }
+    return false;
+  }
+
   @Nullable
   private Indent getChildIndentByPreviousChild(@Nullable IElementType type, int newChildIndex) {
     if (getNode().getPsi() instanceof ErlangFunction && type == ERL_COMMA) {
       return startsAtColumnZero(myNode) ? Indent.getNormalIndent() : Indent.getNoneIndent();
     }
     if (getNode().getPsi() instanceof ErlangFunction && type == ERL_SEMI) return Indent.getNoneIndent();
+    if (getNode().getPsi() instanceof ErlangFile && type == ERL_COMMA &&
+        getSubBlocks().get(newChildIndex - 1) instanceof ErlangFormattingBlock previous) {
+      ASTNode function = getFunctionContinuedByStrayTokens(previous.getNode());
+      if (function != null) return startsAtColumnZero(function) ? Indent.getNormalIndent() : Indent.getNoneIndent();
+    }
 
     if (type == ERL_SEMI || type == ERL_OF && newChildIndex == 3)  {
       return Indent.getNormalIndent(myErlangSettings.INDENT_RELATIVE);
