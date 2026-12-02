@@ -367,12 +367,22 @@ public class ErlangFormattingBlock extends AbstractBlock {
       }
     }
     if (myErlangSettings.ALIGN_GUARDS && parentType == ERL_GUARD && childType != ERL_COMMA) return baseAlignment;
+    if (parentType == ERL_CLAUSE_BODY && isLastExpressionOfRecoveredBody(parent, child)) return Alignment.createAlignment();
     if (myErlangSettings.ALIGN_MULTILINE_BLOCK && parentType == ERL_TOP_TYPE && child != parent.getFirstChildNode() &&
         ErlangIndentProcessor.startsLine(child)) {
       // the lines of a type union are aligned with the aligned element that holds the union
       return myItemAlignment;
     }
     return null;
+  }
+
+  /**
+   * The last expression of a clause body that the parser's recovery cut short gets an alignment of its own, which
+   * {@link #getRecoveredBodyAlignment} gives to a new line after the comma that the enclosing body took.
+   */
+  private static boolean isLastExpressionOfRecoveredBody(@NotNull ASTNode clauseBody, @NotNull ASTNode child) {
+    return child.getPsi() instanceof ErlangExpression && FormatterUtil.isIncomplete(clauseBody) &&
+      PsiTreeUtil.getNextSiblingOfType(child.getPsi(), ErlangExpression.class) == null;
   }
 
   @Nullable
@@ -501,12 +511,43 @@ public class ErlangFormattingBlock extends AbstractBlock {
    */
   @NotNull
   private ChildAttributes getFlatChildAttributes(int newChildIndex) {
-    Indent childIndent = getChildIndent(myNode.getElementType(), newChildIndex);
     IElementType type = getPreviousElementType(newChildIndex);
+    Alignment recoveredBodyAlignment = type == ERL_COMMA ? getRecoveredBodyAlignment(newChildIndex) : null;
+    if (recoveredBodyAlignment != null) return new ChildAttributes(Indent.getNoneIndent(), recoveredBodyAlignment);
+    Indent childIndent = getChildIndent(myNode.getElementType(), newChildIndex);
     Alignment alignment = getChildAlignment(type);
     if (childIndent != null) return new ChildAttributes(childIndent, alignment);
     if (type != null) childIndent = getChildIndentByPreviousChild(type, newChildIndex);
     return new ChildAttributes(childIndent == null ? Indent.getNoneIndent() : childIndent, alignment);
+  }
+
+  /**
+   * The parser's recovery can end a case or fun expression at the comma after a recovered expression (as at
+   * {@code setup?PAR,} with {@code -define(PAR, ()).}), so the comma goes to the enclosing body. A new line after that
+   * comma continues the innermost clause body that the recovery cut short: it takes the column of its last expression.
+   */
+  @Nullable
+  private Alignment getRecoveredBodyAlignment(int newChildIndex) {
+    if (newChildIndex < 2) return null;
+    List<Block> flatSubBlocks = new ArrayList<>();
+    for (Block subBlock : getSubBlocks()) {
+      flatSubBlocks.addAll(subBlock instanceof FunHeadBlock ? subBlock.getSubBlocks() : List.of(subBlock));
+    }
+    Block block = flatSubBlocks.get(newChildIndex - 2);
+    if (!(block instanceof ErlangFormattingBlock) || !(((ErlangFormattingBlock) block).getNode().getPsi() instanceof ErlangExpression) ||
+      !block.isIncomplete()) {
+      return null;
+    }
+    Alignment result = null;
+    while (!block.getSubBlocks().isEmpty()) {
+      Block last = block.getSubBlocks().getLast();
+      if (block instanceof ErlangFormattingBlock && ((ErlangFormattingBlock) block).getNode().getElementType() == ERL_CLAUSE_BODY &&
+        last.getAlignment() != null) {
+        result = last.getAlignment();
+      }
+      block = last;
+    }
+    return result;
   }
 
   @Nullable
