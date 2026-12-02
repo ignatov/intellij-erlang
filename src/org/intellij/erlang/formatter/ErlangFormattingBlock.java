@@ -512,10 +512,10 @@ public class ErlangFormattingBlock extends AbstractBlock {
   @NotNull
   private ChildAttributes getFlatChildAttributes(int newChildIndex) {
     IElementType type = getPreviousElementType(newChildIndex);
-    Alignment recoveredBodyAlignment = type == ERL_COMMA ? getRecoveredBodyAlignment(newChildIndex) : null;
-    if (recoveredBodyAlignment != null) return new ChildAttributes(Indent.getNoneIndent(), recoveredBodyAlignment);
     Indent childIndent = getChildIndent(myNode.getElementType(), newChildIndex);
-    Alignment alignment = getChildAlignment(type);
+    Alignment recoveredBodyAlignment = type == ERL_COMMA ? getRecoveredBodyAlignment(newChildIndex) : null;
+    // the indent applies only when the platform did not build the block of the alignment
+    Alignment alignment = recoveredBodyAlignment != null ? recoveredBodyAlignment : getChildAlignment(type);
     if (childIndent != null) return new ChildAttributes(childIndent, alignment);
     if (type != null) childIndent = getChildIndentByPreviousChild(type, newChildIndex);
     return new ChildAttributes(childIndent == null ? Indent.getNoneIndent() : childIndent, alignment);

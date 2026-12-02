@@ -25,12 +25,14 @@ import com.intellij.psi.TokenType;
 import com.intellij.psi.codeStyle.CodeStyleSettings;
 import com.intellij.psi.codeStyle.CommonCodeStyleSettings;
 import com.intellij.psi.formatter.FormatterUtil;
+import com.intellij.psi.impl.source.tree.TreeUtil;
 import com.intellij.psi.tree.TokenSet;
 import org.intellij.erlang.ErlangLanguage;
 import org.intellij.erlang.formatter.settings.ErlangCodeStyleSettings;
 import org.intellij.erlang.psi.ErlangExpression;
 import org.jetbrains.annotations.NotNull;
 
+import static org.intellij.erlang.ErlangParserDefinition.COMMENTS;
 import static org.intellij.erlang.ErlangTypes.*;
 
 public class ErlangFormattingModelBuilder implements FormattingModelBuilder {
@@ -192,7 +194,10 @@ public class ErlangFormattingModelBuilder implements FormattingModelBuilder {
   @Override
   public TextRange getRangeAffectingIndent(PsiFile psiFile, int i, ASTNode astNode) {
     if (astNode.getElementType() != TokenType.WHITE_SPACE) return null;
-    ASTNode comma = FormatterUtil.getPreviousNonWhitespaceSibling(astNode);
+    ASTNode comma = TreeUtil.prevLeaf(astNode);
+    while (comma != null && (comma.getElementType() == TokenType.WHITE_SPACE || COMMENTS.contains(comma.getElementType()))) {
+      comma = TreeUtil.prevLeaf(comma);
+    }
     if (comma == null || comma.getElementType() != ERL_COMMA) return null;
     ASTNode expression = FormatterUtil.getPreviousNonWhitespaceSibling(comma);
     if (expression == null || !(expression.getPsi() instanceof ErlangExpression) || !FormatterUtil.isIncomplete(expression)) return null;
