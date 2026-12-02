@@ -24,6 +24,7 @@ import com.intellij.openapi.projectRoots.ProjectJdkTable;
 import com.intellij.openapi.projectRoots.Sdk;
 import com.intellij.openapi.roots.ModuleRootModificationUtil;
 import com.intellij.openapi.util.Ref;
+import com.intellij.openapi.util.io.FileUtil;
 import com.intellij.openapi.vfs.VirtualFile;
 import com.intellij.psi.PsiDocumentManager;
 import com.intellij.psi.PsiFile;
@@ -34,11 +35,13 @@ import com.intellij.testFramework.PsiTestUtil;
 import org.intellij.erlang.sdk.ErlangSdkRelease;
 import org.intellij.erlang.sdk.ErlangSdkType;
 
+import java.io.File;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 
 public class ErlangDialyzerUnsavedDocumentTest extends HeavyPlatformTestCase {
   private static final String SAVED = "-module(a).\n-export([f/0]).\nf() -> 1 + a.\n";
@@ -74,7 +77,7 @@ public class ErlangDialyzerUnsavedDocumentTest extends HeavyPlatformTestCase {
     Ref<String> analyzed = Ref.create();
     annotator.doAnnotate(state, s -> {
       try {
-        analyzed.set(Files.readString(Path.of(vFile.getPath()), StandardCharsets.UTF_8));
+        analyzed.set(Files.readString(Path.of(s.getAnalyzedPath()), StandardCharsets.UTF_8));
       }
       catch (IOException e) {
         throw new UncheckedIOException(e);
@@ -85,5 +88,51 @@ public class ErlangDialyzerUnsavedDocumentTest extends HeavyPlatformTestCase {
     });
 
     assertEquals("Dialyzer must analyze the text of the editor, not the last saved text", document.getText(), analyzed.get());
+  }
+
+  public void testWarningsOfTheCopyAreReportedOnTheEditorLines() throws Exception {
+    VirtualFile vFile = createModuleWithUnsavedEdit();
+    ErlangDialyzerExternalAnnotator.State state = collectInformation(vFile);
+
+    Ref<String> analyzedPath = Ref.create();
+    Ref<List<String>> parameters = Ref.create();
+    ErlangDialyzerExternalAnnotator.State result = new ErlangDialyzerExternalAnnotator().doAnnotate(state, s -> {
+      analyzedPath.set(s.getAnalyzedPath());
+      parameters.set(ErlangDialyzerExternalAnnotator.dialyzerParameters(s));
+      ProcessOutput output = new ProcessOutput();
+      output.appendStdout(s.getAnalyzedPath() + ":4:1: Function f/0 has no local return\n");
+      output.setExitCode(2);
+      return output;
+    });
+
+    assertNotNull(result);
+    assertEquals("a.erl", new File(analyzedPath.get()).getName());
+    assertFalse("the copy is not the module", FileUtil.pathsEqual(vFile.getPath(), analyzedPath.get()));
+    assertFalse("the copy is deleted", new File(analyzedPath.get()).exists());
+    assertEquals("relative includes are found in the directory of the module",
+                 List.of("-I", new File(vFile.getCanonicalPath()).getParent(), analyzedPath.get()), parameters.get());
+    assertEquals("[Problem{myLine=4, myDescription='Function f/0 has no local return'}]", result.problems.toString());
+  }
+
+  private VirtualFile createModuleWithUnsavedEdit() throws IOException {
+    VirtualFile root = getTempDir().createVirtualDir();
+    PsiTestUtil.addContentRoot(getModule(), root);
+    VirtualFile vFile = createChildData(root, "a.erl");
+    setFileText(vFile, SAVED);
+
+    Document document = FileDocumentManager.getInstance().getDocument(vFile);
+    assertNotNull(document);
+    WriteCommandAction.runWriteCommandAction(getProject(), () -> document.insertString(SAVED.indexOf("f() ->"), "g() -> ok.\n"));
+    PsiDocumentManager.getInstance(getProject()).commitDocument(document);
+    assertTrue("the edit is not saved", FileDocumentManager.getInstance().isDocumentUnsaved(document));
+    return vFile;
+  }
+
+  private ErlangDialyzerExternalAnnotator.State collectInformation(VirtualFile vFile) {
+    PsiFile file = PsiManager.getInstance(getProject()).findFile(vFile);
+    assertNotNull(file);
+    ErlangDialyzerExternalAnnotator.State state = new ErlangDialyzerExternalAnnotator().collectInformation(file);
+    assertNotNull(state);
+    return state;
   }
 }
