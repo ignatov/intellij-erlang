@@ -39,14 +39,12 @@
     <change-notes>
         <![CDATA[
             <ul>
-              <li>Quick Documentation for macros: shows the definition, its preceding comments and the defining file (<a href="https://github.com/ignatov/intellij-erlang/issues/820">#820</a>)</li>
-              <li>Fixed lexing of ~B and ~S sigils that contain a backslash (<a href="https://github.com/ignatov/intellij-erlang/issues/1115">#1115</a>)</li>
-              <li>Go to Declaration on a call into another module goes to a function made by a macro, not to a call next to it (<a href="https://github.com/ignatov/intellij-erlang/pull/1840">#1840</a>)</li>
-              <li>-include in Erlang/OTP source files of the SDK now finds headers in the application's include directory (<a href="https://github.com/ignatov/intellij-erlang/pull/1842">#1842</a>)</li>
-              <li>A behaviour or module from another app of a rebar3 umbrella is no longer reported as unresolved (<a href="https://github.com/ignatov/intellij-erlang/pull/1841">#1841</a>)</li>
-              <li>Introduce record field no longer fails in the preview or on a read-only header file (<a href="https://github.com/ignatov/intellij-erlang/pull/1526">#1526</a>)</li>
-              <li>Pressing Enter between a trailing comma and end now puts end where the next expression of the clause goes (<a href="https://github.com/ignatov/intellij-erlang/pull/1837">#1837</a>)</li>
-              <li>and 13 more changes: <a href="https://github.com/ignatov/intellij-erlang/releases/tag/v0.11.1312">full list</a></li>
+              <li>Completion after the module's own name in a clause with a fragment macro now offers exported functions that macros define (<a href="https://github.com/ignatov/intellij-erlang/pull/1869">#1869</a>)</li>
+              <li>Code completion after fun module: with nothing typed now lists the functions that module exports (<a href="https://github.com/ignatov/intellij-erlang/pull/1867">#1867</a>)</li>
+              <li>Inspect in the Erlang debugger now shows the elements of a list, tuple, map or binary that is already expanded (<a href="https://github.com/ignatov/intellij-erlang/pull/1866">#1866</a>)</li>
+              <li>Code completion after ?MODULE: now offers the module's exported functions (<a href="https://github.com/ignatov/intellij-erlang/pull/1865">#1865</a>)</li>
+              <li>Completion after Mod: with a typed prefix now offers the functions that macros define in the file (<a href="https://github.com/ignatov/intellij-erlang/pull/1868">#1868</a>)</li>
+              <li>Expanding a binary in the debugger's Variables view shows bytes of 128 or more as positive numbers (<a href="https://github.com/ignatov/intellij-erlang/pull/1862">#1862</a>)</li>
             </ul>
         ]]>
     </change-notes>
