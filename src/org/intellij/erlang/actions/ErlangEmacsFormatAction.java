@@ -114,7 +114,9 @@ public class ErlangEmacsFormatAction extends AnAction implements DumbAware {
       boolean exists = new File(sdkPath, "lib/erlang/lib").exists();
 
       String emacsCommand = "\n" +
-        "(progn (find-file \"" + FileUtil.toSystemIndependentName(inputFile.getPath()) + "\")\n" +
+        "(progn (find-file \"" + virtualFile.getCanonicalPath() + "\")\n" +
+        "    (erase-buffer)\n" +
+        "    (insert-file-contents \"" + FileUtil.toSystemIndependentName(inputFile.getPath()) + "\")\n" +
         "    (setq erlang-root-dir \"" + sdkPath + "\")\n" +
         "    (setq load-path (cons (car (file-expand-wildcards (concat erlang-root-dir \"/lib/" + (exists ? "erlang/lib/" : "") + "tools-*/emacs\")))\n" +
         "                          load-path))\n" +

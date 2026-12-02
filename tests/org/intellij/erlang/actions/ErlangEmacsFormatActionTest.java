@@ -112,6 +112,18 @@ public class ErlangEmacsFormatActionTest extends ErlangLightPlatformCodeInsightF
     assertEquals("a.erl formatted with Emacs", notification.getContent());
   }
 
+  // Emacs visits the edited file, so that the project's .dir-locals.el applies, and reads the editor text from a copy.
+  public void testEmacsVisitsTheEditedFileAndReadsTheEditorText() throws Exception {
+    if (SystemInfo.isWindows) return;
+    runFakeEmacs(() -> myFixture.type("g() -> ok.\n"), null);
+    String path = myFixture.getFile().getVirtualFile().getCanonicalPath();
+    assertTrue(myEmacsCommand, myEmacsCommand.contains("(find-file \"" + path + "\")"));
+    assertEquals("-module(a).\nf() ->\nok.\ng() -> ok.\n", myEmacsInput);
+  }
+
+  private String myEmacsCommand;
+  private String myEmacsInput;
+
   private static final String FORMATTED = "-module(a).\nf() ->\n    ok.\n";
 
   private @NotNull Notification runFakeEmacs(@Nullable Runnable beforeAction, @Nullable Runnable whileRunning) throws Exception {
@@ -123,6 +135,9 @@ public class ErlangEmacsFormatActionTest extends ErlangLightPlatformCodeInsightF
                         "#!/bin/sh\n" +
                         "while [ ! -e '" + marker.getPath() + "' ]; do sleep 0.05; done\n" +
                         "out=$(printf '%s' \"$3\" | sed -n 's/.*(write-region (point-min) (point-max) \"\\([^\"]*\\)\").*/\\1/p')\n" +
+                        "printf '%s' \"$3\" > '" + new File(directory, "command").getPath() + "'\n" +
+                        "in=$(printf '%s' \"$3\" | sed -n 's/.*(insert-file-contents \"\\([^\"]*\\)\").*/\\1/p')\n" +
+                        "if [ -n \"$in\" ]; then cp \"$in\" '" + new File(directory, "input").getPath() + "'; fi\n" +
                         "printf -- '-module(a).\\nf() ->\\n    ok.\\n' > \"$out\"\n",
                         StandardCharsets.UTF_8);
       assertTrue(emacs.setExecutable(true));
@@ -156,6 +171,9 @@ public class ErlangEmacsFormatActionTest extends ErlangLightPlatformCodeInsightF
         PlatformTestUtil.waitForAlarm(10);
       }
       assertSize(1, notifications);
+      myEmacsCommand = FileUtil.loadFile(new File(directory, "command"), StandardCharsets.UTF_8);
+      File input = new File(directory, "input");
+      myEmacsInput = input.exists() ? FileUtil.loadFile(input, StandardCharsets.UTF_8) : null;
       return notifications.get(0);
     }
     finally {
