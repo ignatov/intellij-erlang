@@ -70,6 +70,7 @@ public class RebarProjectImportBuilder extends ProjectImportBuilder<ImportedOtpA
   @NotNull private List<ImportedOtpApp> myFoundOtpApps = Collections.emptyList();
   @NotNull private List<ImportedOtpApp> mySelectedOtpApps = Collections.emptyList();
   private boolean myImportExamples;
+  private boolean myScannedImportExamples;
   @NotNull private String myRebarPath = "";
   private boolean myIsImportingProject;
 
@@ -125,14 +126,20 @@ public class RebarProjectImportBuilder extends ProjectImportBuilder<ImportedOtpA
     mySelectedOtpApps = Collections.emptyList();
   }
 
+  public void forgetScannedProjectRoot() {
+    myProjectRoot = null;
+  }
+
   public boolean setProjectRoot(@NotNull final VirtualFile projectRoot) {
-    if (projectRoot.equals(myProjectRoot)) {
+    if (projectRoot.equals(myProjectRoot) && myImportExamples == myScannedImportExamples && !myFoundOtpApps.isEmpty()) {
       return true;
     }
     
     boolean unitTestMode = ApplicationManager.getApplication().isUnitTestMode();
+    boolean importExamples = myImportExamples;
     
-    myProjectRoot = projectRoot;
+    myProjectRoot = null;
+    myFoundOtpApps = Collections.emptyList();
 
     ProgressManager.getInstance().run(new Task.Modal(getCurrentProject(), "Scanning Rebar Projects", true) {
       public void run(@NotNull final ProgressIndicator indicator) {
@@ -141,7 +148,7 @@ public class RebarProjectImportBuilder extends ProjectImportBuilder<ImportedOtpA
           ((VirtualDirectoryImpl) projectRoot).refreshAndFindChild("_build");
         }
 
-        List<VirtualFile> rebarConfigFiles = findRebarConfigs(myProjectRoot, indicator);
+        List<VirtualFile> rebarConfigFiles = findRebarConfigs(projectRoot, indicator);
         final LinkedHashSet<ImportedOtpApp> importedOtpApps = new LinkedHashSet<>(rebarConfigFiles.size());
         final List<ImportedOtpApp> testProfileOtpApps = new ArrayList<>();
 
@@ -175,6 +182,8 @@ public class RebarProjectImportBuilder extends ProjectImportBuilder<ImportedOtpA
         }
 
         myFoundOtpApps = new ArrayList<>(importedOtpApps);
+        myProjectRoot = projectRoot;
+        myScannedImportExamples = importExamples;
       }
     });
 

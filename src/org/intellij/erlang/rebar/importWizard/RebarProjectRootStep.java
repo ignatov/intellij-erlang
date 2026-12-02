@@ -98,6 +98,7 @@ public class RebarProjectRootStep extends ProjectImportWizardStep {
         return false;
       }
       fetchDependencies(projectRoot, myRebarConfigurationForm.getPath());
+      getBuilder().forgetScannedProjectRoot();
     }
     RebarProjectImportBuilder builder = getBuilder();
     builder.setImportExamples(myImportExamplesCheckBox.isSelected());
