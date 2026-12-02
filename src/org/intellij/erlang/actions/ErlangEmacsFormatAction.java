@@ -124,6 +124,9 @@ public class ErlangEmacsFormatAction extends AnAction implements DumbAware {
       commandLine.addParameter(emacsCommand);
 
       FileDocumentManager.getInstance().saveAllDocuments();
+      final Document document = PsiDocumentManager.getInstance(project).getDocument(psiFile);
+      if (document == null) return;
+      final long modificationStamp = document.getModificationStamp();
 
       final String commandLineString = commandLine.getCommandLineString();
       OSProcessHandler handler = new OSProcessHandler(commandLine.createProcess(), commandLineString);
@@ -131,6 +134,13 @@ public class ErlangEmacsFormatAction extends AnAction implements DumbAware {
         @Override
         public void processTerminated(@NotNull ProcessEvent event) {
           ApplicationManager.getApplication().invokeLater(() -> {
+            if (!psiFile.isValid()) return;
+            if (document.getModificationStamp() != modificationStamp) {
+              Notifications.Bus.notify(new Notification(groupId, NOTIFICATION_TITLE,
+                psiFile.getName() + " was changed while Emacs was running; the Emacs result was not applied",
+                NotificationType.WARNING), project);
+              return;
+            }
             try {
               final String emacsText = FileUtilRt.loadFile(tmpFile, true);
               if (StringUtil.isEmptyOrSpaces(emacsText)) {
@@ -140,8 +150,6 @@ public class ErlangEmacsFormatAction extends AnAction implements DumbAware {
                 LOG.warn("Emacs returned an empty file:\n" + commandLineString);
                 return;
               }
-              final Document document = PsiDocumentManager.getInstance(project).getDocument(psiFile);
-              if (document == null) return;
               WriteCommandAction.writeCommandAction(project, psiFile)
                 .withName(NOTIFICATION_TITLE)
                 .run(() -> document.setText(emacsText));
@@ -156,7 +164,7 @@ public class ErlangEmacsFormatAction extends AnAction implements DumbAware {
                 NotificationType.ERROR), project);
               LOG.error(ex);
             }
-          });
+          }, project.getDisposed());
         }
       });
       handler.startNotify();

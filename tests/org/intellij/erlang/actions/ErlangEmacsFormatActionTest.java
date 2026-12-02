@@ -17,6 +17,7 @@
 package org.intellij.erlang.actions;
 
 import com.intellij.notification.Notification;
+import com.intellij.notification.NotificationType;
 import com.intellij.notification.Notifications;
 import com.intellij.openapi.projectRoots.Sdk;
 import com.intellij.openapi.util.SystemInfo;
@@ -69,7 +70,24 @@ public class ErlangEmacsFormatActionTest extends ErlangLightPlatformCodeInsightF
   // #1901: text typed while Emacs runs must not be replaced by the output Emacs made from the saved file.
   public void testEditsMadeWhileEmacsRunsAreKept() throws Exception {
     if (SystemInfo.isWindows) return;
+    Notification notification = runFakeEmacs(true);
+    String text = myFixture.getEditor().getDocument().getText();
+    assertTrue("the text typed while Emacs ran is lost:\n" + text, text.contains("%% typed"));
+    assertEquals(NotificationType.WARNING, notification.getType());
+    assertEquals("a.erl was changed while Emacs was running; the Emacs result was not applied", notification.getContent());
+  }
 
+  public void testUnchangedFileIsFormatted() throws Exception {
+    if (SystemInfo.isWindows) return;
+    Notification notification = runFakeEmacs(false);
+    assertEquals(FORMATTED, myFixture.getEditor().getDocument().getText());
+    assertEquals(NotificationType.INFORMATION, notification.getType());
+    assertEquals("a.erl formatted with Emacs", notification.getContent());
+  }
+
+  private static final String FORMATTED = "-module(a).\nf() ->\n    ok.\n";
+
+  private @NotNull Notification runFakeEmacs(boolean typeWhileRunning) throws Exception {
     File directory = FileUtil.createTempDirectory("fakeEmacs", null, true);
     try {
       File marker = new File(directory, "go");
@@ -95,7 +113,7 @@ public class ErlangEmacsFormatActionTest extends ErlangLightPlatformCodeInsightF
       myFixture.testAction(new ErlangEmacsFormatAction());
       assertEmpty("the action did not start Emacs: " + notifications, notifications);
 
-      myFixture.type("%% typed\n");
+      if (typeWhileRunning) myFixture.type("%% typed\n");
       assertTrue(marker.createNewFile());
 
       long deadline = System.currentTimeMillis() + 20000;
@@ -104,9 +122,7 @@ public class ErlangEmacsFormatActionTest extends ErlangLightPlatformCodeInsightF
         PlatformTestUtil.waitForAlarm(10);
       }
       assertSize(1, notifications);
-
-      String text = myFixture.getEditor().getDocument().getText();
-      assertTrue("the text typed while Emacs ran is lost:\n" + text, text.contains("%% typed"));
+      return notifications.get(0);
     }
     finally {
       FileUtil.delete(directory);
