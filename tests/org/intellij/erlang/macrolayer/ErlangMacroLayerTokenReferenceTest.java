@@ -288,6 +288,14 @@ public class ErlangMacroLayerTokenReferenceTest extends ErlangLightPlatformCodeI
     assertEquals(BEGIN.replace("ok end", "'1' end"), text("main.erl"));
   }
 
+  /** A new name that is already a quoted atom replaces the bare token as it is; the result compiles with erlc. */
+  public void testRenameBareAtomToQuotedName() {
+    files("main.erl", BEGIN);
+    ErlangMacroLayerTokenReference t = tokenReference("main.erl", "o|k end");
+    renameToken(t, "'x y'");
+    assertEquals(BEGIN.replace("ok end", "'x y' end"), text("main.erl"));
+  }
+
   /** An atom cannot become a variable: the rename is refused and nothing changes. */
   public void testRenameBareAtomToVariableNameIsRefused() {
     files("main.erl", BEGIN);
