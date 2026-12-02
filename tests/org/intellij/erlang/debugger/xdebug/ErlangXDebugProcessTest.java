@@ -551,6 +551,70 @@ public class ErlangXDebugProcessTest extends ErlangLightPlatformCodeInsightFixtu
     }
   }
 
+  // #1875: a user breakpoint that does not suspend on another line lets Run to Cursor go on to the line of the caret.
+  public void testRunToPositionGoesPastAUserBreakpointThatDoesNotSuspendOnAnotherLine() throws Exception {
+    ErlangDebuggerNode node = new ErlangDebuggerNode(new ResponseForwardingListener(new ErlangXDebugProcess[1], new CountDownLatch(0)));
+    try (Socket peer = new Socket(InetAddress.getLoopbackAddress(), node.getLocalDebuggerPort())) {
+      peer.setSoTimeout(TIMEOUT_SECONDS * 1000);
+      List<String> sessionCalls = new CopyOnWriteArrayList<>();
+      XDebugSession session = (XDebugSession)Proxy.newProxyInstance(
+        ErlangXDebugProcessTest.class.getClassLoader(), new Class[]{XDebugSession.class}, (proxy, method, args) -> {
+          sessionCalls.add(method.getName());
+          return method.getReturnType() == boolean.class ? Boolean.FALSE : null;
+        });
+      ErlangXDebugProcess process = new ErlangXDebugProcess(session, node, new ErlangDebugLocationResolver(getProject(), null, false));
+      VirtualFile file = configurePricing();
+      process.addBreakpoint(lineBreakpointAt(XDebuggerUtil.getInstance().createPosition(file, 3)));
+      receive(peer);
+      OtpErlangPid pid = new OtpErlangPid("nonode@nohost", 85, 0, 0);
+      node.processSuspended(pid);
+
+      process.runToPosition(XDebuggerUtil.getInstance().createPosition(file, 4), null);
+      assertEquals(breakpointCommand("set_breakpoint", "pricing", 5), receive(peer));
+      assertEquals(new OtpErlangTuple(new OtpErlangObject[]{atom("continue"), pid}), receive(peer));
+      process.breakpointReached(pid, List.of(snapshotAt(pid, "pricing", 3)));
+      assertEquals(new OtpErlangTuple(new OtpErlangObject[]{atom("continue"), pid}), receive(peer));
+      assertFalse(sessionCalls.toString(), sessionCalls.contains("positionReached"));
+
+      process.breakpointReached(pid, List.of(snapshotAt(pid, "pricing", 4)));
+      assertEquals(breakpointCommand("remove_breakpoint", "pricing", 5), receive(peer));
+      assertTrue(sessionCalls.toString(), sessionCalls.contains("positionReached"));
+    }
+    finally {
+      node.stop();
+    }
+  }
+
+  // #1875: a user breakpoint on the line of the caret removed while the process runs to it keeps its breakpoint in the
+  // node until the process stops, and then it is removed.
+  public void testRemovingTheUserBreakpointOnTheLineOfRunToPositionRemovesItAtTheStop() throws Exception {
+    ErlangDebuggerNode node = new ErlangDebuggerNode(new ResponseForwardingListener(new ErlangXDebugProcess[1], new CountDownLatch(0)));
+    try (Socket peer = new Socket(InetAddress.getLoopbackAddress(), node.getLocalDebuggerPort())) {
+      peer.setSoTimeout(TIMEOUT_SECONDS * 1000);
+      List<String> sessionCalls = new CopyOnWriteArrayList<>();
+      ErlangXDebugProcess process = createProcessWithoutTarget(node, sessionCalls);
+      VirtualFile file = configurePricing();
+      XSourcePosition position = XDebuggerUtil.getInstance().createPosition(file, 4);
+      XLineBreakpoint<ErlangLineBreakpointProperties> breakpoint = lineBreakpointAt(position);
+      process.addBreakpoint(breakpoint);
+      receive(peer);
+      OtpErlangPid pid = new OtpErlangPid("nonode@nohost", 85, 0, 0);
+      node.processSuspended(pid);
+
+      process.runToPosition(position, null);
+      assertEquals(new OtpErlangTuple(new OtpErlangObject[]{atom("continue"), pid}), receive(peer));
+      process.removeBreakpoint(breakpoint);
+      assertNoCommand(peer);
+
+      process.breakpointReached(pid, List.of(snapshotAt(pid, "pricing", 4)));
+      assertEquals(breakpointCommand("remove_breakpoint", "pricing", 5), receive(peer));
+      assertTrue(sessionCalls.toString(), sessionCalls.contains("positionReached"));
+    }
+    finally {
+      node.stop();
+    }
+  }
+
   // #1541: a user breakpoint added on the line of the caret while the process runs to it shares the temporary breakpoint
   // (a second int:break there fails with break_exists); removed again, it leaves the temporary one until the process stops.
   public void testRemovingAUserBreakpointOnTheLineOfRunToPositionKeepsTheTemporaryOne() throws Exception {

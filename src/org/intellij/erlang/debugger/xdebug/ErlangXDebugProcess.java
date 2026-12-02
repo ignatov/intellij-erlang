@@ -88,7 +88,8 @@ public class ErlangXDebugProcess extends XDebugProcess implements ErlangDebugger
   private final XBreakpointHandler<?>[] myBreakpointHandlers = new XBreakpointHandler[]{new ErlangLineBreakpointHandler(this)};
   private final ConcurrentHashMap<ErlangSourcePosition, XLineBreakpoint<ErlangLineBreakpointProperties>> myPositionToLineBreakpointMap =
     new ConcurrentHashMap<>();
-  // The temporary breakpoint of Run to Cursor, removed at the next suspend unless a user breakpoint is on its line then.
+  // The target of Run to Cursor, cleared at the next suspend. Without a user breakpoint on its line it has a temporary
+  // breakpoint, removed then unless a user breakpoint is on its line by that time.
   // The interpreter has one breakpoint per line, which a user breakpoint added there meanwhile shares.
   private final Object myRunToPositionLock = new Object();
   private ErlangSourcePosition myRunToPosition; // guarded by myRunToPositionLock
@@ -329,11 +330,16 @@ public class ErlangXDebugProcess extends XDebugProcess implements ErlangDebugger
     }
     else {
       boolean shouldSuspend = getSession().breakpointReached(breakpoint, null, suspendContext);
-      if (!shouldSuspend) {
-        resume(suspendContext);
+      if (shouldSuspend) {
+        removeRunToPositionBreakpoint();
+      }
+      else if (isRunToPosition(breakPosition)) {
+        // a user breakpoint that does not suspend must not let Run to Cursor run past its target
+        removeRunToPositionBreakpoint();
+        getSession().positionReached(suspendContext);
       }
       else {
-        removeRunToPositionBreakpoint();
+        resume(suspendContext);
       }
     }
   }
@@ -499,13 +505,19 @@ public class ErlangXDebugProcess extends XDebugProcess implements ErlangDebugger
     removeRunToPositionBreakpoint();
     ErlangSourcePosition target = ErlangSourcePosition.create(position);
     synchronized (myRunToPositionLock) {
-      // a user breakpoint on the line stops the process there already, and must outlive this run
+      myRunToPosition = target;
+      // the node breakpoint of a user breakpoint on the line serves this run, and must outlive it
       if (!myPositionToLineBreakpointMap.containsKey(target)) {
-        myRunToPosition = target;
         myDebuggerNode.setBreakpoint(target.getErlangModuleName(), target.getLine());
       }
     }
     myDebuggerNode.resume();
+  }
+
+  private boolean isRunToPosition(@Nullable ErlangSourcePosition position) {
+    synchronized (myRunToPositionLock) {
+      return position != null && position.equals(myRunToPosition);
+    }
   }
 
   private void removeRunToPositionBreakpoint() {
