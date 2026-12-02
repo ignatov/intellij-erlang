@@ -499,9 +499,10 @@ public class ErlangXDebugProcess extends XDebugProcess implements ErlangDebugger
     removeRunToPositionBreakpoint();
     ErlangSourcePosition target = ErlangSourcePosition.create(position);
     synchronized (myRunToPositionLock) {
+      // the target is recorded even under a user breakpoint, so that removing that breakpoint during the run keeps the stop
+      myRunToPosition = target;
       // a user breakpoint on the line stops the process there already, and must outlive this run
       if (!myPositionToLineBreakpointMap.containsKey(target)) {
-        myRunToPosition = target;
         myDebuggerNode.setBreakpoint(target.getErlangModuleName(), target.getLine());
       }
     }
