@@ -96,7 +96,11 @@ public class ErlangAutoIndentTest extends ErlangLightPlatformCodeInsightFixtureT
     myFixture.checkResultByFile(testName + "-after.erl");
   }
 
-  public void testAfterExpressionIndentedWithTabsInCaseBeforeDot() throws Exception {
+  public void testAfterExpressionIndentedWithTabsInCaseBeforeDot() throws Exception { doTestWithTabs(); }
+
+  public void testAfterFragmentMacroCallInCaseIndentedWithTabs() throws Exception { doTestWithTabs(); }
+
+  private void doTestWithTabs() throws Exception {
     CodeStyleSettings settings = CodeStyle.getSettings(getProject()).clone();
     CommonCodeStyleSettings.IndentOptions indentOptions = settings.getIndentOptions(ErlangFileType.MODULE);
     indentOptions.USE_TAB_CHARACTER = true;
@@ -119,6 +123,12 @@ public class ErlangAutoIndentTest extends ErlangLightPlatformCodeInsightFixtureT
   public void testAfterFragmentMacroCallBeforeDot() throws Exception { doTest(); }
   public void testAfterFragmentMacroCallWithIndent4BeforeDot() throws Exception { doTest(); }
   public void testAfterFragmentMacroCallWithIndent4BeforeDotAtEndOfFile() throws Exception { doTest(); }
+  public void testAfterFragmentMacroCallInCase() throws Exception { doTest(); }
+  public void testAfterFragmentMacroCallInFun()  throws Exception { doTest(); }
+  public void testAfterCaseEndBeforeExpression() throws Exception { doTest(); }
+  public void testAfterFragmentMacroCallBeforeEndInCase() throws Exception { doTest(); }
+  public void testAfterFragmentMacroCallBeforeEndInFun()  throws Exception { doTest(); }
+  public void testAfterFragmentMacroCallInCaseAtEndOfFile() throws Exception { doTest(); }
   public void testAfterSecondCallOnLineOfFragmentMacroCall() throws Exception { doTest(); }
   public void testAfterThirdCallOnLineOfFragmentMacroCall() throws Exception { doTest(); }
   public void testAfterSecondCallOnLineOfFragmentMacroCallWithIndent4() throws Exception { doTest(); }

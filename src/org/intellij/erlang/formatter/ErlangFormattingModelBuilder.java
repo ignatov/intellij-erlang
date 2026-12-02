@@ -21,13 +21,18 @@ import com.intellij.lang.ASTNode;
 import com.intellij.openapi.util.TextRange;
 import com.intellij.psi.PsiElement;
 import com.intellij.psi.PsiFile;
+import com.intellij.psi.TokenType;
 import com.intellij.psi.codeStyle.CodeStyleSettings;
 import com.intellij.psi.codeStyle.CommonCodeStyleSettings;
+import com.intellij.psi.formatter.FormatterUtil;
+import com.intellij.psi.impl.source.tree.TreeUtil;
 import com.intellij.psi.tree.TokenSet;
 import org.intellij.erlang.ErlangLanguage;
 import org.intellij.erlang.formatter.settings.ErlangCodeStyleSettings;
+import org.intellij.erlang.psi.ErlangExpression;
 import org.jetbrains.annotations.NotNull;
 
+import static org.intellij.erlang.ErlangParserDefinition.COMMENTS;
 import static org.intellij.erlang.ErlangTypes.*;
 
 public class ErlangFormattingModelBuilder implements FormattingModelBuilder {
@@ -181,8 +186,21 @@ public class ErlangFormattingModelBuilder implements FormattingModelBuilder {
       ;
   }
 
+  /**
+   * After a comma that follows an expression the parser's recovery cut short (as at {@code setup?PAR,} in a case clause
+   * with {@code -define(PAR, ()).}), the indent of a new line comes from the blocks inside that expression, which the
+   * formatter builds only within this range.
+   */
   @Override
   public TextRange getRangeAffectingIndent(PsiFile psiFile, int i, ASTNode astNode) {
-    return null;
+    if (astNode.getElementType() != TokenType.WHITE_SPACE) return null;
+    ASTNode comma = TreeUtil.prevLeaf(astNode);
+    while (comma != null && (comma.getElementType() == TokenType.WHITE_SPACE || COMMENTS.contains(comma.getElementType()))) {
+      comma = TreeUtil.prevLeaf(comma);
+    }
+    if (comma == null || comma.getElementType() != ERL_COMMA) return null;
+    ASTNode expression = FormatterUtil.getPreviousNonWhitespaceSibling(comma);
+    if (expression == null || !(expression.getPsi() instanceof ErlangExpression) || !FormatterUtil.isIncomplete(expression)) return null;
+    return TextRange.create(expression.getStartOffset(), astNode.getTextRange().getEndOffset());
   }
 }
