@@ -31,7 +31,6 @@ import com.intellij.openapi.application.ApplicationManager;
 import com.intellij.openapi.command.WriteCommandAction;
 import com.intellij.openapi.diagnostic.Logger;
 import com.intellij.openapi.editor.Document;
-import com.intellij.openapi.fileEditor.FileDocumentManager;
 import com.intellij.openapi.project.DumbAware;
 import com.intellij.openapi.project.Project;
 import com.intellij.openapi.util.io.FileUtil;
@@ -72,7 +71,7 @@ public class ErlangEmacsFormatAction extends AnAction implements DumbAware {
     final Project project = getEventProject(e);
     if (project == null) return;
     if (!(psiFile instanceof ErlangFile)) return;
-    VirtualFile virtualFile = psiFile.getVirtualFile();
+    final VirtualFile virtualFile = psiFile.getVirtualFile();
     if (virtualFile == null) return;
 
     final String groupId = StringUtil.notNullize(e.getPresentation().getText(), NOTIFICATION_TITLE);
@@ -106,10 +105,16 @@ public class ErlangEmacsFormatAction extends AnAction implements DumbAware {
         return;
       }
 
+      final Document document = PsiDocumentManager.getInstance(project).getDocument(psiFile);
+      if (document == null) return;
+      final long modificationStamp = document.getModificationStamp();
+      final File inputFile = FileUtil.createTempFile("emacs-input", ".erl", true);
+      FileUtil.writeToFile(inputFile, document.getText().getBytes(virtualFile.getCharset()));
+
       boolean exists = new File(sdkPath, "lib/erlang/lib").exists();
 
       String emacsCommand = "\n" +
-        "(progn (find-file \"" + virtualFile.getCanonicalPath() + "\")\n" +
+        "(progn (find-file \"" + FileUtil.toSystemIndependentName(inputFile.getPath()) + "\")\n" +
         "    (setq erlang-root-dir \"" + sdkPath + "\")\n" +
         "    (setq load-path (cons (car (file-expand-wildcards (concat erlang-root-dir \"/lib/" + (exists ? "erlang/lib/" : "") + "tools-*/emacs\")))\n" +
         "                          load-path))\n" +
@@ -123,10 +128,6 @@ public class ErlangEmacsFormatAction extends AnAction implements DumbAware {
 
       commandLine.addParameter(emacsCommand);
 
-      FileDocumentManager.getInstance().saveAllDocuments();
-      final Document document = PsiDocumentManager.getInstance(project).getDocument(psiFile);
-      if (document == null) return;
-      final long modificationStamp = document.getModificationStamp();
 
       final String commandLineString = commandLine.getCommandLineString();
       OSProcessHandler handler = new OSProcessHandler(commandLine.createProcess(), commandLineString);
@@ -134,10 +135,10 @@ public class ErlangEmacsFormatAction extends AnAction implements DumbAware {
         @Override
         public void processTerminated(@NotNull ProcessEvent event) {
           ApplicationManager.getApplication().invokeLater(() -> {
-            if (!psiFile.isValid()) return;
+            if (!virtualFile.isValid()) return;
             if (document.getModificationStamp() != modificationStamp) {
               Notifications.Bus.notify(new Notification(groupId, NOTIFICATION_TITLE,
-                psiFile.getName() + " was changed while Emacs was running; the Emacs result was not applied",
+                virtualFile.getName() + " was changed while Emacs was running; the Emacs result was not applied",
                 NotificationType.WARNING), project);
               return;
             }
@@ -150,12 +151,13 @@ public class ErlangEmacsFormatAction extends AnAction implements DumbAware {
                 LOG.warn("Emacs returned an empty file:\n" + commandLineString);
                 return;
               }
-              WriteCommandAction.writeCommandAction(project, psiFile)
+              PsiFile currentFile = PsiDocumentManager.getInstance(project).getPsiFile(document);
+              WriteCommandAction.writeCommandAction(project, currentFile == null ? PsiFile.EMPTY_ARRAY : new PsiFile[]{currentFile})
                 .withName(NOTIFICATION_TITLE)
                 .run(() -> document.setText(emacsText));
 
               Notifications.Bus.notify(new Notification(groupId, NOTIFICATION_TITLE,
-                psiFile.getName() + " formatted with Emacs",
+                virtualFile.getName() + " formatted with Emacs",
                 NotificationType.INFORMATION), project);
 
             } catch (Exception ex) {
