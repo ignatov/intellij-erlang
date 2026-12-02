@@ -59,7 +59,7 @@ public class ErlangLineBreakpointType extends XLineBreakpointType<ErlangLineBrea
   // it should return true for lines matching "Executable Lines"
   // description at http://www.erlang.org/doc/apps/debugger/debugger_chapter.html
   // and, ideally, it should return false otherwise
-  private static boolean isLineBreakpointAvailable(VirtualFile file, int line, @NotNull Project project) {
+  static boolean isLineBreakpointAvailable(VirtualFile file, int line, @NotNull Project project) {
     Document document = FileDocumentManager.getInstance().getDocument(file);
     if (document == null) return false;
     LineBreakpointAvailabilityProcessor canPutAtChecker = new LineBreakpointAvailabilityProcessor();
