@@ -123,4 +123,9 @@ public class ErlangAutoIndentTest extends ErlangLightPlatformCodeInsightFixtureT
   public void testAfterThirdCallOnLineOfFragmentMacroCall() throws Exception { doTest(); }
   public void testAfterSecondCallOnLineOfFragmentMacroCallWithIndent4() throws Exception { doTest(); }
   public void testAfterSecondCallOnLineOfFunctionHeadAndFragmentMacroCall() throws Exception { doTest(); }
+  public void testAfterFragmentMacroCallWithComment() throws Exception { doTest(); }
+  public void testAfterFragmentMacroCallWithDocComment() throws Exception { doTest(); }
+  public void testAfterFragmentMacroCallWithCommentOnOwnLine() throws Exception { doTest(); }
+  public void testAfterCallAfterFragmentMacroCallWithComment() throws Exception { doTest(); }
+  public void testAfterCommentAfterFunctionEnd() throws Exception { doTest(); }
 }
