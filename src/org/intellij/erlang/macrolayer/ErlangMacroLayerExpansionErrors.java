@@ -111,7 +111,9 @@ public final class ErlangMacroLayerExpansionErrors {
     ErlangMacroLayer.Copy copy = ErlangMacroLayer.getCopy(file, "expansion-errors");
     if (copy == null) return null;
     // round 6 (next): a file whose only uses are circular has no expanded form, so no parsed copy, and still errors
-    if (copy.copyFile == null && copy.expansion.forms.stream().noneMatch(f -> f.circularMacro != null)) return List.of();
+    if (copy.copyFile == null && copy.expansion.forms.stream().noneMatch(f -> f.circularMacro != null || f.illegalCallStart >= 0)) {
+      return List.of();
+    }
     Set<Problem> r = new LinkedHashSet<>();
     for (PsiElement form : forms) {
       ProgressManager.checkCanceled();
@@ -131,12 +133,11 @@ public final class ErlangMacroLayerExpansionErrors {
     Form f = copy.expansion.formAtSource(form.getTextRange().getStartOffset());
     if (f != null && f.circularMacro != null && form.getTextRange().contains(f.circularStart)) {
       // round 6 (next), item 5: epp's "circular macro", on the use
-      String use = copy.expansion.sourceText.subSequence(f.circularStart, f.circularEnd).toString();
-      java.util.regex.Matcher m = java.util.regex.Pattern.compile("\\?\\s*('[^']*'|[A-Za-z_@][A-Za-z0-9_@]*)").matcher(use);
-      boolean found = m.lookingAt();
-      String name = found ? m.group(1) : f.circularMacro;
-      return new Problem(TextRange.create(f.circularStart, f.circularStart + (found ? m.end() : use.length())),
-                         "The expansion of ?" + name + " is not valid Erlang: circular macro '" + f.circularMacro + "'");
+      return useProblem(copy, f.circularStart, f.circularEnd, f.circularMacro, "circular macro '" + f.circularMacro + "'");
+    }
+    if (f != null && f.illegalCallStart >= 0 && form.getTextRange().contains(f.illegalCallStart)) {
+      // #1920: epp's "illegal macro call" of a '??' left in the expansion, on the use
+      return useProblem(copy, f.illegalCallStart, f.illegalCallEnd, "?", "illegal macro call '?'?''");
     }
     if (copy.copyFile == null || f == null || f.status != ErlangMacroExpander.FormStatus.EXPANDED || !f.complete) return null;
     String key = "x" + f.srcStart;
@@ -146,6 +147,17 @@ public final class ErlangMacroLayerExpansionErrors {
     copy.answers().put(key, p == null ? NONE : p);
     ErlangMacroLayerLog.query("expansion-errors", file.getName());
     return p;
+  }
+
+  /** An error of epp on the macro use at [start, end) of the source: the range is the '?' and the name of the use. */
+  private static @NotNull Problem useProblem(@NotNull ErlangMacroLayer.Copy copy, int start, int end, @NotNull String fallbackName,
+                                             @NotNull String error) {
+    String use = copy.expansion.sourceText.subSequence(start, end).toString();
+    java.util.regex.Matcher m = java.util.regex.Pattern.compile("\\?\\s*('[^']*'|[A-Za-z_@][A-Za-z0-9_@]*)").matcher(use);
+    boolean found = m.lookingAt();
+    String name = found ? m.group(1) : fallbackName;
+    return new Problem(TextRange.create(start, start + (found ? m.end() : use.length())),
+                       "The expansion of ?" + name + " is not valid Erlang: " + error);
   }
 
   /**
