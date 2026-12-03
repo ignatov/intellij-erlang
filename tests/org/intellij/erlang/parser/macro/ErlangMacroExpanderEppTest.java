@@ -206,6 +206,12 @@ public class ErlangMacroExpanderEppTest extends ErlangLightPlatformCodeInsightFi
     assertEquals("f ( ) -> \"f ( abc , b )\" .", form("-module(s).\n-define(S(X), ??X).\nf() -> ?S(f('abc', 'b')).\n", "f()"));
   }
 
+  /** #1921: reserved words and atoms that do not start with a lowercase letter keep their quotes; Latin-1 letters are name characters (erlc -P, OTP 27). */
+  public void testStringifyKeepsQuotesAtomNeeds() {
+    assertEquals("f ( ) -> \"f ( 'maybe' , 'else' , 'cond' , a@B_1 , \u00DFb , a\u00C0 , 'a\u00D7' , '_a' )\" .",
+                 form("-module(s).\n-define(S(X), ??X).\nf() -> ?S(f('maybe', 'else', 'cond', 'a@B_1', '\u00DFb', 'a\u00C0', 'a\u00D7', '_a')).\n", "f()"));
+  }
+
   /** -define(X foo) is badly formed for epp and defines nothing (probe d): ?X stays as it is. */
   public void testBadlyFormedDefineIsIgnored() {
     Expansion x = expand("-module(d).\n-define(X foo).\nf() -> ?X.\n");
