@@ -56,7 +56,7 @@ public class ErlangExtractFunctionTest extends ErlangLightPlatformCodeInsightFix
       invokeHandler();
     }
     finally {
-      handler.setClearReadOnlyInTests(true);
+      handler.setClearReadOnlyInTests(false);
       WriteAction.runAndWait(() -> myFixture.getFile().getVirtualFile().setWritable(true));
     }
     assertEquals(before, myFixture.getEditor().getDocument().getText());

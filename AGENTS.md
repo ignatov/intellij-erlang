@@ -97,7 +97,7 @@ You may change `grammars/erlang.bnf` and `Erlang.flex` to fix a parser or lexer 
 - A missing parser `.txt` is written on the first run and the test fails. Read the dump before keeping it.
 - Mock SDKs come from `ErlangSdkType.createMockSdk(home, ErlangSdkRelease)`. `testData/mockSdk-R15B02` is the default. `mockSdk-R16B` through `mockSdk-R29` exist for release-gated syntax, tested by `ErlangNNHighlightingTest` and its `SmallIde` variant.
 - Only two classes are `@Ignore`d: `bif/ErlangBifParser` (a generator utility, not a test) and `performance/ErlangPerformanceTest`.
-- `test` runs the test classes in several JVMs at once: half of the processors, or `-PtestForks=N` (`-PtestForks=1` for one). Each fork has its own config, system and log directories, `fork-<N>` in the sandbox of the task (`utils/ErlangTestForkDirectories`), so a test must not rely on a file, a port or IDE state that another test class leaves behind.
+- `test` runs the test classes in several JVMs at once: one per processor, or `-PtestForks=N` (`-PtestForks=1` for one). Each fork has its own config, system and log directories, `fork-<N>` in the sandbox of the task (`utils/ErlangTestForkDirectories`), so a test must not rely on a file, a port or IDE state that another test class leaves behind.
 - `test` never needs Erlang. `testCompilation` reads `erlang.sdk.path` (default `/usr/lib/erlang/`) and `rebar.path` (the rebar3 escript; without it the rebar tests are skipped).
 
 ## Platform rules
