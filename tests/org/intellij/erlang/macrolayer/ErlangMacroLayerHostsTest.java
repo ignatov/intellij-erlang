@@ -12,7 +12,9 @@ import com.intellij.psi.search.searches.ReferencesSearch;
 import com.intellij.psi.util.PsiTreeUtil;
 import com.intellij.testFramework.LightProjectDescriptor;
 import com.intellij.util.IdempotenceChecker;
+import org.intellij.erlang.parser.macro.ErlangMacroExpanderLimitsTest;
 import org.intellij.erlang.psi.ErlangFile;
+import org.intellij.erlang.psi.ErlangFunction;
 import org.intellij.erlang.psi.ErlangRecordDefinition;
 import org.intellij.erlang.psi.impl.ErlangBareMacroReference;
 import org.intellij.erlang.utils.ErlangLightPlatformCodeInsightFixtureTestCase;
@@ -186,6 +188,17 @@ public class ErlangMacroLayerHostsTest extends ErlangLightPlatformCodeInsightFix
       return n;
     });
     assertEquals("token references in a form over the cap", 0, tokens);
+  }
+
+  /**
+   * #1452: a long list after a use whose body ends with another use is taken by that use, and the copy expands the form
+   * to a few tokens: it is not over the cap, and {@code foo} in {@code foo?PAR} still finds {@code foo/0}.
+   */
+  public void testALongListTakenByAUseKeepsTheTokenReferences() throws Exception {
+    PsiFile f = myFixture.addFileToProject("h/p1.erl", ErlangMacroExpanderLimitsTest.takenList(3_000));
+    myFixture.configureFromExistingVirtualFile(f.getVirtualFile());
+    ErlangFunction foo = inBackgroundWithIndicator(() -> ((ErlangFile)f).getFunction("foo", 0));
+    assertEquals(1, (int)inBackgroundWithIndicator(() -> ReferencesSearch.search(foo).findAll().size()));
   }
 
   private static String describe(List<PsiReference> refs) {

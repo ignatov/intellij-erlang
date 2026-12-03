@@ -148,6 +148,26 @@ public class ErlangMacroExpanderLimitsTest extends ErlangLightPlatformCodeInsigh
   }
 
   /**
+   * #1452: a use whose body ends with another use takes the argument list after it (#1917), here a long one: the form
+   * expands to a few tokens and is not over the cap.
+   */
+  public void testAFormWhoseLengthIsInAListAfterAUseIsNotOverTheCap() throws Exception {
+    String text = takenList(3_000);
+    assertEquals(0, ErlangMacroExpander.formsOverCap(text, new ErlangLexer(getProject()), 4000).length);
+    Expansion x = expandWithin(text, null);
+    assertNull(x.outcomes.get(Outcome.FORM_OVER_CAP));
+    assertEquals(Integer.valueOf(2), x.outcomes.get(Outcome.SUBSTITUTED));
+  }
+
+  /** {@code t() -> foo?PAR, ?A(1)([x, ...]).} where {@code ?A(X)} expands to {@code ?B}, which takes the list. */
+  public static String takenList(int n) {
+    StringBuilder sb = new StringBuilder("-module(p1).\n-export([t/0]).\n-define(A(X), ?B).\n-define(B(Y), ok).\n" +
+                                         "-define(PAR, ()).\nfoo() -> ok.\nt() -> foo?PAR, ?A(1)([");
+    for (int i = 0; i < n; i++) sb.append(i == 0 ? "" : ", ").append("x");
+    return sb.append("]).\n").toString();
+  }
+
+  /**
    * B3: a chain of 22 guarded headers, each including the next one twice. epp reads the guarded body of each header
    * once; the expander replays each header's directives a bounded number of times and has one definition per macro.
    */
