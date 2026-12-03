@@ -1,2 +1,2 @@
--spec foo(C :: char()) -> char().
-foo(C = $a) -> $b.
+-spec foo(char()) -> char().
+foo($a) -> $b.

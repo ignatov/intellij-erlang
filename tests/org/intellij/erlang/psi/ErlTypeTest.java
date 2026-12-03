@@ -72,6 +72,9 @@ public class ErlTypeTest extends ErlangLightPlatformCodeInsightFixtureTestCase {
     assertFalse(ErlType.NUMBER_TYPE.isSubtypeOf(ErlType.INTEGER_TYPE));
     assertFalse(ErlType.LIST_TYPE.isSubtypeOf(ErlType.STRING_TYPE));
     assertFalse(ErlType.ATOM_TYPE.isSubtypeOf(ErlType.TUPLE_TYPE));
+    assertFalse(ErlType.INTEGER_TYPE.isSubtypeOf(ErlType.FLOAT_TYPE));
+    assertFalse(ErlType.STRING_TYPE.isSubtypeOf(ErlType.ATOM_TYPE));
+    assertFalse(ErlType.NIL_TYPE.isSubtypeOf(ErlType.STRING_TYPE));
   }
 
   public void testFromNullExpression() {
@@ -133,6 +136,34 @@ public class ErlTypeTest extends ErlangLightPlatformCodeInsightFixtureTestCase {
       f() -> helper().
       """);
     assertSame(ErlType.INTEGER_TYPE, ErlType.fromExpression(lastExpressionOf("f")));
+  }
+
+  public void testFromCallOfFunctionWithSpecOfOtherReturnType() {
+    myFixture.configureByText("a.erl", """
+      -spec helper() -> pid().
+      helper() -> self().
+      f() -> helper().
+      """);
+    assertSame(ErlType.ANY_TYPE, ErlType.fromExpression(lastExpressionOf("f")));
+  }
+
+  public void testFromCallOfFunctionWithSpecOfTupleReturnType() {
+    myFixture.configureByText("a.erl", """
+      -spec helper() -> {integer()}.
+      helper() -> {1}.
+      f() -> helper().
+      """);
+    assertSame(ErlType.ANY_TYPE, ErlType.fromExpression(lastExpressionOf("f")));
+  }
+
+  public void testFromCallOfFunctionWithSpecOfUnionReturnType() {
+    myFixture.configureByText("a.erl", """
+      -spec helper(boolean()) -> integer() | atom().
+      helper(true) -> 1;
+      helper(false) -> ok.
+      f() -> helper(true).
+      """);
+    assertSame(ErlType.ANY_TYPE, ErlType.fromExpression(lastExpressionOf("f")));
   }
 
   public void testFromCallOfFunctionWithoutSpec() {
