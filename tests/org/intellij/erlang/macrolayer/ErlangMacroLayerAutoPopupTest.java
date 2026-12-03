@@ -87,6 +87,29 @@ public class ErlangMacroLayerAutoPopupTest extends BasePlatformTestCase {
     assertTrue(String.valueOf(items), items.contains("small_order"));
   }
 
+  /**
+   * #1913: where a variable is typed no name that a macro makes can be offered, so the auto-popup builds no copy of the
+   * file for the made names: in a large file that build delays the popup on every typed key.
+   */
+  public void testAutoPopupAtAVariableBuildsNoCopy() {
+    EdtTestUtil.runInEdtAndWait(() -> {
+      myFixture.configureByText("shop_tests.erl", "-module(shop_tests).\n-export([all/0, small_order/0, big_order/0]).\n\n" +
+                                                  "-define(TEST(Name, Expr), Name() -> Expr).\n\n" +
+                                                  "?TEST(small_order, ok).\n?TEST(big_order, too_big).\n\n" +
+                                                  "all() ->\n  Foo = small_order(),\n  big_order()<caret>.\n");
+      myFixture.doHighlighting();
+    });
+    ErlangMacroLayerLog.reset();
+    myTester.typeWithPauses(",\n  Fo");
+    myTester.joinAutopopup();
+    myTester.joinCompletion();
+    List<String> items = EdtTestUtil.runInEdtAndGet(() -> myFixture.getLookupElementStrings());
+    List<String> builds = ErlangMacroLayerLog.events().stream().filter(e -> e.kind().equals("BUILD")).map(e -> e.trigger()).toList();
+    assertNotNull("the popup is shown", items);
+    assertTrue(String.valueOf(items), items.contains("Foo"));
+    assertEquals("copy builds during the auto-popup at a variable", List.of(), builds);
+  }
+
   /** #1537: the auto-popup after {@code ssl_manager:} offers its functions, not the small_order/0 that a macro makes here. */
   public void testAutoPopupAfterAnotherModuleOffersNoFunctionMadeByAMacro() {
     EdtTestUtil.runInEdtAndWait(() -> {
