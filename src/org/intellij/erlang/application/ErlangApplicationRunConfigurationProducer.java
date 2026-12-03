@@ -71,7 +71,7 @@ public class ErlangApplicationRunConfigurationProducer extends ErlangDebuggableR
   public boolean isConfigurationFromContextImpl(@NotNull ErlangApplicationConfiguration configuration,
                                                 @NotNull ConfigurationContext context,
                                                 @NotNull PsiElement psiElement) {
-    ErlangFunction function = PsiTreeUtil.getParentOfType(psiElement, ErlangFunction.class);
+    ErlangFunction function = PsiTreeUtil.getParentOfType(psiElement, ErlangFunction.class, false);
     PsiFile containingFile = psiElement.getContainingFile();
     VirtualFile vFile = containingFile != null ? containingFile.getVirtualFile() : null;
     if (function == null || vFile == null) return false;

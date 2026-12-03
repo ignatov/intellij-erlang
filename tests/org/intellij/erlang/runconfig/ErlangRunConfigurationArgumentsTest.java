@@ -40,6 +40,7 @@ import org.intellij.erlang.application.ErlangApplicationRunningState;
 import org.intellij.erlang.debugger.remote.ErlangRemoteDebugRunConfiguration;
 import org.intellij.erlang.debugger.remote.ErlangRemoteDebugRunConfigurationType;
 import org.intellij.erlang.debugger.remote.ErlangRemoteDebugRunningState;
+import org.intellij.erlang.psi.ErlangFile;
 import org.intellij.erlang.psi.ErlangFunction;
 import org.intellij.erlang.sdk.ErlangSdkRelease;
 import org.intellij.erlang.sdk.ErlangSdkType;
@@ -200,6 +201,21 @@ public class ErlangRunConfigurationArgumentsTest extends ErlangLightPlatformCode
     ErlangApplicationConfiguration configuration = (ErlangApplicationConfiguration) fromContext.getConfiguration();
     assertEquals("m f", configuration.getModuleAndFunction());
     assertTrue(producer.isConfigurationFromContext(configuration, context));
+  }
+
+  public void testConfigurationIsNotRecognisedFromAnotherFunctionElement() {
+    myFixture.configureByText("m.erl", """
+      -module(m).
+      -export([f/0, g/0]).
+      <caret>f() -> ok.
+      g() -> ok.
+      """);
+    ErlangApplicationConfiguration configuration = createConfigurationAtCaret();
+    ErlangFunction g = ((ErlangFile) myFixture.getFile()).getFunction("g", 0);
+    assertNotNull(g);
+    ErlangApplicationRunConfigurationProducer producer =
+      RunConfigurationProducer.getInstance(ErlangApplicationRunConfigurationProducer.class);
+    assertFalse(producer.isConfigurationFromContext(configuration, createContext(g)));
   }
 
   private ConfigurationContext createContext(PsiElement element) {
