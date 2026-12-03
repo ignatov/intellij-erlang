@@ -1088,19 +1088,25 @@ public final class ErlangMacroExpander {
         boolean ambiguous = false, refused = false, rejected = false, unknown = false;
         nestedLeft = false;
         boolean inBranch = branch != null;
+        // the last token of the arguments of a use left as it is: whether epp rejects a use inside them depends on a
+        // definition that is not chosen
+        int leftArgsEnd = -1;
         if (!directive) {
           for (int q = formStart; q <= formEnd; q++) {
             if ((q & 1023) == 0) ProgressManager.checkCanceled();
             if (st(q) != ERL_QMARK) continue;
             useRejected = false;
+            leftArgsLast = -1;
             Object r = handleUse(q, formEnd);
-            rejected |= useRejected;
+            boolean inLeftArgs = q <= leftArgsEnd;
+            leftArgsEnd = Math.max(leftArgsEnd, leftArgsLast);
+            if (!(inLeftArgs && r == Outcome.ILLEGAL_CALL)) rejected |= useRejected;
             if (r instanceof Use u) {
               uses.add(u);
               q = u.last;
             }
             else if (r == Outcome.AMBIGUOUS) ambiguous = true;
-            if (r == Outcome.ILLEGAL_CALL && !inBranch && form.illegalCallStart < 0) {
+            if (r == Outcome.ILLEGAL_CALL && !inBranch && !inLeftArgs && form.illegalCallStart < 0) {
               // #1920: epp's "illegal macro call", reported on the use by the expansion-error pass
               form.illegalCallStart = b.start[sig[q]];
               form.illegalCallEnd = illegalCallEnd;
@@ -1552,6 +1558,7 @@ public final class ErlangMacroExpander {
       }
       Selection selection = select(name, arity);
       if (selection.def == null) {
+        if (args != null) leftArgsLast = last;
         if (selection.outcome == Outcome.ARITY_MISMATCH && noDefinitionWithArity(name, arity)) useRejected = true;
         count(selection.outcome);
         if (selection.outcome == Outcome.AMBIGUOUS || selection.outcome == Outcome.CONDITIONAL) {
@@ -1598,6 +1605,8 @@ public final class ErlangMacroExpander {
     int circularStart, circularEnd;
     /** The end of the last use that {@link #handleUse} rejected as an illegal macro call. */
     int illegalCallEnd;
+    /** The last token of the arguments of the use that {@link #handleUse} left as it is, else -1. */
+    int leftArgsLast = -1;
 
     /**
      * The expansion of a use, as epp's expand_macros does it: the raw argument tokens are put in place of the parameters
@@ -1645,11 +1654,16 @@ public final class ErlangMacroExpander {
       Frames in = new Frames(tokens);
       List<Tok> out = new ArrayList<>(tokens.size());
       List<Tok> view = in.view();
+      // while in.size() is above it, the tokens are in the arguments of a use left as it is: whether epp rejects a '??'
+      // there depends on a definition that is not chosen
+      int leftArgsUntil = Integer.MAX_VALUE;
       while (in.size() > 0) {
+        if (in.size() <= leftArgsUntil) leftArgsUntil = Integer.MAX_VALUE;
+        boolean inLeftArgs = leftArgsUntil != Integer.MAX_VALUE;
         Tok t = view.get(0);
         if (t.type == ERL_QMARK && view.size() > 1 && view.get(1).type == ERL_QMARK) {
           // epp: a '??' left after substitution (??a, ??( or a trailing ??) is an "illegal macro call"
-          useRejected = true;
+          if (!inLeftArgs) useRejected = true;
           add(out, t);
           add(out, view.get(1));
           in.skip(2);
@@ -1676,13 +1690,16 @@ public final class ErlangMacroExpander {
         Selection selection = select(name, arity);
         if (selection.def == null || parsed != null && parsed.hasEmptyArgument() && selection.def.arity != -1) {
           if (selection.outcome != Outcome.PREDEFINED) nestedLeft = true;
+          if (parsed != null) leftArgsUntil = Math.min(leftArgsUntil, in.size() - (next + parsed.closeIndex + 1));
           add(out, t);
           in.skip(1);
           continue; // left as it is; the name follows as a plain token
         }
         Def def = selection.def;
         if (def.arity == -1) {
+          boolean rejectedBefore = useRejected;
           addAll(out, expand(def, null, depth + 1));
+          if (inLeftArgs) useRejected = rejectedBefore;
           in.skip(n.last + 1);
         }
         else {

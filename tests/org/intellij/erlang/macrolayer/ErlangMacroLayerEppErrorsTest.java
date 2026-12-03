@@ -61,6 +61,25 @@ public class ErlangMacroLayerEppErrorsTest extends ErlangLightPlatformCodeInsigh
                                     "f() -> ?K + ?S.\ng() -> ?T.\n"));
   }
 
+  private static final String IFDEF_G = "-ifdef(X).\n-define(G(A), ??A).\n-else.\n-define(G(A), ok).\n-endif.\n";
+
+  /** #1920: ?S in the argument of ?G, defined only under -ifdef: erlc compiles c31.erl with and without -DX. */
+  public void testIllegalMacroCallInArgumentOfAnUnchosenMacroIsNoError() throws Exception {
+    assertEquals(List.of(), problems("c31.erl", "-module(c31).\n-export([f/0]).\n" + IFDEF_G + "-define(S, ??a).\nf() -> ?G(?S).\n"));
+  }
+
+  /** #1920: the same through a macro body, with ??a and with ?S in the argument of ?G: erlc compiles both. */
+  public void testIllegalMacroCallInBodyArgumentOfAnUnchosenMacroIsNoError() throws Exception {
+    assertEquals(List.of(), problems("c32.erl", "-module(c32).\n-export([f/0, g/0]).\n" + IFDEF_G + "-define(S, ??a).\n" +
+                                                "-define(W, ?G(??a)).\n-define(V, ?G(?S)).\nf() -> ?W.\ng() -> ?V.\n"));
+  }
+
+  /** #1920: ?S in the argument of a macro that is substituted is still epp's illegal macro call. */
+  public void testIllegalMacroCallInArgumentOfAChosenMacro() throws Exception {
+    assertEquals(List.of("5:?E The expansion of ?E is not valid Erlang: illegal macro call '?'?''"),
+                 problems("c33.erl", "-module(c33).\n-export([f/0]).\n-define(S, ??a).\n-define(E(X), X).\nf() -> ?E(?S).\n"));
+  }
+
   /** 5.2: a map field macro used outside a map (erlc mq.erl:5:21 "syntax error before: '=>'"). */
   public void testMapAssociationOutsideAMap() throws Exception {
     List<String> p = problems("mq.erl", "-module(mq).\n-export([f/1]).\n-define(A, a => 1).\n-define(ID(Y), Y).\nf(X) -> _ = X, ?ID(?A).\n");
