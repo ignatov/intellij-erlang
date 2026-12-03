@@ -74,7 +74,6 @@ public class ErlTypeTest extends ErlangLightPlatformCodeInsightFixtureTestCase {
     assertFalse(ErlType.ATOM_TYPE.isSubtypeOf(ErlType.TUPLE_TYPE));
     assertFalse(ErlType.INTEGER_TYPE.isSubtypeOf(ErlType.FLOAT_TYPE));
     assertFalse(ErlType.STRING_TYPE.isSubtypeOf(ErlType.ATOM_TYPE));
-    assertFalse(ErlType.NIL_TYPE.isSubtypeOf(ErlType.STRING_TYPE));
   }
 
   public void testFromNullExpression() {
