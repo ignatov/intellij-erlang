@@ -169,6 +169,20 @@ public class ErlangRunConfigurationArgumentsTest extends ErlangLightPlatformCode
     assertFalse(file.isContentsLoaded());
   }
 
+  // #1934: an entry point in an SDK module runs, so the check must accept it.
+  public void testEntryPointInSdkModule() throws Exception {
+    myFixture.configureByText("m.erl", """
+      -module(m).
+      """);
+    ErlangApplicationConfiguration configuration =
+      new ErlangApplicationConfiguration(getProject(), "app", ErlangApplicationRunConfigurationType.getInstance());
+    configuration.setModule(getModule());
+    configuration.setModuleAndFunction("io format");
+    configuration.setParams("\"hello~n\"");
+    configuration.checkConfiguration();
+    assertEquals("io:format(\"hello~n\").", getEval(configuration));
+  }
+
   public void testConfigurationNameKeepsEscapes() {
     myFixture.configureByText("m.erl", """
       -module(m).
