@@ -180,6 +180,128 @@ public class ErlangRunConfigurationArgumentsTest extends ErlangLightPlatformCode
     assertEquals("m 'a\\nb'", configuration.getModuleAndFunction());
   }
 
+  // #1845: the call `hello()` after `setup?PAR,` belongs to start/0, not to the function the parser's recovery split off.
+  public void testSplitFormCallRunsEnclosingFunction() {
+    myFixture.configureByText("greet.erl", """
+      -module(greet).
+      -export([start/0, setup/0, hello/0]).
+
+      -define(PAR, ()).
+      -define(DEF(Name), Name() -> ok).
+
+      start() ->
+        setup?PAR,
+        hel<caret>lo().
+
+      setup() ->
+        io:format("ready~n").
+
+      ?DEF(hello).
+      """);
+    ErlangApplicationConfiguration configuration = createConfigurationAtCaret();
+    assertEquals("greet start", configuration.getModuleAndFunction());
+    assertEquals("greet.start", configuration.getName());
+  }
+
+  // #1845: a configuration of start/0 that already exists is the one for the call hello() after setup?PAR,
+  public void testSplitFormCallMatchesConfigurationOfEnclosingFunction() {
+    myFixture.configureByText("greet.erl", """
+      -module(greet).
+      -export([start/0, setup/0, hello/0]).
+
+      -define(PAR, ()).
+      -define(DEF(Name), Name() -> ok).
+
+      start() ->
+        setup?PAR,
+        hel<caret>lo().
+
+      setup() ->
+        io:format("ready~n").
+
+      ?DEF(hello).
+      """);
+    ErlangApplicationRunConfigurationProducer producer =
+      RunConfigurationProducer.getInstance(ErlangApplicationRunConfigurationProducer.class);
+    ErlangApplicationConfiguration configuration = createConfigurationAtCaret();
+    configuration.setModuleAndFunction("greet start");
+    assertTrue(producer.isConfigurationFromContext(configuration, contextAtCaret()));
+    configuration.setModuleAndFunction("greet hello");
+    assertFalse(producer.isConfigurationFromContext(configuration, contextAtCaret()));
+  }
+
+  // #1845: a function after a form that is only unfinished, not split at a macro use, runs itself
+  public void testFunctionAfterFunctionWithoutPeriodRunsItself() {
+    myFixture.configureByText("m.erl", """
+      -module(m).
+      -export([foo/0, bar/0]).
+
+      foo() -> ok
+
+      bar() -> o<caret>k.
+      """);
+    ErlangApplicationConfiguration configuration = createConfigurationAtCaret();
+    assertEquals("m bar", configuration.getModuleAndFunction());
+    assertEquals("m.bar", configuration.getName());
+  }
+
+  public void testFunctionAfterUnfinishedRecordRunsItself() {
+    myFixture.configureByText("m.erl", """
+      -module(m).
+      -export([start/0]).
+
+      -record(r, {a
+
+      start() -> o<caret>k.
+      """);
+    ErlangApplicationConfiguration configuration = createConfigurationAtCaret();
+    assertEquals("m start", configuration.getModuleAndFunction());
+    assertEquals("m.start", configuration.getName());
+  }
+
+  // #1845: a complete function after an unfinished function that only uses a macro runs itself
+  public void testFunctionAfterUnfinishedFunctionWithMacroCallRunsItself() {
+    myFixture.configureByText("m.erl", """
+      -module(m).
+      -export([foo/0, bar/0]).
+
+      foo() -> ?LOG("x"),
+
+      bar() -> o<caret>k.
+      """);
+    ErlangApplicationConfiguration configuration = createConfigurationAtCaret();
+    assertEquals("m bar", configuration.getModuleAndFunction());
+    assertEquals("m.bar", configuration.getName());
+  }
+
+  public void testFunctionAfterUnfinishedCaseWithMacroRunsItself() {
+    myFixture.configureByText("m.erl", """
+      -module(m).
+      -export([foo/0, bar/0]).
+
+      foo() -> case ?X of ok -> 1
+
+      bar() -> o<caret>k.
+      """);
+    ErlangApplicationConfiguration configuration = createConfigurationAtCaret();
+    assertEquals("m bar", configuration.getModuleAndFunction());
+    assertEquals("m.bar", configuration.getName());
+  }
+
+  // #1845: a guard split at a macro use (X ?GT 1, is_integer(X) -> ...) belongs to the function of its head
+  public void testSplitGuardRunsEnclosingFunction() {
+    myFixture.configureByText("m.erl", """
+      -module(m).
+      -export([foo/1, is_integer/1]).
+
+      -define(GT, >).
+
+      foo(X) when X ?GT 1, is_integer(X) -> o<caret>k.
+      """);
+    ErlangApplicationConfiguration configuration = createConfigurationAtCaret();
+    assertEquals("m foo", configuration.getModuleAndFunction());
+  }
+
   private String getEval(ErlangApplicationConfiguration configuration) throws ExecutionException {
     ErlangRunningState state = new ErlangApplicationRunningState(null, getModule(), configuration);
     List<String> parameters = state.getCommand().getParametersList().getList();
@@ -189,6 +311,14 @@ public class ErlangRunConfigurationArgumentsTest extends ErlangLightPlatformCode
   }
 
   private ErlangApplicationConfiguration createConfigurationAtCaret() {
+    ConfigurationFromContext fromContext =
+      RunConfigurationProducer.getInstance(ErlangApplicationRunConfigurationProducer.class).createConfigurationFromContext(contextAtCaret());
+    assertNotNull(fromContext);
+    assertInstanceOf(fromContext.getConfiguration(), ErlangApplicationConfiguration.class);
+    return (ErlangApplicationConfiguration) fromContext.getConfiguration();
+  }
+
+  private ConfigurationContext contextAtCaret() {
     PsiElement element = myFixture.getFile().findElementAt(myFixture.getCaretOffset());
     assertNotNull(element);
     MapDataContext dataContext = new MapDataContext();
@@ -196,12 +326,7 @@ public class ErlangRunConfigurationArgumentsTest extends ErlangLightPlatformCode
     dataContext.put(PlatformCoreDataKeys.MODULE, getModule());
     dataContext.put(CommonDataKeys.PSI_ELEMENT, element);
     dataContext.put(Location.DATA_KEY, PsiLocation.fromPsiElement(element));
-    ConfigurationContext context = ConfigurationContext.getFromContext(dataContext, null);
-    ConfigurationFromContext fromContext =
-      RunConfigurationProducer.getInstance(ErlangApplicationRunConfigurationProducer.class).createConfigurationFromContext(context);
-    assertNotNull(fromContext);
-    assertInstanceOf(fromContext.getConfiguration(), ErlangApplicationConfiguration.class);
-    return (ErlangApplicationConfiguration) fromContext.getConfiguration();
+    return ConfigurationContext.getFromContext(dataContext, null);
   }
 
   // #1352: a remote node configuration whose debug node args were never set means no extra arguments
