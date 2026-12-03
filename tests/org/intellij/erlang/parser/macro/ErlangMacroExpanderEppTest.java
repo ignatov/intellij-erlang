@@ -225,6 +225,17 @@ public class ErlangMacroExpanderEppTest extends ErlangLightPlatformCodeInsightFi
     assertEquals("f ( ) -> \"f ( 'A' , 'a b' , x )\" .", form("-module(s).\n-define(S(X), ??X).\nf() -> ?S(f('A', 'a b', x)).\n", "f()"));
   }
 
+  /** #1918: ??X of a string with a real line break. epp (erlc -P): "\"a\\nb\"", a backslash and n, not a newline. */
+  public void testStringifyOfStringWithLineBreak() {
+    assertEquals("f ( ) -> \"\\\"a\\\\nb\\\"\" .", form("-module(s).\n-define(S(X), ??X).\nf() -> ?S(\"a\nb\").\n", "f()"));
+  }
+
+  /** #1918: ??X of strings with a real tab, \001 and DEL. epp (erlc -P): "\"a\\tb\"" and "\"a\\001\\db\"". */
+  public void testStringifyOfStringWithControlCharacters() {
+    assertEquals("f ( ) -> \"\\\"a\\\\tb\\\"\" .", form("-module(s).\n-define(S(X), ??X).\nf() -> ?S(\"a\tb\").\n", "f()"));
+    assertEquals("f ( ) -> \"\\\"a\\\\001\\\\db\\\"\" .", form("-module(s).\n-define(S(X), ??X).\nf() -> ?S(\"a\u0001\u007Fb\").\n", "f()"));
+  }
+
   /** -define(X foo) is badly formed for epp and defines nothing (probe d): ?X stays as it is. */
   public void testBadlyFormedDefineIsIgnored() {
     Expansion x = expand("-module(d).\n-define(X foo).\nf() -> ?X.\n");

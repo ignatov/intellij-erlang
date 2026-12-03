@@ -1913,12 +1913,28 @@ public final class ErlangMacroExpander {
     for (int i = 0; i < text.length(); i++) {
       char c = text.charAt(i);
       if (c == '"' || c == '\\') s.append('\\');
-      if (c == '\n') {
-        s.append("\\n");
+      String written = writtenControl(c);
+      if (written != null) {
+        s.append('\\').append(written);
         continue;
       }
       s.append(c);
     }
     return s.append('"').toString();
+  }
+
+  /** A raw control character of a token as io_lib:write_string writes it (a backslash and its escape), or null for other characters. */
+  private static @Nullable String writtenControl(char c) {
+    return switch (c) {
+      case '\n' -> "\\n";
+      case '\r' -> "\\r";
+      case '\t' -> "\\t";
+      case 0x0B -> "\\v";
+      case '\b' -> "\\b";
+      case '\f' -> "\\f";
+      case 0x1B -> "\\e";
+      case 0x7F -> "\\d";
+      default -> c < ' ' || c >= 0x80 && c < 0xA0 ? "\\" + (char)('0' + (c >> 6)) + (char)('0' + ((c >> 3) & 7)) + (char)('0' + (c & 7)) : null;
+    };
   }
 }

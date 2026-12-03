@@ -109,7 +109,7 @@ public final class ErlangMacroLayerCompletionContributor extends CompletionContr
       });
       // after the own module name the contributors offer the real file's functions only (from the index), not the
       // exported ones that expansions make (#1857): as addMadeNames does
-      ErlangQAtom moduleAtom = ErlangPsiImplUtil.getQAtom(PsiTreeUtil.getParentOfType(p.position, ErlangColonQualifiedExpression.class));
+      ErlangQAtom moduleAtom = moduleQualifier(p.position, PsiTreeUtil.getParentOfType(p.position, ErlangColonQualifiedExpression.class));
       if (moduleAtom != null && isOwnModule(moduleAtom, p.real)) addMadeFunctions(result, Made.of(p.copy), p.real, seenFunctions, true, false);
     }
     ourLastTotalNanos = System.nanoTime() - t0;
@@ -251,7 +251,7 @@ public final class ErlangMacroLayerCompletionContributor extends CompletionContr
     // after module: only that module's exports: the made functions only after this module's own name, and only the exported ones;
     // after a variable or another expression the main provider offers the file's functions, and the made ones with them
     ErlangColonQualifiedExpression qualified = PsiTreeUtil.getParentOfType(position, ErlangColonQualifiedExpression.class);
-    ErlangQAtom moduleAtom = ErlangPsiImplUtil.getQAtom(qualified);
+    ErlangQAtom moduleAtom = moduleQualifier(position, qualified);
     boolean ownModule = moduleAtom != null && isOwnModule(moduleAtom, real);
     // the main provider's condition, not the prefix-filtered results: Mod:sma offers the made small_order/0 (#1856)
     boolean afterExpression = qualified != null && moduleAtom == null && PsiTreeUtil.getParentOfType(position, ErlangClauseBody.class) != null;
@@ -299,6 +299,14 @@ public final class ErlangMacroLayerCompletionContributor extends CompletionContr
     PsiElement grandPa = parent == null ? null : parent.getParent();
     return grandPa instanceof ErlangExpression && PsiTreeUtil.getParentOfType(position, ErlangColonQualifiedExpression.class) == null &&
            PsiTreeUtil.getParentOfType(position, ErlangFunction.class) != null;
+  }
+
+  /** The module of {@code module:} or of {@code fun module:} (#1909) before the position, or null. */
+  private static @Nullable ErlangQAtom moduleQualifier(@NotNull PsiElement position, @Nullable ErlangColonQualifiedExpression qualified) {
+    ErlangFunExpression fun = PsiTreeUtil.getParentOfType(position, ErlangFunExpression.class);
+    ErlangModuleRef moduleRef = fun == null ? null : fun.getModuleRef();
+    if (moduleRef != null && (qualified == null || PsiTreeUtil.isAncestor(qualified, fun, true))) return moduleRef.getQAtom();
+    return ErlangPsiImplUtil.getQAtom(qualified);
   }
 
   /** The qualifier of {@code module:} is the name of the completion's own module. */
