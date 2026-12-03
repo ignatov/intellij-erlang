@@ -1651,7 +1651,7 @@ public final class ErlangMacroExpander {
 
     /** Scans the tokens of the frames until only the tokens of the floor frame (that no use took) are left. */
     List<Tok> rescan(Frames in, int depth) throws LimitException {
-      List<Tok> out = new ArrayList<>(in.size());
+      List<Tok> out = new ArrayList<>(in.aboveFloor());
       List<Tok> view = in.view();
       while (in.aboveFloor() > 0) {
         Tok t = view.get(0);
