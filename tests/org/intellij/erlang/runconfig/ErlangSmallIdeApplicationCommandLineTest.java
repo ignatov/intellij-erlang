@@ -16,6 +16,7 @@
 
 package org.intellij.erlang.runconfig;
 
+import com.intellij.execution.ExecutionException;
 import com.intellij.execution.configurations.GeneralCommandLine;
 import com.intellij.openapi.roots.ModuleRootManager;
 import org.intellij.erlang.application.ErlangApplicationConfiguration;
@@ -66,5 +67,19 @@ public class ErlangSmallIdeApplicationCommandLineTest extends ErlangLightPlatfor
     new ErlangApplicationRunningState(null, getModule(), configuration).setExePath(commandLine);
 
     assertEquals(JpsErlangSdkType.getByteCodeInterpreterExecutable(sdkHome).getAbsolutePath(), commandLine.getExePath());
+  }
+
+  public void testNoExternalToolsSdk() {
+    ErlangSdkForSmallIdes.setUpOrUpdateSdk(getProject(), "");
+    ErlangApplicationConfiguration configuration =
+      new ErlangApplicationConfiguration(getProject(), "app", ErlangApplicationRunConfigurationType.getInstance());
+    configuration.setModuleAndFunction("m f");
+    try {
+      new ErlangApplicationRunningState(null, getModule(), configuration).setExePath(new GeneralCommandLine());
+      fail("a missing Erlang SDK must stop the run");
+    }
+    catch (ExecutionException e) {
+      assertEquals("Erlang SDK path is not set in Settings | Erlang External Tools.", e.getMessage());
+    }
   }
 }
