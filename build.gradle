@@ -27,6 +27,8 @@ allprojects {
 
   dependencies {
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher:1.6.1'
+    // ErlangTestForkDirectories is a listener of the launcher.
+    testCompileOnly 'org.junit.platform:junit-platform-launcher:1.6.1'
     testImplementation 'org.junit.jupiter:junit-jupiter-api:5.6.3'
     testRuntimeOnly 'org.junit.jupiter:junit-jupiter-engine:5.6.3'
     testRuntimeOnly 'org.junit.vintage:junit-vintage-engine:5.6.3'
@@ -55,6 +57,7 @@ allprojects {
     }
     test {
       java.srcDir 'tests'
+      resources.srcDir 'testResources'
     }
   }
 
@@ -112,7 +115,13 @@ allprojects {
     ]
   }
 
+  // The test classes of `test` run in this many JVMs at once: half of the processors, or -PtestForks=N.
+  // The forks share the sandbox of the task, so each takes its own directories in it (ErlangTestForkDirectories).
+  def testForks = (providers.gradleProperty('testForks').orNull ?: Math.max(1, Runtime.runtime.availableProcessors().intdiv(2))) as int
+
   test {
+    maxParallelForks = testForks
+    systemProperty 'erlang.test.forks', testForks
     environment 'NO_FS_ROOTS_ACCESS_CHECK', 'true'
     useJUnitPlatform {
       exclude compilationPackages
