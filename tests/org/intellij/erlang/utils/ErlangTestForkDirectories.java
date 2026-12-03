@@ -22,9 +22,9 @@ import java.io.File;
 import java.util.List;
 
 /**
- * Gives each test JVM of a Gradle test task with several forks its own config, system and log directories.
+ * Gives each test JVM of a Gradle test task with several forks its own config, system, log and temporary directories.
  * The forks get the same sandbox of the task, where two IDEs at once would share the indices, the file system
- * caches, the settings and the log. The JUnit Platform launcher creates this listener before it loads a test class,
+ * caches, the settings, the log and the temporary files. The JUnit Platform launcher creates this listener before it loads a test class,
  * so the paths are set before the IDE reads them.
  */
 public final class ErlangTestForkDirectories implements TestExecutionListener {
@@ -36,6 +36,11 @@ public final class ErlangTestForkDirectories implements TestExecutionListener {
         if (path != null) {
           System.setProperty(property, path + File.separator + "fork-" + worker);
         }
+      }
+      // Tests count and delete what they find in the temporary directory.
+      File temp = new File(System.getProperty("java.io.tmpdir"), "erlang-test-fork-" + worker);
+      if (temp.isDirectory() || temp.mkdirs()) {
+        System.setProperty("java.io.tmpdir", temp.getPath());
       }
     }
   }
