@@ -196,6 +196,11 @@ public class ErlangMacroExpanderEppTest extends ErlangLightPlatformCodeInsightFi
     assertEquals("f ( ) -> [ 2 ] .", form("-module(k).\n-define(K(X), ?G).\n-define(G(Y), [Y]).\n-define(H(X), ?K(X)(2)).\nf() -> ?H(a).\n", "f()"));
   }
 
+  /** #1917: the same at the top level: ?G at the end of K's body takes the (3) after ?K(a). epp (erlc -E): [3]. */
+  public void testTopLevelBodyEndingWithAUseTakesTheArgumentsAfterIt() {
+    assertEquals("g ( ) -> [ 3 ] .", form("-module(k).\n-define(K(X), ?G).\n-define(G(Y), [Y]).\ng() -> ?K(a)(3).\n", "g()"));
+  }
+
   /** ??X of an argument with quoted atoms (probe s). epp: "f ( 'A' , 'a b' , x )". */
   public void testStringifyOfQuotedAtoms() {
     assertEquals("f ( ) -> \"f ( 'A' , 'a b' , x )\" .", form("-module(s).\n-define(S(X), ??X).\nf() -> ?S(f('A', 'a b', x)).\n", "f()"));
