@@ -159,10 +159,32 @@ public class ErlangMacroExpanderLimitsTest extends ErlangLightPlatformCodeInsigh
     assertEquals(Integer.valueOf(2), x.outcomes.get(Outcome.SUBSTITUTED));
   }
 
+  /**
+   * #1452: a use whose body ends with {@code ?} takes the macro name after it, and that macro the long list after the
+   * name: the form expands to a few tokens and is not over the cap.
+   */
+  public void testAFormWhoseLengthIsInAListAfterANameTakenByAUseIsNotOverTheCap() throws Exception {
+    String text = takenName(3_000);
+    assertEquals(0, ErlangMacroExpander.formsOverCap(text, new ErlangLexer(getProject()), 4000).length);
+    Expansion x = expandWithin(text, null);
+    assertNull(x.outcomes.get(Outcome.FORM_OVER_CAP));
+    assertEquals(Integer.valueOf(2), x.outcomes.get(Outcome.SUBSTITUTED));
+  }
+
   /** {@code t() -> foo?PAR, ?A(1)([x, ...]).} where {@code ?A(X)} expands to {@code ?B}, which takes the list. */
   public static String takenList(int n) {
-    StringBuilder sb = new StringBuilder("-module(p1).\n-export([t/0]).\n-define(A(X), ?B).\n-define(B(Y), ok).\n" +
-                                         "-define(PAR, ()).\nfoo() -> ok.\nt() -> foo?PAR, ?A(1)([");
+    return longList("-module(p1).\n-export([t/0]).\n-define(A(X), ?B).\n-define(B(Y), ok).\n" +
+                    "-define(PAR, ()).\nfoo() -> ok.\nt() -> foo?PAR, ?A(1)([", n);
+  }
+
+  /** {@code t() -> foo?PAR, ?A(1) B([x, ...]).} where {@code ?A(X)} expands to {@code ?}, which takes {@code B} and the list. */
+  public static String takenName(int n) {
+    return longList("-module(p3).\n-export([t/0]).\n-define(A(X), ?).\n-define(B(Y), ok).\n" +
+                    "-define(PAR, ()).\nfoo() -> ok.\nt() -> foo?PAR, ?A(1) B([", n);
+  }
+
+  private static String longList(String head, int n) {
+    StringBuilder sb = new StringBuilder(head);
     for (int i = 0; i < n; i++) sb.append(i == 0 ? "" : ", ").append("x");
     return sb.append("]).\n").toString();
   }

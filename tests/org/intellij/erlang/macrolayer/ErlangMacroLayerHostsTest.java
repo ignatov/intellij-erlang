@@ -201,6 +201,17 @@ public class ErlangMacroLayerHostsTest extends ErlangLightPlatformCodeInsightFix
     assertEquals(1, (int)inBackgroundWithIndicator(() -> ReferencesSearch.search(foo).findAll().size()));
   }
 
+  /**
+   * #1452: a use whose body ends with {@code ?} takes the name after it, and that macro the long list: the copy expands
+   * the form to a few tokens, and {@code foo} in {@code foo?PAR} still finds {@code foo/0}.
+   */
+  public void testALongListAfterANameTakenByAUseKeepsTheTokenReferences() throws Exception {
+    PsiFile f = myFixture.addFileToProject("h/p3.erl", ErlangMacroExpanderLimitsTest.takenName(3_000));
+    myFixture.configureFromExistingVirtualFile(f.getVirtualFile());
+    ErlangFunction foo = inBackgroundWithIndicator(() -> ((ErlangFile)f).getFunction("foo", 0));
+    assertEquals(1, (int)inBackgroundWithIndicator(() -> ReferencesSearch.search(foo).findAll().size()));
+  }
+
   private static String describe(List<PsiReference> refs) {
     StringBuilder sb = new StringBuilder();
     for (PsiReference r : refs) sb.append(r.getClass().getSimpleName()).append(r.getRangeInElement()).append(' ');

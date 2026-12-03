@@ -1033,9 +1033,9 @@ public final class ErlangMacroExpander {
 
     /**
      * The fewest significant tokens the form from..to can have once expanded: its tokens without those of every
-     * {@code ?}, the name after it, the argument list after the name and each list that follows it directly (to the
-     * end of the form without a closing {@code )}), which a substitution, with the rescan of the tokens after the use,
-     * may replace with nothing.
+     * {@code ?}, the name after it and each macro name and argument list that follows directly, in any order (a list
+     * without a closing {@code )} runs to the end of the form), which a substitution, with the rescan of the tokens
+     * after the use, may replace with nothing.
      */
     int leastExpandedTokens(int from, int to) {
       int removed = 0, covered = from - 1;
@@ -1046,13 +1046,21 @@ public final class ErlangMacroExpander {
         Name n = nameAt(q + 1, to);
         if (n != null) {
           last = n.last;
-          // its argument list, and each list right after it: a body that ends with a use takes the next one (#1917)
-          while (last + 1 <= to && st(last + 1) == ERL_PAR_LEFT) {
+          // its argument list, and each name and list right after it, in any order: a body that ends with a use takes
+          // the next list, and a body that ends with ? takes the next name (#1917)
+          while (last + 1 <= to) {
             if ((last & 1023) == 0) ProgressManager.checkCanceled();
-            ErlangMacroArgSplitter splitter = new ErlangMacroArgSplitter();
-            int i = last + 2;
-            while (i < to && splitter.next(st(i), stext(i)) != ErlangMacroArgSplitter.Step.CLOSE) i++;
-            last = Math.min(i, to);
+            if (st(last + 1) == ERL_PAR_LEFT) {
+              ErlangMacroArgSplitter splitter = new ErlangMacroArgSplitter();
+              int i = last + 2;
+              while (i < to && splitter.next(st(i), stext(i)) != ErlangMacroArgSplitter.Step.CLOSE) i++;
+              last = Math.min(i, to);
+            }
+            else {
+              Name next = nameAt(last + 1, to);
+              if (next == null) break;
+              last = next.last;
+            }
           }
         }
         if (last > covered) {
