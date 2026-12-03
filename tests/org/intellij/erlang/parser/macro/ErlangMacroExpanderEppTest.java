@@ -201,6 +201,11 @@ public class ErlangMacroExpanderEppTest extends ErlangLightPlatformCodeInsightFi
     assertEquals("f ( ) -> \"f ( 'A' , 'a b' , x )\" .", form("-module(s).\n-define(S(X), ??X).\nf() -> ?S(f('A', 'a b', x)).\n", "f()"));
   }
 
+  /** #1921: epp writes an atom in its canonical form, so ??X of 'abc' is "abc" (erlc -P, OTP 27). */
+  public void testStringifyDropsQuotesAtomDoesNotNeed() {
+    assertEquals("f ( ) -> \"f ( abc , b )\" .", form("-module(s).\n-define(S(X), ??X).\nf() -> ?S(f('abc', 'b')).\n", "f()"));
+  }
+
   /** -define(X foo) is badly formed for epp and defines nothing (probe d): ?X stays as it is. */
   public void testBadlyFormedDefineIsIgnored() {
     Expansion x = expand("-module(d).\n-define(X foo).\nf() -> ?X.\n");
