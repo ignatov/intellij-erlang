@@ -215,7 +215,9 @@ public class RebarEunitRunningState extends CommandLineState {
       configPsi.add(ErlangTermFileUtil.createForm(EUNIT_OPTS));
     } else {
       removeReportOptions(eunitOptsSections);
-      addEunitTeamcityReportOptions(project, eunitOptsSections.getFirst());
+      for (ErlangTupleExpression eunitOptsSection : eunitOptsSections) {
+        addEunitTeamcityReportOptions(project, eunitOptsSection);
+      }
     }
     return configPsi;
   }
