@@ -105,6 +105,26 @@ public class ErlangMacroExpanderLimitsTest extends ErlangLightPlatformCodeInsigh
   }
 
   /**
+   * #1917: one form with 20,000 uses that take arguments. Each use is scanned over the rest of the form, which must not
+   * cost memory or time in the length of that rest: the expansion ends within the bound, not out of memory.
+   */
+  public void testManyUsesWithArgumentsInOneForm() throws Exception {
+    int n = 20_000;
+    StringBuilder sb = new StringBuilder("-module(m).\n-define(P(X), {X}).\nf() -> [");
+    for (int i = 0; i < n; i++) sb.append(i == 0 ? "" : ", ").append("?P(").append(i).append(")");
+    sb.append("].\n");
+    Expansion x;
+    try {
+      x = expandWithin(sb.toString(), null);
+    }
+    catch (ExecutionException e) {
+      throw new AssertionError("the expansion failed: " + e.getCause(), e.getCause());
+    }
+    // each use is substituted until the token limit of the form, then the form is over the cap
+    assertEquals(n, x.outcomes.get(Outcome.FORM_OVER_CAP) + x.outcomes.get(Outcome.LIMIT_TOKENS));
+  }
+
+  /**
    * B3: a chain of 22 guarded headers, each including the next one twice. epp reads the guarded body of each header
    * once; the expander replays each header's directives a bounded number of times and has one definition per macro.
    */
