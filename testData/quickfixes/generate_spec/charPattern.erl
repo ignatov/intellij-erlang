@@ -1,0 +1,1 @@
+foo<caret>(C = $a) -> $b.
