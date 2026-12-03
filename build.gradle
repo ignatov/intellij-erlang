@@ -115,9 +115,11 @@ allprojects {
     ]
   }
 
-  // The test classes of `test` run in this many JVMs at once: one per processor, or -PtestForks=N.
+  // The test classes of `test` run in this many JVMs at once: half of the processors, or -PtestForks=N.
+  // On the 4-processor runners of CI two forks took 8 minutes where one took 10; four took 8.5, and a test that waits
+  // for a process timed out on Windows.
   // The forks share the sandbox of the task, so each takes its own directories in it (ErlangTestForkDirectories).
-  def testForks = (providers.gradleProperty('testForks').orNull ?: Runtime.runtime.availableProcessors()) as int
+  def testForks = (providers.gradleProperty('testForks').orNull ?: Math.max(1, Runtime.runtime.availableProcessors().intdiv(2))) as int
 
   test {
     maxParallelForks = testForks
