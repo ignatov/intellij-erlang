@@ -497,6 +497,31 @@ public final class ErlangMacroExpander {
     return expand(text, base, formCap, null);
   }
 
+  /**
+   * The source forms of the text that {@link #expand} never expands with this cap, whatever the macros they use expand
+   * to: forms that are over the cap even when each use, with its argument list, expands to nothing. Pairs of start and
+   * end offsets, in order. Checks for cancellation.
+   */
+  public static int @NotNull [] formsOverCap(@NotNull CharSequence text, @NotNull Lexer base, int formCap) {
+    Base b = Base.lex(base, text, 0, text.length(), 0);
+    Run run = new Run(b, formCap, null);
+    int[] r = new int[0];
+    int n = 0;
+    int p = 0;
+    while (p < run.sigCount) {
+      ProgressManager.checkCanceled();
+      int formEnd = p;
+      while (formEnd < run.sigCount - 1 && !run.isFormEnd(formEnd)) formEnd++;
+      if (formEnd - p + 1 > formCap && run.leastExpandedTokens(p, formEnd) > formCap) {
+        if (n == r.length) r = Arrays.copyOf(r, Math.max(4, n * 2));
+        r[n++] = b.start[run.sig[p]];
+        r[n++] = b.end[run.sig[formEnd]];
+      }
+      p = formEnd + 1;
+    }
+    return Arrays.copyOf(r, n);
+  }
+
   /** Expands the text with the macros of the included headers ({@code resolver} null: same-file macros only). */
   public static @NotNull Expansion expand(@NotNull CharSequence text, @NotNull Lexer base, int formCap,
                                           @Nullable IncludeResolver resolver) {
@@ -1004,6 +1029,36 @@ public final class ErlangMacroExpander {
         return new Name(stext(p + 1), p + 2);
       }
       return null;
+    }
+
+    /**
+     * The fewest significant tokens the form from..to can have once expanded: its tokens without those of every
+     * {@code ?}, the name after it and the argument list after the name (to the end of the form without a closing
+     * {@code )}), which a substitution may replace with nothing.
+     */
+    int leastExpandedTokens(int from, int to) {
+      int removed = 0, covered = from - 1;
+      for (int q = from; q <= to; q++) {
+        if ((q & 1023) == 0) ProgressManager.checkCanceled();
+        if (st(q) != ERL_QMARK) continue;
+        int last = q;
+        Name n = nameAt(q + 1, to);
+        if (n != null) {
+          last = n.last;
+          if (last + 1 <= to && st(last + 1) == ERL_PAR_LEFT) {
+            ErlangMacroArgSplitter splitter = new ErlangMacroArgSplitter();
+            int i = last + 2;
+            while (i < to && splitter.next(st(i), stext(i)) != ErlangMacroArgSplitter.Step.CLOSE) i++;
+            last = Math.min(i, to);
+          }
+        }
+        if (last > covered) {
+          removed += last - Math.max(q - 1, covered);
+          covered = last;
+        }
+        q = Math.max(q, covered); // a use inside an argument list is part of the outer use, as in the expander
+      }
+      return to - from + 1 - removed;
     }
 
     boolean isFormEnd(int p) {

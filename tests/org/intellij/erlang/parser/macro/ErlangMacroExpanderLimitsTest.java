@@ -125,6 +125,29 @@ public class ErlangMacroExpanderLimitsTest extends ErlangLightPlatformCodeInsigh
   }
 
   /**
+   * #1452: the forms over the cap whatever their macros expand to. A form whose length is in the argument list of a use
+   * may expand to a few tokens and is not one of them; a form whose length is outside its uses is, and the expander
+   * finds it over the cap too.
+   */
+  public void testFormsOverCapWhateverTheMacrosExpandTo() throws Exception {
+    StringBuilder sb = new StringBuilder("-module(m).\n-define(M(X), ok).\n-define(PAR, ()).\nfoo() -> ok.\na() -> ?M([");
+    for (int i = 0; i < 3_000; i++) sb.append(i == 0 ? "" : ", ").append("x");
+    sb.append("]).\n");
+    int start = sb.length();
+    sb.append("b() -> foo?PAR, [");
+    for (int i = 0; i < 3_000; i++) sb.append(i == 0 ? "" : ", ").append("x");
+    sb.append("].\nc() -> ?M(1).\n");
+    String text = sb.toString();
+    int[] over = ErlangMacroExpander.formsOverCap(text, new ErlangLexer(getProject()), 4000);
+    assertEquals(2, over.length);
+    assertEquals(start, over[0]);
+    assertEquals(text.indexOf("].\nc()") + 2, over[1]);
+    Expansion x = expandWithin(text, null);
+    assertEquals(Integer.valueOf(1), x.outcomes.get(Outcome.FORM_OVER_CAP));
+    assertEquals(Integer.valueOf(2), x.outcomes.get(Outcome.SUBSTITUTED));
+  }
+
+  /**
    * B3: a chain of 22 guarded headers, each including the next one twice. epp reads the guarded body of each header
    * once; the expander replays each header's directives a bounded number of times and has one definition per macro.
    */
