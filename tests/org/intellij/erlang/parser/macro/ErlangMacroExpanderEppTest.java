@@ -97,6 +97,13 @@ public class ErlangMacroExpanderEppTest extends ErlangLightPlatformCodeInsightFi
     assertEquals("j ( Y ) -> [ Y , 1 ] .", form("-module(p2).\n-define(T(X), [??Y, X]).\nj(Y) -> ?T(1).\n", "j(Y)"));
   }
 
+  /** #1920: ??a of an atom is rejected by epp ("illegal macro call '?'?''", erlc OTP 27): the form stays ?S. */
+  public void testStringifyOfAnAtomIsRejected() {
+    Expansion x = expand("-module(a1).\n-define(a, 1).\n-define(S, ??a).\nf() -> ?S.\n");
+    assertEquals("f ( ) -> ? S .", form(x, "f()"));
+    assertNull(x.outcomes.get(ErlangMacroExpander.Outcome.SUBSTITUTED));
+  }
+
   private static final String[] PREDEFINED = {"MODULE", "MODULE_STRING", "FILE", "LINE", "MACHINE", "BEAM", "OTP_RELEASE",
     "FEATURE_AVAILABLE", "FEATURE_ENABLED", "FUNCTION_NAME", "FUNCTION_ARITY", "BASE_MODULE", "BASE_MODULE_STRING"};
 
