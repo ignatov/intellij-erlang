@@ -18,7 +18,11 @@ package org.intellij.erlang.runconfig;
 
 import com.intellij.execution.ExecutionException;
 import com.intellij.execution.configurations.GeneralCommandLine;
+import com.intellij.openapi.application.ApplicationManager;
+import com.intellij.openapi.projectRoots.JavaSdk;
+import com.intellij.openapi.projectRoots.ProjectJdkTable;
 import com.intellij.openapi.projectRoots.Sdk;
+import com.intellij.openapi.projectRoots.SdkModificator;
 import com.intellij.openapi.roots.ModuleRootManager;
 import com.intellij.openapi.roots.ModuleRootModificationUtil;
 import com.intellij.testFramework.LightProjectDescriptor;
@@ -30,6 +34,7 @@ import org.intellij.erlang.sdk.ErlangSdkRelease;
 import org.intellij.erlang.sdk.ErlangSdkType;
 import org.intellij.erlang.utils.ErlangLightPlatformCodeInsightFixtureTestCase;
 
+import java.io.File;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.util.List;
@@ -111,6 +116,35 @@ public class ErlangApplicationCommandLineTest extends ErlangLightPlatformCodeIns
     }
     finally {
       ModuleRootModificationUtil.setModuleSdk(getModule(), originalSdk);
+    }
+  }
+
+  // #1932: the home of a JDK has no bin/erl, so a module SDK of another type must not be taken as the Erlang home
+  public void testModuleWithJdk() throws Exception {
+    ErlangApplicationConfiguration configuration =
+      new ErlangApplicationConfiguration(getProject(), "app", ErlangApplicationRunConfigurationType.getInstance());
+    configuration.setModuleAndFunction("m f");
+    Sdk originalSdk = ModuleRootManager.getInstance(getModule()).getSdk();
+    Sdk jdk = ProjectJdkTable.getInstance().createSdk("mock jdk", JavaSdk.getInstance());
+    SdkModificator modificator = jdk.getSdkModificator();
+    modificator.setHomePath(new File("testData/mockSdk-R15B02/").getAbsolutePath());
+    ApplicationManager.getApplication().runWriteAction(() -> {
+      modificator.commitChanges();
+      ProjectJdkTable.getInstance().addJdk(jdk);
+    });
+    ModuleRootModificationUtil.setModuleSdk(getModule(), jdk);
+    try {
+      assertSame(jdk, ModuleRootManager.getInstance(getModule()).getSdk());
+      getCommandParameters(new ErlangApplicationRunningState(null, getModule(), configuration));
+      fail("a module SDK that is not an Erlang SDK must stop the run");
+    }
+    catch (InvocationTargetException e) {
+      assertInstanceOf(e.getCause(), ExecutionException.class);
+      assertEquals("Invalid module SDK.", e.getCause().getMessage());
+    }
+    finally {
+      ModuleRootModificationUtil.setModuleSdk(getModule(), originalSdk);
+      ApplicationManager.getApplication().runWriteAction(() -> ProjectJdkTable.getInstance().removeJdk(jdk));
     }
   }
 
