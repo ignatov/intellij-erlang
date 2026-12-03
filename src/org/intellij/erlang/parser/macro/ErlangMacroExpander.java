@@ -196,6 +196,8 @@ public final class ErlangMacroExpander {
      */
     public @Nullable String circularMacro;
     public int circularStart = -1, circularEnd = -1;
+    /** #1920: the source range of a use whose expansion keeps a '??' (epp: "illegal macro call"), else -1. */
+    public int illegalCallStart = -1, illegalCallEnd = -1;
 
     Form(int srcStart, int srcEnd) {
       this.srcStart = srcStart;
@@ -1098,6 +1100,11 @@ public final class ErlangMacroExpander {
               q = u.last;
             }
             else if (r == Outcome.AMBIGUOUS) ambiguous = true;
+            if (r == Outcome.ILLEGAL_CALL && !inBranch && form.illegalCallStart < 0) {
+              // #1920: epp's "illegal macro call", reported on the use by the expansion-error pass
+              form.illegalCallStart = b.start[sig[q]];
+              form.illegalCallEnd = illegalCallEnd;
+            }
             if (r == Outcome.LIMIT_RECURSION && !inBranch && form.circularMacro == null) {
               // round 6 (next), item 5: epp's "circular macro", reported on the use by the expansion-error pass
               form.circularMacro = circularMacro;
@@ -1567,6 +1574,7 @@ public final class ErlangMacroExpander {
         if (useRejected) {
           // a '??' left in the expansion: epp says "illegal macro call"
           count(Outcome.ILLEGAL_CALL);
+          illegalCallEnd = b.end[sig[last]];
           return Outcome.ILLEGAL_CALL;
         }
         if (formSubstitutedTokens + result.size() > MAX_TOKENS_PER_FORM) throw new LimitException(Outcome.LIMIT_TOKENS);
@@ -1588,6 +1596,8 @@ public final class ErlangMacroExpander {
     /** Round 6 (next): the last use that {@link #handleUse} refused as circular, and the macro of the cycle. */
     @Nullable String circularMacro;
     int circularStart, circularEnd;
+    /** The end of the last use that {@link #handleUse} rejected as an illegal macro call. */
+    int illegalCallEnd;
 
     /**
      * The expansion of a use, as epp's expand_macros does it: the raw argument tokens are put in place of the parameters

@@ -47,6 +47,20 @@ public class ErlangMacroLayerEppErrorsTest extends ErlangLightPlatformCodeInsigh
                  problems("c5.erl", "-module(c5).\n-export([f/0]).\n-define(A, ?B).\n-define(B, ?A).\nf() -> ?A.\n"));
   }
 
+  /** #1920: erlc "illegal macro call '?'?''" on the use of a body with ??a (a1.erl:5:9); the form is not expanded. */
+  public void testIllegalMacroCall() throws Exception {
+    assertEquals(List.of("5:?S The expansion of ?S is not valid Erlang: illegal macro call '?'?''"),
+                 problems("a1.erl", "-module(a1).\n-export([f/0]).\n-define(a, 1).\n-define(S, ??a).\nf() -> ?S.\n"));
+  }
+
+  /** #1920: the same with another, valid use before it in the form, and through a nested macro. */
+  public void testIllegalMacroCallAfterAValidUse() throws Exception {
+    assertEquals(List.of("5:?S The expansion of ?S is not valid Erlang: illegal macro call '?'?''",
+                         "6:?T The expansion of ?T is not valid Erlang: illegal macro call '?'?''"),
+                 problems("a2.erl", "-module(a2).\n-export([f/0, g/0]).\n-define(S, ??a).\n-define(K, 1). -define(T, ?S).\n" +
+                                    "f() -> ?K + ?S.\ng() -> ?T.\n"));
+  }
+
   /** 5.2: a map field macro used outside a map (erlc mq.erl:5:21 "syntax error before: '=>'"). */
   public void testMapAssociationOutsideAMap() throws Exception {
     List<String> p = problems("mq.erl", "-module(mq).\n-export([f/1]).\n-define(A, a => 1).\n-define(ID(Y), Y).\nf(X) -> _ = X, ?ID(?A).\n");
