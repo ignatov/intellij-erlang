@@ -29,6 +29,7 @@ import com.intellij.openapi.util.JDOMUtil;
 import com.intellij.openapi.projectRoots.Sdk;
 import com.intellij.psi.PsiElement;
 import com.intellij.psi.impl.source.PsiFileImpl;
+import com.intellij.psi.util.PsiTreeUtil;
 import com.intellij.testFramework.MapDataContext;
 import com.intellij.testFramework.LightProjectDescriptor;
 import com.intellij.testFramework.fixtures.DefaultLightProjectDescriptor;
@@ -39,6 +40,7 @@ import org.intellij.erlang.application.ErlangApplicationRunningState;
 import org.intellij.erlang.debugger.remote.ErlangRemoteDebugRunConfiguration;
 import org.intellij.erlang.debugger.remote.ErlangRemoteDebugRunConfigurationType;
 import org.intellij.erlang.debugger.remote.ErlangRemoteDebugRunningState;
+import org.intellij.erlang.psi.ErlangFunction;
 import org.intellij.erlang.sdk.ErlangSdkRelease;
 import org.intellij.erlang.sdk.ErlangSdkType;
 import org.intellij.erlang.utils.ErlangLightPlatformCodeInsightFixtureTestCase;
@@ -178,6 +180,35 @@ public class ErlangRunConfigurationArgumentsTest extends ErlangLightPlatformCode
     ErlangApplicationConfiguration configuration = createConfigurationAtCaret();
     assertEquals("m.a\\nb", configuration.getName());
     assertEquals("m 'a\\nb'", configuration.getModuleAndFunction());
+  }
+
+  // #1935: in the Structure view the context element is the function itself, not a leaf inside it.
+  public void testConfigurationFromFunctionElementIsRecognised() {
+    myFixture.configureByText("m.erl", """
+      -module(m).
+      -export([f/0]).
+      <caret>f() -> ok.
+      """);
+    PsiElement leaf = myFixture.getFile().findElementAt(myFixture.getCaretOffset());
+    ErlangFunction function = PsiTreeUtil.getParentOfType(leaf, ErlangFunction.class);
+    assertNotNull(function);
+    ConfigurationContext context = createContext(function);
+    ErlangApplicationRunConfigurationProducer producer =
+      RunConfigurationProducer.getInstance(ErlangApplicationRunConfigurationProducer.class);
+    ConfigurationFromContext fromContext = producer.createConfigurationFromContext(context);
+    assertNotNull(fromContext);
+    ErlangApplicationConfiguration configuration = (ErlangApplicationConfiguration) fromContext.getConfiguration();
+    assertEquals("m f", configuration.getModuleAndFunction());
+    assertTrue(producer.isConfigurationFromContext(configuration, context));
+  }
+
+  private ConfigurationContext createContext(PsiElement element) {
+    MapDataContext dataContext = new MapDataContext();
+    dataContext.put(CommonDataKeys.PROJECT, getProject());
+    dataContext.put(PlatformCoreDataKeys.MODULE, getModule());
+    dataContext.put(CommonDataKeys.PSI_ELEMENT, element);
+    dataContext.put(Location.DATA_KEY, PsiLocation.fromPsiElement(element));
+    return ConfigurationContext.getFromContext(dataContext, null);
   }
 
   private String getEval(ErlangApplicationConfiguration configuration) throws ExecutionException {
