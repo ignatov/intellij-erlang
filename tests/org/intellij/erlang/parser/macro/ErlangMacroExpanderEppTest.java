@@ -225,6 +225,17 @@ public class ErlangMacroExpanderEppTest extends ErlangLightPlatformCodeInsightFi
     assertEquals("f ( ) -> \"f ( 'A' , 'a b' , x )\" .", form("-module(s).\n-define(S(X), ??X).\nf() -> ?S(f('A', 'a b', x)).\n", "f()"));
   }
 
+  /** #1921: epp writes an atom in its canonical form, so ??X of 'abc' is "abc" (erlc -P, OTP 27). */
+  public void testStringifyDropsQuotesAtomDoesNotNeed() {
+    assertEquals("f ( ) -> \"f ( abc , b )\" .", form("-module(s).\n-define(S(X), ??X).\nf() -> ?S(f('abc', 'b')).\n", "f()"));
+  }
+
+  /** #1921: reserved words and atoms that do not start with a lowercase letter keep their quotes; Latin-1 letters are name characters (erlc -P, OTP 27). */
+  public void testStringifyKeepsQuotesAtomNeeds() {
+    assertEquals("f ( ) -> \"f ( 'maybe' , 'else' , 'cond' , a@B_1 , \u00DFb , a\u00C0 , 'a\u00D7' , '_a' )\" .",
+                 form("-module(s).\n-define(S(X), ??X).\nf() -> ?S(f('maybe', 'else', 'cond', 'a@B_1', '\u00DFb', 'a\u00C0', 'a\u00D7', '_a')).\n", "f()"));
+  }
+
   /** #1918: ??X of a string with a real line break. epp (erlc -P): "\"a\\nb\"", a backslash and n, not a newline. */
   public void testStringifyOfStringWithLineBreak() {
     assertEquals("f ( ) -> \"\\\"a\\\\nb\\\"\" .", form("-module(s).\n-define(S(X), ??X).\nf() -> ?S(\"a\nb\").\n", "f()"));

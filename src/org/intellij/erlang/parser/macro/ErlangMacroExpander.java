@@ -1902,7 +1902,9 @@ public final class ErlangMacroExpander {
       Tok t = arg.get(i);
       if (t.type == ERL_SINGLE_QUOTE && i + 2 < arg.size() && arg.get(i + 2).type == ERL_SINGLE_QUOTE) {
         if (!text.isEmpty()) text.append(' ');
-        text.append('\'').append(arg.get(i + 1).text).append('\'');
+        String name = arg.get(i + 1).text;
+        if (atomNeedsQuotes(name)) text.append('\'').append(name).append('\'');
+        else text.append(name);
         i += 2;
         continue;
       }
@@ -1921,6 +1923,27 @@ public final class ErlangMacroExpander {
       s.append(c);
     }
     return s.append('"').toString();
+  }
+
+  private static final Set<String> RESERVED_WORDS = Set.of(
+    "after", "and", "andalso", "band", "begin", "bnot", "bor", "bsl", "bsr", "bxor", "case", "catch", "cond", "div", "else",
+    "end", "fun", "if", "let", "maybe", "not", "of", "or", "orelse", "receive", "rem", "try", "when", "xor");
+
+  /**
+   * Whether epp writes the atom with this text between quotes, as {@code io_lib:write_atom} decides.
+   * Text with an escape sequence keeps its quotes.
+   */
+  private static boolean atomNeedsQuotes(String name) {
+    if (name.isEmpty() || RESERVED_WORDS.contains(name)) return true;
+    char first = name.charAt(0);
+    if (!(first >= 'a' && first <= 'z' || first >= '\u00DF' && first <= '\u00FF' && first != '\u00F7')) return true;
+    for (int i = 1; i < name.length(); i++) {
+      char c = name.charAt(i);
+      boolean nameChar = c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '_' || c == '@' ||
+                         c >= '\u00C0' && c <= '\u00FF' && c != '\u00D7' && c != '\u00F7';
+      if (!nameChar) return true;
+    }
+    return false;
   }
 
   /** A raw control character of a token as io_lib:write_string writes it (a backslash and its escape), or null for other characters. */
