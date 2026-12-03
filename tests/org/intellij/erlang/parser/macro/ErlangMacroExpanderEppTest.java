@@ -1,5 +1,6 @@
 package org.intellij.erlang.parser.macro;
 
+import com.intellij.openapi.util.TextRange;
 import com.intellij.psi.TokenType;
 import com.intellij.psi.tree.IElementType;
 import org.intellij.erlang.ErlangParserDefinition;
@@ -199,6 +200,24 @@ public class ErlangMacroExpanderEppTest extends ErlangLightPlatformCodeInsightFi
   /** #1917: the same at the top level: ?G at the end of K's body takes the (3) after ?K(a). epp (erlc -E): [3]. */
   public void testTopLevelBodyEndingWithAUseTakesTheArgumentsAfterIt() {
     assertEquals("g ( ) -> [ 3 ] .", form("-module(k).\n-define(K(X), ?G).\n-define(G(Y), [Y]).\ng() -> ?K(a)(3).\n", "g()"));
+  }
+
+  /** #1917: the use covers the arguments it took, which are expanded with it; a later use is its own. epp: [m], m. */
+  public void testTopLevelUseCoversTheArgumentsItTakes() {
+    String text = "-module(k).\n-define(K(X), ?G).\n-define(G(Y), [Y]).\n-define(M, m).\ng() -> ?K(a)(?M), ?M.\n";
+    Expansion x = expand(text);
+    assertEquals("g ( ) -> [ m ] , m .", form(x, "g()"));
+    Form f = x.formAtSource(text.indexOf("g()"));
+    assertTrue(f.complete);
+    assertEquals(2, f.substitutedUses);
+    int use = text.indexOf("?K");
+    assertEquals(TextRange.create(use, text.indexOf(", ?M")),
+                 x.useSourceRange(x.text.indexOf("[", f.expStart) + 1));
+  }
+
+  /** #1917: a body whose last macro takes no arguments leaves the list after the use in the text. epp: [x](3). */
+  public void testTopLevelBodyEndingWithAUseWithoutParametersLeavesTheArguments() {
+    assertEquals("g ( ) -> [ x ] ( 3 ) .", form("-module(k).\n-define(K(X), ?G).\n-define(G, [x]).\ng() -> ?K(a)(3).\n", "g()"));
   }
 
   /** ??X of an argument with quoted atoms (probe s). epp: "f ( 'A' , 'a b' , x )". */

@@ -1560,7 +1560,29 @@ public final class ErlangMacroExpander {
         args = null;
       }
       try {
-        List<Tok> result = expand(def, args, 1);
+        List<Tok> result;
+        if (args == null) result = expand(def, null, 1);
+        else {
+          // as in epp, the result is scanned again together with the tokens after the use: a body that ends with ?M
+          // takes the arguments that follow the use in the form (#1917)
+          tick(1 + def.body.size());
+          checkUses(def.name, def.arity);
+          int from = last + 1;
+          List<Tok> rest = new AbstractList<>() {
+            @Override
+            public Tok get(int i) {
+              return tokAt(from + i, SRC_ARGUMENT);
+            }
+
+            @Override
+            public int size() {
+              return formEnd - from + 1;
+            }
+          };
+          Frames in = new Frames(rest, substitute(def, args));
+          result = rescan(in, 1);
+          last += rest.size() - in.size();
+        }
         if (formSubstitutedTokens + result.size() > MAX_TOKENS_PER_FORM) throw new LimitException(Outcome.LIMIT_TOKENS);
         formSubstitutedTokens += result.size();
         count(Outcome.SUBSTITUTED);
@@ -1624,10 +1646,14 @@ public final class ErlangMacroExpander {
      * a use without arguments is expanded alone first.
      */
     List<Tok> rescan(List<Tok> tokens, int depth) throws LimitException {
-      Frames in = new Frames(tokens);
-      List<Tok> out = new ArrayList<>(tokens.size());
+      return rescan(new Frames(List.of(), tokens), depth);
+    }
+
+    /** Scans the tokens of the frames until only the tokens of the floor frame (that no use took) are left. */
+    List<Tok> rescan(Frames in, int depth) throws LimitException {
+      List<Tok> out = new ArrayList<>(in.size());
       List<Tok> view = in.view();
-      while (in.size() > 0) {
+      while (in.aboveFloor() > 0) {
         Tok t = view.get(0);
         if (t.type == ERL_QMARK && view.size() > 1 && view.get(1).type == ERL_QMARK) {
           add(out, t);
@@ -1734,13 +1760,23 @@ public final class ErlangMacroExpander {
     private final List<List<Tok>> myLists = new ArrayList<>();
     private int[] myPos = new int[8];
     private int mySize;
+    private final List<Tok> myFloor;
 
-    Frames(List<Tok> first) {
+    /** The floor is scanned after the first tokens; it is read only as far as a use there takes its tokens. */
+    Frames(List<Tok> floor, List<Tok> first) {
+      myFloor = floor;
+      push(floor);
       push(first);
     }
 
     int size() {
       return mySize;
+    }
+
+    /** The tokens still to scan that are not in the floor frame. */
+    int aboveFloor() {
+      if (myLists.isEmpty() || myLists.get(0) != myFloor) return mySize;
+      return mySize - (myFloor.size() - myPos[0]);
     }
 
     void push(List<Tok> tokens) {
