@@ -24,6 +24,8 @@ import com.intellij.util.IncorrectOperationException;
 import com.intellij.util.SmartList;
 import org.intellij.erlang.ErlangParserDefinition;
 import org.intellij.erlang.ErlangTypes;
+import org.intellij.erlang.parser.ErlangLexer;
+import org.intellij.erlang.parser.macro.ErlangMacroExpander;
 import org.intellij.erlang.parser.macro.ErlangMacroExpander.Form;
 import org.intellij.erlang.psi.*;
 import org.intellij.erlang.psi.impl.ErlangElementFactory;
@@ -45,7 +47,8 @@ import java.util.List;
  * <p>
  * Candidates (structure only, no copy): the name of a standalone atom (the main tree's atom reference resolves to
  * nothing), and a bare atom or variable token (no element of its own) that is not the name of a bare macro use. Only
- * in a top-level form with a use of a visible macro, outside {@code -define}. The copy is asked only when the reference
+ * in a top-level form with a use of a visible macro, outside {@code -define}, and not in a form of the source that is
+ * over the cap whatever its macros expand to. The copy is asked only when the reference
  * is resolved and the round-5 gate sends the form to the copy, through the same entry point and refusal rules as the
  * other questions of the layer.
  */
@@ -67,6 +70,9 @@ public final class ErlangMacroLayerTokenReference extends PsiPolyVariantReferenc
     if (!ErlangMacroLayer.isEnabled() || ErlangMacroLayer.noReadAccess()) return PsiReference.EMPTY_ARRAY;
     if (host instanceof ErlangAtom) return references(host); // one leaf at most
     if (!ErlangMacroLayerHosts.mayHostToken(host)) return PsiReference.EMPTY_ARRAY;
+    // the file is asked at every occurrence of a search: without a candidate (all of them in forms over the cap) it
+    // answers no before the questions to the table
+    if (host instanceof PsiFile f && fileCandidates(f).isEmpty()) return PsiReference.EMPTY_ARRAY;
     // without a layer file (dumb mode, a header, a copy) every token of the host is answered no
     ErlangFile file = ErlangMacroLayer.layerFile(host);
     if (file == null) return PsiReference.EMPTY_ARRAY;
@@ -87,9 +93,12 @@ public final class ErlangMacroLayerTokenReference extends PsiPolyVariantReferenc
   }
 
   private static PsiReference @NotNull [] references(@NotNull PsiElement host) {
-    List<PsiElement> leaves = host instanceof PsiFile file
-                              ? CachedValuesManager.getCachedValue(file, () -> CachedValueProvider.Result.create(candidates(file), file))
-                              : candidates(host);
+    List<PsiElement> leaves;
+    if (host instanceof PsiFile file) leaves = fileCandidates(file);
+    else {
+      PsiElement hostForm = host instanceof ErlangAtom ? null : ErlangMacroLayer.topForm(host);
+      leaves = hostForm != null && inFormOverCap(hostForm) ? List.of() : candidates(host);
+    }
     if (leaves.isEmpty()) return PsiReference.EMPTY_ARRAY;
     List<PsiReference> r = new SmartList<>();
     PsiElement lastForm = null;
@@ -102,9 +111,38 @@ public final class ErlangMacroLayerTokenReference extends PsiPolyVariantReferenc
         lastForm = form;
         lastAnswer = inFormWithUse(leaf, form);
       }
-      if (lastAnswer) r.add(new ErlangMacroLayerTokenReference(host, leaf));
+      // an atom is asked often, and alone: the check of its form's size comes last, only for an atom that may get one
+      if (lastAnswer && (!(host instanceof ErlangAtom) || !inFormOverCap(form))) r.add(new ErlangMacroLayerTokenReference(host, leaf));
     }
     return r.isEmpty() ? PsiReference.EMPTY_ARRAY : r.toArray(PsiReference.EMPTY_ARRAY);
+  }
+
+  private static @NotNull List<PsiElement> fileCandidates(@NotNull PsiFile file) {
+    return CachedValuesManager.getCachedValue(file, () -> CachedValueProvider.Result.create(
+      candidates(file), file, ProjectRootManager.getInstance(file.getProject())));
+  }
+
+  /**
+   * The top-level element lies in a form of the source that the copy never expands, whatever its macros expand to: the
+   * form is over the cap. The copy never answers there, and a long list after a bare use made one reference per
+   * element, resolved at every occurrence of a search (#1452). Depends on the text only (and on the lexer, which
+   * follows the SDK).
+   */
+  private static boolean inFormOverCap(@Nullable PsiElement form) {
+    PsiFile file = form == null ? null : form.getContainingFile();
+    if (file == null) return false;
+    int[] ranges = CachedValuesManager.getCachedValue(file, () -> CachedValueProvider.Result.create(
+      ErlangMacroExpander.formsOverCap(file.getText(), new ErlangLexer(file.getProject()), ErlangMacroLayer.formCap()),
+      file, ProjectRootManager.getInstance(file.getProject())));
+    if (ranges.length == 0) return false;
+    TextRange range = form.getTextRange();
+    int lo = 0, hi = ranges.length / 2;
+    while (lo < hi) {
+      int mid = (lo + hi) >>> 1;
+      if (ranges[2 * mid + 1] <= range.getStartOffset()) lo = mid + 1;
+      else hi = mid;
+    }
+    return lo < ranges.length / 2 && ranges[2 * lo] <= range.getStartOffset() && range.getEndOffset() <= ranges[2 * lo + 1];
   }
 
   /**
@@ -139,7 +177,13 @@ public final class ErlangMacroLayerTokenReference extends PsiPolyVariantReferenc
     ASTNode node = host.getNode();
     if (node == null || !hasForeignChild(node)) return List.of();
     List<ASTNode> seq = new ArrayList<>();
-    collect(node, seq, false);
+    if (host instanceof PsiFile) {
+      for (ASTNode c = node.getFirstChildNode(); c != null; c = c.getTreeNext()) {
+        if (!SKIPPED.contains(c.getElementType()) && inFormOverCap(c.getPsi())) seq.add(null);
+        else collectChild(c, seq, false, true);
+      }
+    }
+    else collect(node, seq, false);
     List<PsiElement> r = new SmartList<>();
     for (int i = 0; i < seq.size(); i++) {
       ASTNode n = seq.get(i);
@@ -216,14 +260,16 @@ public final class ErlangMacroLayerTokenReference extends PsiPolyVariantReferenc
   private static void collect(@NotNull ASTNode node, @NotNull List<ASTNode> out, boolean foreign) {
     boolean ownNames = !(node.getPsi() instanceof ErlangAtom) && !(node.getPsi() instanceof ErlangQVar) &&
                        !(node.getPsi() instanceof ErlangMacrosName);
-    for (ASTNode c = node.getFirstChildNode(); c != null; c = c.getTreeNext()) {
-      IElementType t = c.getElementType();
-      if (c.getFirstChildNode() == null && !isForeign(t)) {
-        if (!SKIPPED.contains(t) && c.getTextLength() > 0) out.add(ownNames || foreign ? c : null);
-      }
-      else if (isForeign(t)) collect(c, out, true);
-      else out.add(null);
+    for (ASTNode c = node.getFirstChildNode(); c != null; c = c.getTreeNext()) collectChild(c, out, foreign, ownNames);
+  }
+
+  private static void collectChild(@NotNull ASTNode c, @NotNull List<ASTNode> out, boolean foreign, boolean ownNames) {
+    IElementType t = c.getElementType();
+    if (c.getFirstChildNode() == null && !isForeign(t)) {
+      if (!SKIPPED.contains(t) && c.getTextLength() > 0) out.add(ownNames || foreign ? c : null);
     }
+    else if (isForeign(t)) collect(c, out, true);
+    else out.add(null);
   }
 
   /**
