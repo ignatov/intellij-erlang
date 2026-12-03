@@ -39,12 +39,14 @@
     <change-notes>
         <![CDATA[
             <ul>
-              <li>Completion after the module's own name in a clause with a fragment macro now offers exported functions that macros define (<a href="https://github.com/ignatov/intellij-erlang/pull/1869">#1869</a>)</li>
-              <li>Code completion after fun module: with nothing typed now lists the functions that module exports (<a href="https://github.com/ignatov/intellij-erlang/pull/1867">#1867</a>)</li>
-              <li>Inspect in the Erlang debugger now shows the elements of a list, tuple, map or binary that is already expanded (<a href="https://github.com/ignatov/intellij-erlang/pull/1866">#1866</a>)</li>
-              <li>Code completion after ?MODULE: now offers the module's exported functions (<a href="https://github.com/ignatov/intellij-erlang/pull/1865">#1865</a>)</li>
-              <li>Completion after Mod: with a typed prefix now offers the functions that macros define in the file (<a href="https://github.com/ignatov/intellij-erlang/pull/1868">#1868</a>)</li>
-              <li>Expanding a binary in the debugger's Variables view shows bytes of 128 or more as positive numbers (<a href="https://github.com/ignatov/intellij-erlang/pull/1862">#1862</a>)</li>
+              <li>Typing in a file while Code | Reformat Code with Emacs runs no longer loses the typed text (<a href="https://github.com/ignatov/intellij-erlang/issues/1901">#1901</a>)</li>
+              <li>Fetch dependencies with rebar in the Rebar import now works with the rebar3 of rebar3 local install and reports failures (<a href="https://github.com/ignatov/intellij-erlang/pull/1904">#1904</a>)</li>
+              <li>Dialyzer warnings now follow unsaved edits instead of the last saved version of the file (<a href="https://github.com/ignatov/intellij-erlang/pull/1905">#1905</a>)</li>
+              <li>The Rebar import wizard scans the directory again after you change "Import examples", fetch dependencies or cancel the scan (<a href="https://github.com/ignatov/intellij-erlang/pull/1907">#1907</a>)</li>
+              <li>Dialyzer based inspections now work in PyCharm and other IDEs with the Erlang SDK set in Erlang External Tools (<a href="https://github.com/ignatov/intellij-erlang/pull/1903">#1903</a>)</li>
+              <li>Pressing Enter after a call through a macro such as setup?PAR, inside a case or fun keeps the body's indent (<a href="https://github.com/ignatov/intellij-erlang/pull/1894">#1894</a>)</li>
+              <li>Run to Cursor now stops at the caret line when that line has a breakpoint that does not suspend (<a href="https://github.com/ignatov/intellij-erlang/pull/1891">#1891</a>)</li>
+              <li>and 5 more changes: <a href="https://github.com/ignatov/intellij-erlang/releases/tag/v0.11.1314">full list</a></li>
             </ul>
         ]]>
     </change-notes>
