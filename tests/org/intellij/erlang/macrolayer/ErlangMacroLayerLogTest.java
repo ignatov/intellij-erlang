@@ -1,8 +1,18 @@
 package org.intellij.erlang.macrolayer;
 
 import com.intellij.openapi.application.ApplicationManager;
-import com.intellij.openapi.util.Computable;
+import com.intellij.openapi.diagnostic.Logger;
+import com.intellij.openapi.util.ModificationTracker;
+import com.intellij.psi.PsiFile;
+import com.intellij.psi.PsiReference;
+import com.intellij.psi.impl.source.resolve.ResolveCache;
+import com.intellij.psi.util.CachedValueProvider;
+import com.intellij.psi.util.PsiTreeUtil;
+import com.intellij.testFramework.TestLoggerFactory;
+import com.intellij.util.CachedValueImpl;
+import com.intellij.util.containers.ContainerUtil;
 import org.intellij.erlang.utils.ErlangLightPlatformCodeInsightFixtureTestCase;
+import org.intellij.erlang.utils.MacroLayerLogTestCallers;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -12,13 +22,9 @@ import java.lang.reflect.Method;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
-import java.util.logging.Handler;
-import java.util.logging.Level;
-import java.util.logging.LogRecord;
 
 /**
  * The build log itself: the event line, the switch read from the system property, the log file, idea.log and the
@@ -114,7 +120,10 @@ public class ErlangMacroLayerLogTest extends ErlangLightPlatformCodeInsightFixtu
     assertEquals("", e.details());
     assertEquals(Thread.currentThread().getName(), e.thread());
     assertEquals(ApplicationManager.getApplication().isDispatchThread(), e.edt());
-    assertTrue(e.stack(), e.stack().contains("ErlangMacroLayerLogTest.testEventIsKeptOnlyWhileEnabled"));
+    // the frames of the layer's own package (this test included) are skipped: the summary starts at the test runner
+    assertTrue(e.stack(), e.stack().startsWith("TestCase.runTest < "));
+    assertFalse(e.stack(), e.stack().contains("ErlangMacroLayerLog"));
+    assertEquals(e.stack(), 6, e.stack().split(" < ").length);
   }
 
   public void testEventOnBackgroundThread() throws Exception {
@@ -129,24 +138,40 @@ public class ErlangMacroLayerLogTest extends ErlangLightPlatformCodeInsightFixtu
     assertTrue(e.line(), e.line().startsWith("CANCELLED\ta.erl\t" + e.thread() + "\tbgt\t0.000\t"));
   }
 
-  /** The stack summary skips the frames of computables, caching references and Kotlin, and keeps the first six others. */
+  /**
+   * The stack summary skips the frames of the PSI utilities, cached values, the resolve cache, computables, caching references and Kotlin,
+   * so an event logged through them has the summary of an event logged directly by the test.
+   */
   public void testStackSummarySkipsPlumbing() {
-    new LogComputable().compute();
-    new LogCachingReference().log();
-    kotlin.LazyKt.lazy(() -> {
-      ErlangMacroLayerLog.event("BUILD", "kotlin.erl", 0, 0, 0, "", "");
-      return 1;
+    PsiFile file = myFixture.configureByText("a.erl", "f() -> g<caret>().\ng() -> ok.\n");
+    PsiReference reference = file.findReferenceAt(myFixture.getCaretOffset());
+    assertNotNull(reference);
+
+    ErlangMacroLayerLog.event("BUILD", "direct.erl", 0, 0, 0, "", "");
+    PsiTreeUtil.findFirstParent(file, element -> {
+      ErlangMacroLayerLog.event("BUILD", "tree.erl", 0, 0, 0, "", "");
+      return true;
+    });
+    new CachedValueImpl<>(() -> {
+      ErlangMacroLayerLog.event("BUILD", "cached.erl", 0, 0, 0, "", "");
+      return CachedValueProvider.Result.create(1, ModificationTracker.NEVER_CHANGED);
     }).getValue();
+    ResolveCache.getInstance(getProject()).resolveWithCaching(reference, (ref, incomplete) -> {
+      ErlangMacroLayerLog.event("BUILD", "resolve.erl", 0, 0, 0, "", "");
+      return null;
+    }, false, false);
+    MacroLayerLogTestCallers.RunComputable.run(() -> MacroLayerLogTestCallers.RunCachingReference.run(
+      () -> kotlin.LazyKt.lazy(() -> {
+        ErlangMacroLayerLog.event("BUILD", "callers.erl", 0, 0, 0, "", "");
+        return 1;
+      }).getValue()));
+
     List<ErlangMacroLayerLog.Event> events = ErlangMacroLayerLog.events();
-    assertEquals(3, events.size());
+    assertEquals(List.of("direct.erl", "tree.erl", "cached.erl", "resolve.erl", "callers.erl"), ContainerUtil.map(events, e -> e.file()));
+    String direct = events.get(0).stack();
+    assertEquals(direct, 6, direct.split(" < ").length);
     for (ErlangMacroLayerLog.Event e : events) {
-      String stack = e.stack();
-      assertFalse(stack, stack.contains("LogComputable"));
-      assertFalse(stack, stack.contains("LogCachingReference"));
-      assertFalse(stack, stack.contains("Lazy"));
-      assertTrue(stack, stack.startsWith("ErlangMacroLayerLogTest."));
-      assertTrue(stack, stack.contains("ErlangMacroLayerLogTest.testStackSummarySkipsPlumbing"));
-      assertEquals(stack, 6, stack.split(" < ").length);
+      assertEquals(e.file(), direct, e.stack());
     }
   }
 
@@ -188,37 +213,16 @@ public class ErlangMacroLayerLogTest extends ErlangLightPlatformCodeInsightFixtu
   public void testSwitchOnWritesIdeaLog() throws Exception {
     Class<?> log = loadWithSetting(" On ");
     assertTrue(isEnabled(log));
-    java.util.logging.Logger jul = java.util.logging.Logger.getLogger("#" + LOG_CLASS);
-    List<String> messages = new ArrayList<>();
-    Handler handler = new Handler() {
-      @Override
-      public void publish(LogRecord record) {
-        messages.add(record.getMessage());
-      }
-
-      @Override
-      public void flush() {
-      }
-
-      @Override
-      public void close() {
-      }
-    };
-    Level level = jul.getLevel();
-    jul.setLevel(Level.INFO);
-    jul.addHandler(handler);
-    try {
-      event(log, "SUMMARY", "on.hrl");
-    }
-    finally {
-      jul.removeHandler(handler);
-      jul.setLevel(level);
-    }
+    Logger.Factory factory = Logger.getFactory();
+    assertInstanceOf(factory, TestLoggerFactory.class);
+    event(log, "SUMMARY", "on.hrl");
     List<?> events = (List<?>)log.getMethod("events").invoke(null);
     assertEquals(1, events.size());
     String line = (String)events.get(0).getClass().getMethod("line").invoke(events.get(0));
     assertTrue(line, line.startsWith("SUMMARY\ton.hrl\t"));
-    assertEquals(List.of("macro layer " + line), messages);
+    // the tests' logger keeps the INFO records of the current test in a buffer
+    String buffer = ((TestLoggerFactory)factory).toBuffer();
+    assertTrue(buffer, buffer.contains("macro layer " + line));
   }
 
   public void testSwitchToFileAppendsLines() throws Exception {
@@ -319,20 +323,6 @@ public class ErlangMacroLayerLogTest extends ErlangLightPlatformCodeInsightFixtu
     finally {
       if (old == null) System.clearProperty(PROPERTY);
       else System.setProperty(PROPERTY, old);
-    }
-  }
-
-  private static final class LogComputable implements Computable<Boolean> {
-    @Override
-    public Boolean compute() {
-      ErlangMacroLayerLog.event("BUILD", "computable.erl", 0, 0, 0, "", "");
-      return true;
-    }
-  }
-
-  private static final class LogCachingReference {
-    void log() {
-      ErlangMacroLayerLog.event("BUILD", "reference.erl", 0, 0, 0, "", "");
     }
   }
 }
