@@ -336,6 +336,18 @@ public class ErlangMacroLayerCompletionTest extends ErlangLightPlatformCodeInsig
     assertFalse(got.toString(), got.contains("small_order") || got.contains("big_order"));
   }
 
+  /** #1909: after {@code fun ssl_manager:} only the exports of ssl_manager are offered, not the functions ?TEST makes here. */
+  public void testFunctionMadeByMacroIsNotOfferedAfterFunOfAnotherModule() {
+    myFixture.addFileToProject("c/ssl_manager.erl", "-module(ssl_manager).\n-export([start_link/1, cache/0]).\n" +
+                                                    "start_link(_) -> ok.\ncache() -> ok.\n");
+    List<String> got = complete("-module(m).\n-export([all/0, small_order/0]).\n\n" +
+                                "-define(TEST(Name, Expr), Name() -> Expr).\n\n" +
+                                "?TEST(small_order, ok).\n\n" +
+                                "all() ->\n  small_order(),\n  fun ssl_manager:s<caret>.\n");
+    assertTrue(got.toString(), got.contains("start_link"));
+    assertFalse(got.toString(), got.contains("small_order"));
+  }
+
   /** #1538: after the file's own module name the functions ?TEST makes there are offered, but only the exported ones. */
   public void testExportedFunctionMadeByMacroIsOfferedAfterTheOwnModule() {
     String text = "-module(shop).\n-export([all/0, small_order/0]).\n\n" +
