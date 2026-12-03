@@ -23,6 +23,7 @@ import com.intellij.openapi.projectRoots.Sdk;
 import com.intellij.openapi.util.Disposer;
 import com.intellij.openapi.roots.ProjectRootManager;
 import com.intellij.openapi.util.io.FileUtil;
+import com.intellij.openapi.util.text.StringUtil;
 import com.intellij.testFramework.LightProjectDescriptor;
 import com.intellij.testFramework.fixtures.DefaultLightProjectDescriptor;
 import org.intellij.erlang.eunit.ErlangEunitReporterModule;
@@ -207,6 +208,23 @@ public class RebarEunitRunningStateTest extends ErlangLightPlatformCodeInsightFi
   public void testWriteModifiedConfigRemovesFirstAndLastReportAndNoTty() throws Exception {
     String config = doWriteModifiedConfig("{eunit_opts, [{report, x}, a, {no_tty, true}]}.\n");
     assertEquals("{eunit_opts, [" + NO_TTY_OPTION + "," + REPORT_OPTION + ", a]}.\n", config);
+  }
+
+  // rebar3 uses the last eunit_opts entry and rebar 2 the first one, so every entry needs the reporter options.
+  public void testWriteModifiedConfigAddsReporterToEveryEunitOptsEntry() throws Exception {
+    String config = doWriteModifiedConfig("{eunit_opts, [verbose]}.\n{eunit_opts, [{print_depth, 10}]}.\n");
+    List<String> forms = StringUtil.split(config, "\n");
+    assertEquals(config, 2, forms.size());
+    for (String form : forms) {
+      assertTrue(config, form.contains(REPORT_OPTION));
+      assertTrue(config, form.contains(NO_TTY_OPTION));
+    }
+  }
+
+  // rebar 2 reads the first entry, so a later entry that is not a list is left as it is instead of failing the run.
+  public void testWriteModifiedConfigKeepsLaterNonListEunitOptsEntry() throws Exception {
+    String config = doWriteModifiedConfig("{eunit_opts, [verbose]}.\n{eunit_opts, verbose}.\n");
+    assertEquals("{eunit_opts, [" + NO_TTY_OPTION + "," + REPORT_OPTION + ",verbose]}.\n{eunit_opts, verbose}.\n", config);
   }
 
   public void testWriteModifiedConfigWithoutOldConfig() throws Exception {
