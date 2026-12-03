@@ -336,6 +336,63 @@ public class ErlangMacroLayerCompletionTest extends ErlangLightPlatformCodeInsig
     assertFalse(got.toString(), got.contains("small_order") || got.contains("big_order"));
   }
 
+  /** #1909: after {@code fun ssl_manager:} only the exports of ssl_manager are offered, not the functions ?TEST makes here. */
+  public void testFunctionMadeByMacroIsNotOfferedAfterFunOfAnotherModule() {
+    myFixture.addFileToProject("c/ssl_manager.erl", "-module(ssl_manager).\n-export([start_link/1, cache/0]).\n" +
+                                                    "start_link(_) -> ok.\ncache() -> ok.\n");
+    List<String> got = complete("-module(m).\n-export([all/0, small_order/0]).\n\n" +
+                                "-define(TEST(Name, Expr), Name() -> Expr).\n\n" +
+                                "?TEST(small_order, ok).\n\n" +
+                                "all() ->\n  small_order(),\n  fun ssl_manager:s<caret>.\n");
+    assertTrue(got.toString(), got.contains("start_link"));
+    assertFalse(got.toString(), got.contains("small_order"));
+  }
+
+  /** #1909: with a fragment macro in the clause, the made functions are still not offered after {@code fun} of another module. */
+  public void testFunctionMadeByMacroIsNotOfferedAfterFunOfAnotherModuleWithFragmentMacro() {
+    myFixture.addFileToProject("c/ssl_manager.erl", "-module(ssl_manager).\n-export([start_link/1, cache/0]).\n" +
+                                                    "start_link(_) -> ok.\ncache() -> ok.\n");
+    List<String> got = complete("-module(m).\n-export([all/0, small_order/0]).\n\n" +
+                                "-define(PAR, ()).\n-define(TEST(Name, Expr), Name() -> Expr).\n\n" +
+                                "?TEST(small_order, ok).\n\nlocal_fn() -> ok.\n\n" +
+                                "all() ->\n  local_fn?PAR,\n  fun ssl_manager:s<caret>.\n");
+    assertFalse(got.toString(), got.contains("small_order"));
+  }
+
+  /** #1909: after {@code fun} and the file's own module name the functions ?TEST makes there are offered, but only the exported ones. */
+  public void testExportedFunctionMadeByMacroIsOfferedAfterFunOfTheOwnModule() {
+    String text = "-module(shop).\n-export([all/0, small_order/0, small_fn/0]).\n\n" +
+                  "-define(TEST(Name, Expr), Name() -> Expr).\n\n" +
+                  "?TEST(small_order, ok).\n?TEST(small_hidden, ok).\n\nsmall_fn() -> ok.\n\n" +
+                  "all() ->\n  small_hidden(),\n  fun shop:s<caret>.\n";
+    PsiFile f = myFixture.addFileToProject("c/shop.erl", text.replace("<caret>", ""));
+    myFixture.configureFromExistingVirtualFile(f.getVirtualFile());
+    myFixture.doHighlighting();
+    myFixture.getEditor().getCaretModel().moveToOffset(text.indexOf("<caret>"));
+    myFixture.complete(CompletionType.BASIC);
+    List<String> got = myFixture.getLookupElementStrings();
+    assertNotNull(got);
+    assertTrue(got.toString(), got.contains("small_order"));
+    assertFalse(got.toString(), got.contains("small_hidden"));
+  }
+
+  /** #1909: with a fragment macro in the clause, after {@code fun} and the own module name the exported made functions are offered. */
+  public void testExportedFunctionMadeByMacroIsOfferedAfterFunOfTheOwnModuleWithFragmentMacro() {
+    String text = "-module(shop).\n-export([all/0, small_order/0, small_fn/0]).\n\n" +
+                  "-define(PAR, ()).\n-define(TEST(Name, Expr), Name() -> Expr).\n\n" +
+                  "?TEST(small_order, ok).\n?TEST(small_hidden, ok).\n\nlocal_fn() -> ok.\nsmall_fn() -> ok.\n\n" +
+                  "all() ->\n  small_hidden(),\n  local_fn?PAR,\n  fun shop:s<caret>.\n";
+    PsiFile f = myFixture.addFileToProject("c/shop.erl", text.replace("<caret>", ""));
+    myFixture.configureFromExistingVirtualFile(f.getVirtualFile());
+    myFixture.doHighlighting();
+    myFixture.getEditor().getCaretModel().moveToOffset(text.indexOf("<caret>"));
+    myFixture.complete(CompletionType.BASIC);
+    List<String> got = myFixture.getLookupElementStrings();
+    assertNotNull(got);
+    assertTrue(got.toString(), got.contains("small_order"));
+    assertFalse(got.toString(), got.contains("small_hidden"));
+  }
+
   /** #1538: after the file's own module name the functions ?TEST makes there are offered, but only the exported ones. */
   public void testExportedFunctionMadeByMacroIsOfferedAfterTheOwnModule() {
     String text = "-module(shop).\n-export([all/0, small_order/0]).\n\n" +
