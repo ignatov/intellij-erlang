@@ -160,7 +160,7 @@ public final class ErlangMacroExpander {
   /** What happened to a macro use in the text (outside {@code -define} bodies). */
   public enum Outcome {
     SUBSTITUTED, PREDEFINED, NOT_IN_FILE, AMBIGUOUS, ARITY_MISMATCH, CONDITIONAL,
-    LIMIT_DEPTH, LIMIT_TOKENS, LIMIT_RECURSION, BAD_ARGUMENTS, FORM_OVER_CAP
+    LIMIT_DEPTH, LIMIT_TOKENS, LIMIT_RECURSION, BAD_ARGUMENTS, FORM_OVER_CAP, ILLEGAL_CALL
   }
 
   public enum FormStatus {
@@ -970,7 +970,10 @@ public final class ErlangMacroExpander {
     int headerUses, headerAmbiguous, headerConditional;
     int replayDepth;
     int expandedDelta;
-    /** The last {@link #handleUse} met a use that epp rejects (an empty argument, no ')', no definition of its arity). */
+    /**
+     * The last {@link #handleUse} met a use that epp rejects (an empty argument, no ')', no definition of its arity, a
+     * '??' left in its expansion).
+     */
     boolean useRejected;
     /** Round 6: a nested use in the current form was left as it is (no definition to substitute). */
     boolean nestedLeft;
@@ -1561,6 +1564,11 @@ public final class ErlangMacroExpander {
       }
       try {
         List<Tok> result = expand(def, args, 1);
+        if (useRejected) {
+          // a '??' left in the expansion: epp says "illegal macro call"
+          count(Outcome.ILLEGAL_CALL);
+          return Outcome.ILLEGAL_CALL;
+        }
         if (formSubstitutedTokens + result.size() > MAX_TOKENS_PER_FORM) throw new LimitException(Outcome.LIMIT_TOKENS);
         formSubstitutedTokens += result.size();
         count(Outcome.SUBSTITUTED);
@@ -1630,6 +1638,8 @@ public final class ErlangMacroExpander {
       while (in.size() > 0) {
         Tok t = view.get(0);
         if (t.type == ERL_QMARK && view.size() > 1 && view.get(1).type == ERL_QMARK) {
+          // epp: a '??' left after substitution (??a, ??( or a trailing ??) is an "illegal macro call"
+          useRejected = true;
           add(out, t);
           add(out, view.get(1));
           in.skip(2);

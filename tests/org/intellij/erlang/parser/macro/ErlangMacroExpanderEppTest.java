@@ -104,6 +104,16 @@ public class ErlangMacroExpanderEppTest extends ErlangLightPlatformCodeInsightFi
     assertNull(x.outcomes.get(ErlangMacroExpander.Outcome.SUBSTITUTED));
   }
 
+  /** #1920: epp rejects ?? at the end of a body, ??( and ??a in an argument ("illegal macro call '?'?''", erlc OTP 27). */
+  public void testOtherStringifyOfANonVariableIsRejected() {
+    Expansion x = expand("-module(b1).\n-define(S, ??).\n-define(P, ??(1)).\n-define(G(X), X).\n" +
+                         "f() -> ?S.\ng() -> ?P.\nh() -> ?G(??a).\n");
+    assertEquals("f ( ) -> ? S .", form(x, "f()"));
+    assertEquals("g ( ) -> ? P .", form(x, "g()"));
+    assertEquals("h ( ) -> ? G ( ? ? a ) .", form(x, "h()"));
+    assertNull(x.outcomes.get(ErlangMacroExpander.Outcome.SUBSTITUTED));
+  }
+
   private static final String[] PREDEFINED = {"MODULE", "MODULE_STRING", "FILE", "LINE", "MACHINE", "BEAM", "OTP_RELEASE",
     "FEATURE_AVAILABLE", "FEATURE_ENABLED", "FUNCTION_NAME", "FUNCTION_ARITY", "BASE_MODULE", "BASE_MODULE_STRING"};
 
