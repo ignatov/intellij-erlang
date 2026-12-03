@@ -221,6 +221,12 @@ public class RebarEunitRunningStateTest extends ErlangLightPlatformCodeInsightFi
     }
   }
 
+  // rebar 2 reads the first entry, so a later entry that is not a list is left as it is instead of failing the run.
+  public void testWriteModifiedConfigKeepsLaterNonListEunitOptsEntry() throws Exception {
+    String config = doWriteModifiedConfig("{eunit_opts, [verbose]}.\n{eunit_opts, verbose}.\n");
+    assertEquals("{eunit_opts, [" + NO_TTY_OPTION + "," + REPORT_OPTION + ",verbose]}.\n{eunit_opts, verbose}.\n", config);
+  }
+
   public void testWriteModifiedConfigWithoutOldConfig() throws Exception {
     String config = doWriteModifiedConfig(null);
     assertTrue(config, config.contains(REPORT_OPTION));
