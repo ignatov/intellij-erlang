@@ -2027,7 +2027,10 @@ public class ErlangPsiImplUtil {
         if (arity != spec.getArity()) continue;
         String specName = spec.getName();
         if (name.equals(specName)) return spec;
-        if (specName.isEmpty() && name.startsWith("?") && name.equals(getMacroSpecFunName(spec))) return spec;
+        if (specName.isEmpty() && name.startsWith("?") && function.getAtomName().getMacros() != null &&
+            name.equals(getMacroSpecFunName(spec))) {
+          return spec;
+        }
       }
     }
     return null;

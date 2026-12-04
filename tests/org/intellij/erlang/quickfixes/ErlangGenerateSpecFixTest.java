@@ -31,6 +31,7 @@ public class ErlangGenerateSpecFixTest extends ErlangQuickFixTestBase {
   public void testQuotedName()      { doGenerateSpecTest(); }
   public void testQuotedNameWithArgs() { doGenerateSpecTest(); }
   public void testMacroName()       { doGenerateSpecTest(); }
+  public void testQuotedNameLikeMacroSpec() { doGenerateSpecTest(); }
   public void testProductWithUnknownOperand() { doGenerateSpecTest(); }
   public void testProductWithFloatOperand() { doGenerateSpecTest(); }
   public void testReturnListThenString() { doGenerateSpecTest(); }
