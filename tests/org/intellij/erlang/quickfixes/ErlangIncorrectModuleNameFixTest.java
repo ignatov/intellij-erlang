@@ -1,0 +1,83 @@
+/*
+ * Copyright 2012-2026 Sergey Ignatov
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ * http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+package org.intellij.erlang.quickfixes;
+
+import com.intellij.codeInsight.daemon.impl.HighlightInfo;
+import com.intellij.codeInsight.intention.IntentionAction;
+import com.intellij.lang.annotation.HighlightSeverity;
+import com.intellij.psi.PsiFile;
+import com.intellij.util.containers.ContainerUtil;
+import org.intellij.erlang.inspection.ErlangIncorrectModuleNameInspection;
+
+import java.util.List;
+
+public class ErlangIncorrectModuleNameFixTest extends ErlangQuickFixTestBase {
+  @Override
+  protected void setUp() throws Exception {
+    super.setUp();
+    //noinspection unchecked
+    myFixture.enableInspections(ErlangIncorrectModuleNameInspection.class);
+  }
+
+  @Override
+  protected String getTestDataPath() {
+    return "testData/quickfixes/incorrect_module_name/";
+  }
+
+  public void testRenameModule() { doTest("Rename module"); }
+
+  public void testRenameModuleToQuotedUppercaseName() { doRenameModuleTest("Upper_case"); }
+  public void testRenameModuleToQuotedNameWithDash() { doRenameModuleTest("my-mod"); }
+
+  public void testRenameFile() { doRenameFileTest("abc.erl"); }
+  public void testRenameFileQuoted() { doRenameFileTest("my-mod.erl"); }
+
+  public void testRenameFileToExistingFile() {
+    PsiFile existing = myFixture.addFileToProject("abc.erl", "-module(abc).\n");
+    doRenameFileTest("renameFileToExistingFile.erl");
+    assertEquals("abc.erl", existing.getName());
+    assertEquals("-module(abc).\n", existing.getText());
+  }
+
+  public void testFixFamilyNames() {
+    myFixture.configureByFile("renameModule.erl");
+    List<String> familyNames = ContainerUtil.map(myFixture.getAllQuickFixes(), IntentionAction::getFamilyName);
+    assertContainsElements(familyNames, "Rename module", "Rename containing file");
+  }
+
+  public void testNoProblemWithoutModuleName() {
+    myFixture.configureByText("abc.erl", "-module().\n\nf() -> ok.\n");
+    List<HighlightInfo> infos = myFixture.doHighlighting(HighlightSeverity.WARNING);
+    assertNotEmpty(ContainerUtil.filter(infos, info -> info.getDescription() != null));
+    assertEmpty(ContainerUtil.filter(infos, info -> info.getDescription() != null && info.getDescription().startsWith("Module with name")));
+  }
+
+  private void doRenameModuleTest(String fileName) {
+    myFixture.configureByFile(fileName + ".erl");
+    launchIntention("Rename module");
+    assertEquals(fileName + ".erl", myFixture.getFile().getName());
+    myFixture.checkResultByFile(fileName + "-after.erl");
+  }
+
+  private void doRenameFileTest(String expectedFileName) {
+    String testName = getTestName(true);
+    myFixture.configureByFile(testName + ".erl");
+    launchIntention("Rename file");
+    assertEquals(expectedFileName, myFixture.getFile().getName());
+    myFixture.checkResultByFile(testName + "-after.erl");
+  }
+}
