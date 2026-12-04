@@ -336,14 +336,43 @@ public class ErlangMacroLayerDefects5Test extends ErlangLightPlatformCodeInsight
 
   /** A pooled thread asks for the copy in a read action under its own progress indicator: "copy", "none" or "cancelled". */
   private static java.util.concurrent.Future<String> askUnder(com.intellij.openapi.progress.ProgressIndicator indicator, PsiFile f) {
-    return askUnder(indicator, f, new java.util.concurrent.atomic.AtomicReference<>());
+    return pooled(() -> {
+      try {
+        ErlangMacroLayer.Copy[] c = new ErlangMacroLayer.Copy[1];
+        com.intellij.openapi.progress.ProgressManager.getInstance().runProcess(
+          () -> c[0] = com.intellij.openapi.application.ReadAction.compute(() -> ErlangMacroLayer.getCopy(f)), indicator);
+        return c[0] != null ? "copy" : "none";
+      }
+      catch (com.intellij.openapi.progress.ProcessCanceledException e) {
+        return "cancelled";
+      }
+    });
   }
 
-  /** {@link #askUnder(com.intellij.openapi.progress.ProgressIndicator, PsiFile)} that tells which thread asks. */
-  private static java.util.concurrent.Future<String> askUnder(com.intellij.openapi.progress.ProgressIndicator indicator, PsiFile f,
-                                                              java.util.concurrent.atomic.AtomicReference<Thread> asker) {
-    return pooled(() -> {
+  /**
+   * Runs {@code body} on a pooled thread in a read action that {@link #askIn} shares with the asking threads, while the UI
+   * thread serves events. The asking threads take no read lock of their own, so a write action that becomes pending while
+   * one of them holds the read lock (on 2026.3 the index scanning starts one at any time) cannot keep another one out of
+   * its read action (#1792).
+   */
+  private static <T> T inSharedReadAction(java.util.function.Function<kotlinx.coroutines.CoroutineScope, T> body) throws Exception {
+    return withoutReadAction(() -> com.intellij.openapi.progress.ProgressManager.getInstance().runProcess(
+      () -> com.intellij.openapi.application.ReadAction.compute(
+        () -> com.intellij.openapi.progress.CoroutinesKt.<T>runBlockingCancellable((scope, continuation) -> body.apply(scope))),
+      new com.intellij.openapi.progress.util.ProgressIndicatorBase()));
+  }
+
+  /**
+   * {@link #askUnder(com.intellij.openapi.progress.ProgressIndicator, PsiFile)} in a child of the scope of
+   * {@link #inSharedReadAction}, on another pooled thread that shares the read action; tells which thread asks.
+   */
+  private static java.util.concurrent.CompletableFuture<String> askIn(kotlinx.coroutines.CoroutineScope scope,
+                                                                      com.intellij.openapi.progress.ProgressIndicator indicator, PsiFile f,
+                                                                      java.util.concurrent.atomic.AtomicReference<Thread> asker) {
+    return kotlinx.coroutines.future.FutureKt.future(scope, kotlinx.coroutines.Dispatchers.getIO(), kotlinx.coroutines.CoroutineStart.DEFAULT, (child, continuation) -> {
       asker.set(Thread.currentThread());
+      assertTrue("the asking thread does not share the read action",
+                 com.intellij.openapi.application.ApplicationManager.getApplication().isReadAccessAllowed());
       try {
         ErlangMacroLayer.Copy[] c = new ErlangMacroLayer.Copy[1];
         com.intellij.openapi.progress.ProgressManager.getInstance().runProcess(
@@ -376,12 +405,20 @@ public class ErlangMacroLayerDefects5Test extends ErlangLightPlatformCodeInsight
   /**
    * C5/P3: a thread that waits for another thread's build of the same copy stays cancellable, and the copy is built once.
    * A waiter holds a read action; a write action must be able to cancel it at once, not after the other thread's build.
-   * The steps run on a pooled thread while the UI thread serves events: the UI thread holds the write-intent lock, and on
-   * 2026.3 a write action of another thread (the index scanning) waits for it, and the read action of the builder waits
-   * behind that write action (#1792).
+   * The builder and the waiters share one read action (see {@link #inSharedReadAction}): a write action that becomes
+   * pending while the builder holds the read lock does not keep the waiters out (#1792).
    */
   public void testWaitingForAnotherThreadsBuildIsCancellable() throws Exception {
-    PsiFile f = myFixture.addFileToProject("d6/a.erl", "-module(a).\n-define(B(X), X = 1).\n-export([f/0]).\nf() -> ?B(Q), Q.\n");
+    waitingForAnotherThreadsBuild("d6", false);
+  }
+
+  /** As above with a write action pending from the start of the build to its end, as the index scanning can make one (#1792). */
+  public void testWaitingForAnotherThreadsBuildIsCancellableWhileAWriteActionIsPending() throws Exception {
+    waitingForAnotherThreadsBuild("d6w", true);
+  }
+
+  private void waitingForAnotherThreadsBuild(String dir, boolean pendingWrite) throws Exception {
+    PsiFile f = myFixture.addFileToProject(dir + "/a.erl", "-module(a).\n-define(B(X), X = 1).\n-export([f/0]).\nf() -> ?B(Q), Q.\n");
     java.util.concurrent.CountDownLatch entered = new java.util.concurrent.CountDownLatch(1);
     java.util.concurrent.CountDownLatch release = new java.util.concurrent.CountDownLatch(1);
     java.util.concurrent.atomic.AtomicInteger hookRuns = new java.util.concurrent.atomic.AtomicInteger();
@@ -396,54 +433,84 @@ public class ErlangMacroLayerDefects5Test extends ErlangLightPlatformCodeInsight
         throw new RuntimeException(e);
       }
     }, getTestRootDisposable());
-    withoutReadAction(() -> {
-      com.intellij.openapi.progress.util.ProgressIndicatorBase builderIndicator = new com.intellij.openapi.progress.util.ProgressIndicatorBase();
-      com.intellij.openapi.progress.util.ProgressIndicatorBase waiterIndicator = new com.intellij.openapi.progress.util.ProgressIndicatorBase();
-      java.util.concurrent.Future<String> builder = askUnder(builderIndicator, f);
-      java.util.concurrent.Future<String> waiter = null;
-      java.util.concurrent.Future<String> second = null;
-      try {
-        assertTrue("the build did not start", entered.await(30, java.util.concurrent.TimeUnit.SECONDS));
-        java.util.concurrent.atomic.AtomicReference<Thread> waiterThread = new java.util.concurrent.atomic.AtomicReference<>();
-        waiter = askUnder(waiterIndicator, f, waiterThread);
-        assertTrue("the waiter did not wait for the build", waitsForTheBuild(waiterThread, waiter));
-        long t0 = System.nanoTime();
-        waiterIndicator.cancel();
-        String w;
+    java.util.concurrent.CompletableFuture<Void> write = new java.util.concurrent.CompletableFuture<>();
+    java.util.concurrent.atomic.AtomicBoolean writeScheduled = new java.util.concurrent.atomic.AtomicBoolean();
+    try {
+      inSharedReadAction(scope -> {
+        com.intellij.openapi.progress.util.ProgressIndicatorBase builderIndicator = new com.intellij.openapi.progress.util.ProgressIndicatorBase();
+        com.intellij.openapi.progress.util.ProgressIndicatorBase waiterIndicator = new com.intellij.openapi.progress.util.ProgressIndicatorBase();
+        java.util.concurrent.Future<String> builder = askIn(scope, builderIndicator, f, new java.util.concurrent.atomic.AtomicReference<>());
+        java.util.concurrent.Future<String> waiter = null;
+        java.util.concurrent.Future<String> second = null;
         try {
-          w = waiter.get(30, java.util.concurrent.TimeUnit.SECONDS);
-        }
-        catch (java.util.concurrent.TimeoutException e) {
-          w = "still waiting after 30 s (safety bound)";
-        }
-        double ms = (System.nanoTime() - t0) / 1e6;
-        out("D6 cancelled waiter: " + w + " after " + String.format(java.util.Locale.ROOT, "%.1f", ms) + " ms; builder done=" + builder.isDone());
-        assertEquals("cancelled", w);
-        assertFalse("the build ended before the waiter", builder.isDone());
-        // a second waiter, not cancelled, gets the copy of the first build when it ends
-        java.util.concurrent.atomic.AtomicReference<Thread> secondThread = new java.util.concurrent.atomic.AtomicReference<>();
-        second = askUnder(new com.intellij.openapi.progress.util.ProgressIndicatorBase(), f, secondThread);
-        assertTrue("the second waiter did not wait for the build", waitsForTheBuild(secondThread, second));
-        release.countDown();
-        assertEquals("copy", builder.get(30, java.util.concurrent.TimeUnit.SECONDS));
-        assertEquals("copy", second.get(30, java.util.concurrent.TimeUnit.SECONDS));
-        out("D6 builds=" + buildsOf("a.erl") + " " + reasons());
-        assertEquals(1, buildsOf("a.erl"));
-      }
-      finally {
-        release.countDown();
-        for (java.util.concurrent.Future<String> x : java.util.Arrays.asList(builder, waiter, second)) {
-          if (x != null) {
-            try {
-              x.get(30, java.util.concurrent.TimeUnit.SECONDS);
+          assertTrue("the build did not start", entered.await(30, java.util.concurrent.TimeUnit.SECONDS));
+          if (pendingWrite) {
+            // the UI thread, which serves events meanwhile, starts it; it waits for the shared read action to end
+            com.intellij.openapi.application.ApplicationManager.getApplication().invokeLater(() -> {
+              try {
+                WriteAction.run(() -> {});
+                write.complete(null);
+              }
+              catch (Throwable e) {
+                write.completeExceptionally(e);
+              }
+            }, com.intellij.openapi.application.ModalityState.nonModal());
+            writeScheduled.set(true);
+            long until = System.nanoTime() + 30_000_000_000L;
+            while (!com.intellij.openapi.application.ex.ApplicationManagerEx.getApplicationEx().isWriteActionPending() && System.nanoTime() < until) {
+              java.util.concurrent.locks.LockSupport.parkNanos(1_000_000L);
             }
-            catch (Exception ignored) {
+            assertTrue("no write action is pending", com.intellij.openapi.application.ex.ApplicationManagerEx.getApplicationEx().isWriteActionPending());
+          }
+          java.util.concurrent.atomic.AtomicReference<Thread> waiterThread = new java.util.concurrent.atomic.AtomicReference<>();
+          waiter = askIn(scope, waiterIndicator, f, waiterThread);
+          assertTrue("the waiter did not wait for the build", waitsForTheBuild(waiterThread, waiter));
+          long t0 = System.nanoTime();
+          waiterIndicator.cancel();
+          String w;
+          try {
+            w = waiter.get(30, java.util.concurrent.TimeUnit.SECONDS);
+          }
+          catch (java.util.concurrent.TimeoutException e) {
+            w = "still waiting after 30 s (safety bound)";
+          }
+          double ms = (System.nanoTime() - t0) / 1e6;
+          out("D6 cancelled waiter: " + w + " after " + String.format(java.util.Locale.ROOT, "%.1f", ms) + " ms; builder done=" + builder.isDone());
+          assertEquals("cancelled", w);
+          assertFalse("the build ended before the waiter", builder.isDone());
+          // a second waiter, not cancelled, gets the copy of the first build when it ends
+          java.util.concurrent.atomic.AtomicReference<Thread> secondThread = new java.util.concurrent.atomic.AtomicReference<>();
+          second = askIn(scope, new com.intellij.openapi.progress.util.ProgressIndicatorBase(), f, secondThread);
+          assertTrue("the second waiter did not wait for the build", waitsForTheBuild(secondThread, second));
+          if (pendingWrite) assertFalse("the write action ran during the build", write.isDone());
+          release.countDown();
+          assertEquals("copy", builder.get(30, java.util.concurrent.TimeUnit.SECONDS));
+          assertEquals("copy", second.get(30, java.util.concurrent.TimeUnit.SECONDS));
+          out("D6 builds=" + buildsOf("a.erl") + " " + reasons());
+          assertEquals(1, buildsOf("a.erl"));
+        }
+        catch (Exception e) {
+          throw new RuntimeException(e);
+        }
+        finally {
+          release.countDown();
+          for (java.util.concurrent.Future<String> x : java.util.Arrays.asList(builder, waiter, second)) {
+            if (x != null) {
+              try {
+                x.get(30, java.util.concurrent.TimeUnit.SECONDS);
+              }
+              catch (Exception ignored) {
+              }
             }
           }
         }
-      }
-      return null;
-    });
+        return null;
+      });
+    }
+    finally {
+      // the write action ends once the shared read action has ended
+      if (writeScheduled.get()) waitForTask(write);
+    }
   }
 
   /** When the building thread is cancelled, a waiting thread builds the copy itself; 8 threads at once build once. */
