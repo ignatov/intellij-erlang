@@ -54,6 +54,25 @@ public class ErlangTestLocationProviderTest extends ErlangLightPlatformCodeInsig
     assertInstanceOf(getSingleLocation("g_tests:-no_such_fun/0-fun-0-:5"), ErlangModule.class);
   }
 
+  // eunit_teamcity writes the module name without quotes: eunit://my-mod_tests:a_test:-1 (#1964)
+  public void testModuleNameThatNeedsQuotes() {
+    myFixture.configureByFile("my-mod_tests.erl");
+
+    PsiElement test = getSingleLocation("my-mod_tests:a_test:-1");
+    assertInstanceOf(test, ErlangFunction.class);
+    assertEquals("a_test", ((ErlangFunction) test).getName());
+
+    assertInstanceOf(getSingleLocation("my-mod_tests"), ErlangModule.class);
+  }
+
+  public void testGeneratingFunctionInModuleNameThatNeedsQuotes() {
+    myFixture.configureByFile("my-mod_tests.erl");
+
+    ErlangFunction generator = ErlangTestLocationProvider.findGeneratingFunction(getProject(), "eunit://my-mod_tests:-gen_test_/0-fun-1-:4");
+    assertNotNull("the generator of eunit://my-mod_tests:-gen_test_/0-fun-1-:4", generator);
+    assertEquals("gen_test_", generator.getName());
+  }
+
   private PsiElement getSingleLocation(String path) {
     List<Location> locations = ErlangTestLocationProvider.INSTANCE.getLocation(
       ErlangUnitRunConfigurationType.PROTOCOL, path, getProject(), GlobalSearchScope.projectScope(getProject()));

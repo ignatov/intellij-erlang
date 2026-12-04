@@ -34,7 +34,6 @@ import org.intellij.erlang.statistics.ErlangUsageCounters;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Objects;
 
 public class ErlangCreateFunctionQuickFix implements IntentionAction, LocalQuickFix {
   public static final String FUNCTION_BODY_DEFAULT_TEXT = "erlang:error(not_implemented).";
@@ -122,7 +121,7 @@ public class ErlangCreateFunctionQuickFix implements IntentionAction, LocalQuick
 
     @NotNull
     public String getName() {
-      return Objects.requireNonNullElse(ErlangPsiImplUtil.toAtomName(myName), myName);
+      return ErlangPsiImplUtil.toFunctionNameText(myName);
     }
 
     @NotNull

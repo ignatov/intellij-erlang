@@ -80,7 +80,8 @@ public final class ErlangConsoleUtil {
       ModuleRootManager moduleRootManager = ModuleRootManager.getInstance(codePathModule);
       CompilerModuleExtension compilerModuleExt =
         moduleRootManager.getModuleExtension(CompilerModuleExtension.class);
-      VirtualFile buildOutput = useTestOutputPath && codePathModule == module ?
+      VirtualFile buildOutput = compilerModuleExt == null ? null :
+        useTestOutputPath && codePathModule == module ?
         getCompilerOutputPathForTests(compilerModuleExt) : 
         compilerModuleExt.getCompilerOutputPath();
       if (buildOutput != null) {
@@ -141,7 +142,7 @@ public final class ErlangConsoleUtil {
   }
 
   @Nullable
-  private static VirtualFile getCompilerOutputPathForTests(CompilerModuleExtension module) {
+  private static VirtualFile getCompilerOutputPathForTests(@NotNull CompilerModuleExtension module) {
     VirtualFile testPath = module.getCompilerOutputPathForTests();
     return testPath == null || !testPath.exists() ? module.getCompilerOutputPath() : testPath;
   }

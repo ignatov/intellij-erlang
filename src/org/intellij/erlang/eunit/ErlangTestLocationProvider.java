@@ -43,7 +43,8 @@ import java.util.regex.Pattern;
 public class ErlangTestLocationProvider implements SMTestLocator {
   public static final ErlangTestLocationProvider INSTANCE = new ErlangTestLocationProvider();
 
-  private static final Pattern LOCATION_PATTERN = Pattern.compile("^(\\w+)(?::([^:]+)(?::(-?\\d+))?)?$");
+  // eunit_teamcity writes the module name without quotes, so it is everything up to the first colon, my-mod_tests too
+  private static final Pattern LOCATION_PATTERN = Pattern.compile("^([^:]+)(?::([^:]+)(?::(-?\\d+))?)?$");
   // the name that the compiler gives to a fun, for example -gen_test_/0-fun-1-
   private static final Pattern GENERATED_FUNCTION_PATTERN = Pattern.compile("^-(.+?)/(\\d+)-.*-$");
 

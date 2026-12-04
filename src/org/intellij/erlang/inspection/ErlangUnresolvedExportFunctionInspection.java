@@ -42,7 +42,7 @@ public class ErlangUnresolvedExportFunctionInspection extends ErlangInspectionBa
         if (arity < 0 || atom == null) return;
 
         String name = atom.getName();
-        String functionPresentation = ErlangPsiImplUtil.createFunctionPresentation(name, arity);
+        String functionPresentation = ErlangPsiImplUtil.createFunctionNameTextPresentation(name, arity);
         String fixMessage = "Create Function " + functionPresentation;
 
         registerProblem(holder, o, "Unresolved function " + functionPresentation,
