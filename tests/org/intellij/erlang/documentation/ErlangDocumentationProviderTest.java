@@ -1090,6 +1090,11 @@ public class ErlangDocumentationProviderTest extends ErlangLightPlatformCodeInsi
                         """);
   }
 
+  public void testMacroDocCountsTupleWithCommaAsOneArgument() {
+    doTestGenerateDoc("<pre>-define(M(X), {one, X}).<br/><br/><b>Defined in:</b> test.erl</pre>",
+                      macroOverloadsWithUse("?<caret>M({1, 2})"));
+  }
+
   private static String macroOverloadsWithUse(@NotNull String use) {
     return """
       -module(test).
