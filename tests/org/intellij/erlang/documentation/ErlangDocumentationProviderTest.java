@@ -152,6 +152,16 @@ public class ErlangDocumentationProviderTest extends ErlangLightPlatformCodeInsi
                     """);
   }
 
+  // #1955: the anchor of a type with parameters names its arity, not /0
+  public void testExternalUrlSdkTypeWithParameters() {
+    doTestGetUrls("https://www.erlang.org/doc/apps/stdlib/queue.html#t:queue/1",
+                  """
+                    -module(test).
+                    -spec test(queue:que<caret>ue(integer())) -> ok.
+                    test(_Queue) -> ok.
+                    """);
+  }
+
   public void testGenerateDocSdkFunctionInNestedSourceDir() {
     doTestExternalDoc(
       "<html>\n" +
