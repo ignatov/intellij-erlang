@@ -22,6 +22,7 @@ import org.intellij.erlang.utils.ErlangLightPlatformCodeInsightFixtureTestCase;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import static org.intellij.erlang.macrolayer.LayerTestSupport.descriptor;
 import static org.intellij.erlang.macrolayer.LayerTestSupport.inBackgroundWithIndicator;
@@ -131,6 +132,31 @@ public class ErlangMacroLayerHostsTest extends ErlangLightPlatformCodeInsightFix
     assertTrue("median of a search: " + layerMedian + " ms with the layer, " + offMedian + " ms with the layer off (" +
                Arrays.toString(layer) + " " + Arrays.toString(off) + ")",
                layerMedian * 2 <= Math.max(offMedian, 1) * 3);
+  }
+
+  /**
+   * Issue #1974: the test above on a busy machine, as the shared CI runners are: one spinning thread per processor
+   * while it measures. The layer may still cost at most half as much again as the layer off.
+   */
+  public void testAFragmentInsideTheFunctionCostsAboutWhatTheLayerOffCostsOnABusyMachine() throws Exception {
+    AtomicBoolean stop = new AtomicBoolean();
+    List<Thread> spinners = new ArrayList<>();
+    for (int i = 0; i < Runtime.getRuntime().availableProcessors(); i++) {
+      Thread t = new Thread(() -> {
+        long x = 0;
+        while (!stop.get()) x++;
+      }, "spinner " + i);
+      t.setDaemon(true);
+      t.start();
+      spinners.add(t);
+    }
+    try {
+      testAFragmentInsideTheFunctionCostsAboutWhatTheLayerOffCosts();
+    }
+    finally {
+      stop.set(true);
+      for (Thread t : spinners) t.join();
+    }
   }
 
   private long timedSearch(PsiFile f, ErlangMacroLayer.Mode mode, int[] found, int slot) throws Exception {
