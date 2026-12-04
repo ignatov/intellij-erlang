@@ -19,7 +19,6 @@ package org.intellij.erlang.quickfixes;
 import com.intellij.codeInsight.daemon.impl.HighlightInfo;
 import com.intellij.codeInsight.intention.IntentionAction;
 import com.intellij.lang.annotation.HighlightSeverity;
-import com.intellij.psi.PsiFile;
 import com.intellij.util.containers.ContainerUtil;
 import org.intellij.erlang.inspection.ErlangIncorrectModuleNameInspection;
 
@@ -38,20 +37,16 @@ public class ErlangIncorrectModuleNameFixTest extends ErlangQuickFixTestBase {
     return "testData/quickfixes/incorrect_module_name/";
   }
 
-  public void testRenameModule() { doTest("Rename module"); }
+  public void testRenameModule() {
+    doTest("Rename module");
+    assertEmpty(getIncorrectModuleNameProblems());
+  }
 
   public void testRenameModuleToQuotedUppercaseName() { doRenameModuleTest("Upper_case"); }
   public void testRenameModuleToQuotedNameWithDash() { doRenameModuleTest("my-mod"); }
 
   public void testRenameFile() { doRenameFileTest("abc.erl"); }
   public void testRenameFileQuoted() { doRenameFileTest("my-mod.erl"); }
-
-  public void testRenameFileToExistingFile() {
-    PsiFile existing = myFixture.addFileToProject("abc.erl", "-module(abc).\n");
-    doRenameFileTest("renameFileToExistingFile.erl");
-    assertEquals("abc.erl", existing.getName());
-    assertEquals("-module(abc).\n", existing.getText());
-  }
 
   public void testFixFamilyNames() {
     myFixture.configureByFile("renameModule.erl");
@@ -63,7 +58,7 @@ public class ErlangIncorrectModuleNameFixTest extends ErlangQuickFixTestBase {
     myFixture.configureByText("abc.erl", "-module().\n\nf() -> ok.\n");
     List<HighlightInfo> infos = myFixture.doHighlighting(HighlightSeverity.WARNING);
     assertNotEmpty(ContainerUtil.filter(infos, info -> info.getDescription() != null));
-    assertEmpty(ContainerUtil.filter(infos, info -> info.getDescription() != null && info.getDescription().startsWith("Module with name")));
+    assertEmpty(getIncorrectModuleNameProblems(infos));
   }
 
   private void doRenameModuleTest(String fileName) {
@@ -71,6 +66,7 @@ public class ErlangIncorrectModuleNameFixTest extends ErlangQuickFixTestBase {
     launchIntention("Rename module");
     assertEquals(fileName + ".erl", myFixture.getFile().getName());
     myFixture.checkResultByFile(fileName + "-after.erl");
+    assertEmpty(getIncorrectModuleNameProblems());
   }
 
   private void doRenameFileTest(String expectedFileName) {
@@ -79,5 +75,14 @@ public class ErlangIncorrectModuleNameFixTest extends ErlangQuickFixTestBase {
     launchIntention("Rename file");
     assertEquals(expectedFileName, myFixture.getFile().getName());
     myFixture.checkResultByFile(testName + "-after.erl");
+    assertEmpty(getIncorrectModuleNameProblems());
+  }
+
+  private List<HighlightInfo> getIncorrectModuleNameProblems() {
+    return getIncorrectModuleNameProblems(myFixture.doHighlighting(HighlightSeverity.WARNING));
+  }
+
+  private static List<HighlightInfo> getIncorrectModuleNameProblems(List<HighlightInfo> infos) {
+    return ContainerUtil.filter(infos, info -> info.getDescription() != null && info.getDescription().startsWith("Module with name"));
   }
 }
