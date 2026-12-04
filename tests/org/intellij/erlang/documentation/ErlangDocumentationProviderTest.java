@@ -162,6 +162,15 @@ public class ErlangDocumentationProviderTest extends ErlangLightPlatformCodeInsi
                     """);
   }
 
+  public void testExternalUrlSdkTypeWithoutParametersNextToOneWithParameters() {
+    doTestGetUrls("https://www.erlang.org/doc/apps/stdlib/queue.html#t:queue/0",
+                  """
+                    -module(test).
+                    -spec test(queue:que<caret>ue()) -> ok.
+                    test(_Queue) -> ok.
+                    """);
+  }
+
   public void testGenerateDocSdkFunctionInNestedSourceDir() {
     doTestExternalDoc(
       "<html>\n" +
