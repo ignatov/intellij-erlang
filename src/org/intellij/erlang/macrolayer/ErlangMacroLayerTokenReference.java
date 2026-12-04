@@ -37,6 +37,7 @@ import org.jetbrains.annotations.Nullable;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * A name token of the edited file that the main tree gives no reference, but that has one in the expanded
@@ -53,6 +54,10 @@ import java.util.List;
  * other questions of the layer.
  */
 public final class ErlangMacroLayerTokenReference extends PsiPolyVariantReferenceBase<PsiElement> {
+  /** Construction and resolve calls (tests: a search in an over-cap form needs neither). */
+  static final AtomicLong CREATED = new AtomicLong();
+  static final AtomicLong RESOLVE_CALLS = new AtomicLong();
+
   private static final TokenSet SKIPPED = TokenSet.orSet(ErlangParserDefinition.COMMENTS, TokenSet.create(TokenType.WHITE_SPACE));
   private static final TokenSet NAMES = TokenSet.create(ErlangTypes.ERL_VAR, ErlangTypes.ERL_ATOM_NAME);
 
@@ -63,6 +68,7 @@ public final class ErlangMacroLayerTokenReference extends PsiPolyVariantReferenc
   private ErlangMacroLayerTokenReference(@NotNull PsiElement host, @NotNull PsiElement leaf) {
     super(host, TextRange.from(leaf.getTextRange().getStartOffset() - host.getTextRange().getStartOffset(), leaf.getTextLength()));
     myLeaf = leaf;
+    CREATED.incrementAndGet();
   }
 
   /** The references of the host's candidate tokens (empty when the layer is off or the token's form needs no copy). */
@@ -309,6 +315,7 @@ public final class ErlangMacroLayerTokenReference extends PsiPolyVariantReferenc
 
   @Override
   public ResolveResult @NotNull [] multiResolve(boolean incompleteCode) {
+    RESOLVE_CALLS.incrementAndGet();
     if (mainTreeResolves(myElement)) return ResolveResult.EMPTY_ARRAY;
     Answer a = answer(myLeaf, "token");
     return a == null ? ResolveResult.EMPTY_ARRAY : a.results;
