@@ -2031,10 +2031,23 @@ public class ErlangPsiImplUtil {
       String name = function.getName();
       int arity = function.getArity();
       for (ErlangSpecification spec : file.getSpecifications()) {
-        if (name.equals(spec.getName()) && arity == spec.getArity()) return spec;
+        if (arity != spec.getArity()) continue;
+        String specName = spec.getName();
+        if (name.equals(specName)) return spec;
+        if (specName.isEmpty() && name.startsWith("?") && function.getAtomName().getMacros() != null &&
+            name.equals(getMacroSpecFunName(spec))) {
+          return spec;
+        }
       }
     }
     return null;
+  }
+
+  @Nullable
+  private static String getMacroSpecFunName(@NotNull ErlangSpecification spec) {
+    ErlangFunTypeSigs signature = getSignature(spec);
+    ErlangQAtom qAtom = signature != null ? signature.getSpecFun().getQAtom() : null;
+    return qAtom != null && qAtom.getMacros() != null ? getName(qAtom) : null;
   }
 
   public static boolean notFromPreviousFunction(@NotNull PsiElement spec, @Nullable ErlangFunction prevFunction) {

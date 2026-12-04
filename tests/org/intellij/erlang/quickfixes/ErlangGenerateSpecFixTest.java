@@ -31,6 +31,7 @@ public class ErlangGenerateSpecFixTest extends ErlangQuickFixTestBase {
   public void testQuotedName()      { doGenerateSpecTest(); }
   public void testQuotedNameWithArgs() { doGenerateSpecTest(); }
   public void testMacroName()       { doGenerateSpecTest(); }
+  public void testQuotedNameLikeMacroSpec() { doGenerateSpecTest(); }
   public void testProductWithUnknownOperand() { doGenerateSpecTest(); }
   public void testProductWithFloatOperand() { doGenerateSpecTest(); }
   public void testReturnListThenString() { doGenerateSpecTest(); }
@@ -41,7 +42,11 @@ public class ErlangGenerateSpecFixTest extends ErlangQuickFixTestBase {
   public void testReturnCallOfFunctionWithSpec() { doGenerateSpecTest(); }
   public void testCharPattern() { doGenerateSpecTest(); }
 
-  public void testNoActionIfSpecExists() {
+  public void testNoActionIfSpecExists() { doNoActionIfSpecExistsTest(); }
+  public void testNoActionIfSpecExistsMacroName() { doNoActionIfSpecExistsTest(); }
+  public void testNoActionIfSpecExistsModuleMacroName() { doNoActionIfSpecExistsTest(); }
+
+  private void doNoActionIfSpecExistsTest() {
     String testName = getTestName(true);
     myFixture.configureByFile(testName + ".erl");
     assertNoIntentionsAvailable(ErlangGenerateSpecFix.NAME,
