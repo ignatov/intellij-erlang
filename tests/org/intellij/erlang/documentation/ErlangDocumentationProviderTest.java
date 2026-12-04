@@ -310,6 +310,35 @@ public class ErlangDocumentationProviderTest extends ErlangLightPlatformCodeInsi
                  doc);
   }
 
+  // #1954: queue:queue/0 and queue:queue/1 are both on the page, the popup must show the arity asked for
+  public void testGenerateModernDocSdkTypeWithTwoArities() throws Exception {
+    String doc = retrieveDoc("""
+                               -module(test).
+                               -spec test(queue:que<caret>ue(integer())) -> ok.
+                               test(_Queue) -> ok.
+                               """,
+                             modernFunctionSection("t:queue/0", "queue()", "", "<p>Equivalent to queue(_).</p>") +
+                             modernFunctionSection("t:queue/1", "queue(Item)", "", "<p>A queue of Item.</p>") +
+                             modernFunctionSection("new/0", "new()", "", "<p>A function.</p>"));
+    assertEquals("<h1 class=\"signature\" translate=\"no\">queue(Item)</h1>\n" +
+                 "<p>A queue of Item.</p>\n",
+                 doc);
+  }
+
+  public void testGenerateModernDocSdkTypeWithTwoAritiesZeroArity() throws Exception {
+    String doc = retrieveDoc("""
+                               -module(test).
+                               -spec test(queue:que<caret>ue()) -> ok.
+                               test(_Queue) -> ok.
+                               """,
+                             modernFunctionSection("t:queue/1", "queue(Item)", "", "<p>A queue of Item.</p>") +
+                             modernFunctionSection("t:queue/0", "queue()", "", "<p>Equivalent to queue(_).</p>") +
+                             modernFunctionSection("new/0", "new()", "", "<p>A function.</p>"));
+    assertEquals("<h1 class=\"signature\" translate=\"no\">queue()</h1>\n" +
+                 "<p>Equivalent to queue(_).</p>\n",
+                 doc);
+  }
+
   public void testGenerateDocSdkBif() {
     doTestExternalDoc(
       "<html>\n" +
@@ -1027,6 +1056,91 @@ public class ErlangDocumentationProviderTest extends ErlangLightPlatformCodeInsi
   public void testMacroDocCountsArgumentsWithQuotedKeyword() {
     doTestGenerateDoc("<pre>-define(M(X, Y), {two, X, Y}).<br/><br/><b>Defined in:</b> test.erl</pre>",
                       macroOverloadsWithUse("?<caret>M('end', 1)"));
+  }
+
+  public void testMacroDocShowsEveryDefinitionUnderIfElifElse() {
+    doTestGenerateDoc("<pre>-define(V, 1).<br/><br/><b>Defined in:</b> test.erl</pre>" +
+                      "<pre>-define(V, 2).<br/><br/><b>Defined in:</b> test.erl</pre>" +
+                      "<pre>-define(V, 3).<br/><br/><b>Defined in:</b> test.erl</pre>",
+                      """
+                        -module(test).
+                        -if(?OTP_RELEASE >= 27).
+                        -define(V, 1).
+                        -elif(?OTP_RELEASE >= 25).
+                        -define(V, 2).
+                        -else.
+                        -define(V, 3).
+                        -endif.
+                        test() -> ?<caret>V.
+                        """);
+  }
+
+  public void testMacroDocSkipsElifAfterTakenIfdef() {
+    doTestGenerateDoc("<pre>-define(V, 0).<br/><br/><b>Defined in:</b> test.erl</pre>",
+                      """
+                        -module(test).
+                        -define(V, 0).
+                        -ifdef(V).
+                        -define(W, 1).
+                        -elif(?OTP_RELEASE >= 21).
+                        -undef(V).
+                        -define(V, 2).
+                        -endif.
+                        test() -> ?<caret>V.
+                        """);
+  }
+
+  public void testMacroDocPicksElseOfIfdefOfUndefinedMacro() {
+    doTestGenerateDoc("<pre>-define(N, 2).<br/><br/><b>Defined in:</b> test.erl</pre>",
+                      """
+                        -module(test).
+                        -ifdef(N).
+                        -define(N, 1).
+                        -else.
+                        -define(N, 2).
+                        -endif.
+                        test() -> ?<caret>N.
+                        """);
+  }
+
+  public void testMacroDocKeepsConditionalDefinitionBeforeIfndef() {
+    doTestGenerateDoc("<pre>-define(N, 1).<br/><br/><b>Defined in:</b> test.erl</pre>" +
+                      "<pre>-define(N, 2).<br/><br/><b>Defined in:</b> test.erl</pre>",
+                      """
+                        -module(test).
+                        -ifdef(TEST).
+                        -define(N, 1).
+                        -endif.
+                        -ifndef(N).
+                        -define(N, 2).
+                        -endif.
+                        test() -> ?<caret>N.
+                        """);
+  }
+
+  public void testMacroDocOfUseWithUnclosedArgumentsAtEndOfFile() {
+    doTestGenerateDoc("<pre>-define(M(X), {one, X}).<br/><br/><b>Defined in:</b> test.erl</pre>",
+                      """
+                        -module(test).
+                        -define(M(X), {one, X}).
+                        -define(M(X, Y), {two, X, Y}).
+                        test() -> ?<caret>M(1, 2""");
+  }
+
+  public void testMacroDocOfUseWithUnclosedArgumentsBeforeNextForm() {
+    doTestGenerateDoc("<pre>-define(M(X), {one, X}).<br/><br/><b>Defined in:</b> test.erl</pre>",
+                      """
+                        -module(test).
+                        -define(M(X), {one, X}).
+                        -define(M(X, Y), {two, X, Y}).
+                        test() -> ?<caret>M(1, 2.
+                        other() -> ok.
+                        """);
+  }
+
+  public void testMacroDocCountsTupleWithCommaAsOneArgument() {
+    doTestGenerateDoc("<pre>-define(M(X), {one, X}).<br/><br/><b>Defined in:</b> test.erl</pre>",
+                      macroOverloadsWithUse("?<caret>M({1, 2})"));
   }
 
   private static String macroOverloadsWithUse(@NotNull String use) {

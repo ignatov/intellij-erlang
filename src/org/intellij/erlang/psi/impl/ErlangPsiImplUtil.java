@@ -72,6 +72,7 @@ import org.intellij.erlang.parser.ErlangParserUtil;
 import org.intellij.erlang.psi.*;
 import org.intellij.erlang.rebar.util.RebarConfigUtil;
 import org.intellij.erlang.roots.ErlangIncludeDirectoryUtil;
+import org.intellij.erlang.runconfig.ErlangRunningState;
 import org.intellij.erlang.sdk.ErlangSdkRelease;
 import org.intellij.erlang.sdk.ErlangSdkType;
 import org.intellij.erlang.sdk.ErlangSystemUtil;
@@ -910,7 +911,7 @@ public class ErlangPsiImplUtil {
       List<ErlangTypeDefinition> types = ContainerUtil.concat(erlangFile.getTypes(), getErlangTypeFromIncludes(erlangFile, true, "", -1));
       if (exportedOnly) {
         Set<String> exportedTypes = getExportedTypeSignatures(erlangFile);
-        types = ContainerUtil.filter(types, t -> exportedTypes.contains(t.getName() + "/" + getArity(t)));
+        types = ContainerUtil.filter(types, t -> exportedTypes.contains(getExportTypeSignature(t)));
       }
 
       final ParenthesesInsertHandler<LookupElement> handler = new ParenthesesInsertHandler<>() {
@@ -948,11 +949,17 @@ public class ErlangPsiImplUtil {
         ErlangExportTypes exportTypes = exportTypeAttribute != null ? exportTypeAttribute.getExportTypes() : null;
         if (exportTypes == null) continue;
         for (ErlangExportType exportType : exportTypes.getExportTypeList()) {
-          result.add(getName(exportType.getQAtom()) + "/" + getArity(exportType.getInteger()));
+          result.add(ErlangRunningState.atomName(getName(exportType.getQAtom())) + "/" + getArity(exportType.getInteger()));
         }
       }
     }
     return result;
+  }
+
+  /** The name/arity of a type as {@link #getExportedTypeSignatures} has it: the atom name with its escapes decoded. */
+  @NotNull
+  public static String getExportTypeSignature(@NotNull ErlangTypeDefinition o) {
+    return ErlangRunningState.atomName(o.getName()) + "/" + getArity(o);
   }
 
   public static int getArity(@NotNull ErlangTypeDefinition o) {
@@ -2024,10 +2031,23 @@ public class ErlangPsiImplUtil {
       String name = function.getName();
       int arity = function.getArity();
       for (ErlangSpecification spec : file.getSpecifications()) {
-        if (name.equals(spec.getName()) && arity == spec.getArity()) return spec;
+        if (arity != spec.getArity()) continue;
+        String specName = spec.getName();
+        if (name.equals(specName)) return spec;
+        if (specName.isEmpty() && name.startsWith("?") && function.getAtomName().getMacros() != null &&
+            name.equals(getMacroSpecFunName(spec))) {
+          return spec;
+        }
       }
     }
     return null;
+  }
+
+  @Nullable
+  private static String getMacroSpecFunName(@NotNull ErlangSpecification spec) {
+    ErlangFunTypeSigs signature = getSignature(spec);
+    ErlangQAtom qAtom = signature != null ? signature.getSpecFun().getQAtom() : null;
+    return qAtom != null && qAtom.getMacros() != null ? getName(qAtom) : null;
   }
 
   public static boolean notFromPreviousFunction(@NotNull PsiElement spec, @Nullable ErlangFunction prevFunction) {
