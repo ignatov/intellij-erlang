@@ -39,6 +39,12 @@ public class ErlangExportTypeFixTest extends ErlangQuickFixTestBase {
   public void testQuotedAtom()       { doTest("Export type"); }
   public void testQuotedAtomCommon() { doTest("Export type"); }
 
+  public void testExportOfferedOnce() {
+    myFixture.configureByFile("exportOfferedOnce.erl");
+    var actions = myFixture.filterAvailableIntentions("Export type");
+    assertEquals("one \"Export type\" action on an unused type: " + actions, 1, actions.size());
+  }
+
   public void testIntentionNotOfferedForExportedType() {
     myFixture.configureByFile("exportedType.erl");
     assertFalse(new ErlangExportTypeIntention().isAvailable(getProject(), myFixture.getEditor(), myFixture.getFile()));
