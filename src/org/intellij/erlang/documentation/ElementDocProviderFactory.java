@@ -64,7 +64,7 @@ public final class ElementDocProviderFactory {
       VirtualFile virtualFile = getVirtualFile(psiElement);
       if (virtualFile == null) return null;
       if (isFileFromErlangSdk(project, virtualFile)) {
-        return new ErlangSdkTypeDocProvider(project, virtualFile, typeDefinition.getName());
+        return new ErlangSdkTypeDocProvider(project, virtualFile, typeDefinition.getName(), typeDefinition.getArity());
       }
       return null; // TODO implement TypeDocProvider
     }
