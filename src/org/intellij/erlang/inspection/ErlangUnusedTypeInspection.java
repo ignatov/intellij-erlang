@@ -18,6 +18,7 @@ package org.intellij.erlang.inspection;
 
 import com.intellij.codeInspection.ProblemHighlightType;
 import com.intellij.codeInspection.ProblemsHolder;
+import com.intellij.openapi.util.NotNullLazyValue;
 import com.intellij.psi.PsiReference;
 import com.intellij.psi.search.LocalSearchScope;
 import com.intellij.psi.search.searches.ReferencesSearch;
@@ -37,6 +38,8 @@ import java.util.ArrayList;
 import java.util.List;
 
 public class ErlangUnusedTypeInspection extends ErlangInspectionBase {
+  public static final String SHORT_NAME = "ErlangUnusedType";
+
   @Override
   protected boolean canRunOn(@NotNull ErlangFile file) {
     return file.getFileType() != ErlangFileType.HEADER;
@@ -44,21 +47,29 @@ public class ErlangUnusedTypeInspection extends ErlangInspectionBase {
 
   @Override
   protected void checkFile(@NotNull ErlangFile file, @NotNull final ProblemsHolder problemsHolder) {
-    List<ErlangTypeReferenceImpl> headerReferences = null;
+    NotNullLazyValue<List<ErlangTypeReferenceImpl>> headerReferences = NotNullLazyValue.lazy(() -> getTypeReferencesOfIncludedFiles(file));
     for (ErlangTypeDefinition o : file.getTypes()) {
-      Query<PsiReference> search = ReferencesSearch.search(o, new LocalSearchScope(o.getContainingFile()));
-      if (search.findFirst() == null) {
-        if (headerReferences == null) headerReferences = getTypeReferencesOfIncludedFiles(file);
-        String name = o.getName();
-        int arity = ErlangPsiImplUtil.getArity(o);
-        if (name != null && headerReferences.stream().anyMatch(r -> r.isUnresolvedLocalUseOf(name, arity))) continue;
-        problemsHolder.registerProblem(o.getNameIdentifier(),
-          "Unused type " + "'" + o.getName() + "'",
-          ProblemHighlightType.LIKE_UNUSED_SYMBOL,
-          new ErlangRemoveTypeFix(),
-          new ErlangExportTypeFix());
-      }
+      if (!isUnusedType(o, headerReferences)) continue;
+      problemsHolder.registerProblem(o.getNameIdentifier(),
+        "Unused type " + "'" + o.getName() + "'",
+        ProblemHighlightType.LIKE_UNUSED_SYMBOL,
+        new ErlangRemoveTypeFix(),
+        new ErlangExportTypeFix());
     }
+  }
+
+  public boolean isReported(@NotNull ErlangFile file, @NotNull ErlangTypeDefinition type) {
+    return canRunOn(file) && !isSuppressedFor(type.getNameIdentifier()) &&
+           isUnusedType(type, NotNullLazyValue.lazy(() -> getTypeReferencesOfIncludedFiles(file)));
+  }
+
+  private static boolean isUnusedType(@NotNull ErlangTypeDefinition type,
+                                      @NotNull NotNullLazyValue<List<ErlangTypeReferenceImpl>> headerReferences) {
+    Query<PsiReference> search = ReferencesSearch.search(type, new LocalSearchScope(type.getContainingFile()));
+    if (search.findFirst() != null) return false;
+    String name = type.getName();
+    int arity = ErlangPsiImplUtil.getArity(type);
+    return name == null || headerReferences.getValue().stream().noneMatch(r -> r.isUnresolvedLocalUseOf(name, arity));
   }
 
   // erlc expands an include in place, so a type reference that a header leaves unresolved can name a type of the module
