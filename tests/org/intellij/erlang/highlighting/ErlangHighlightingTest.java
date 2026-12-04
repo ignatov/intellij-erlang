@@ -379,6 +379,20 @@ public class ErlangHighlightingTest extends ErlangHighlightingTestBase {
     doTest("UnusedTypeInHeader.hrl", "unused_type_in_header_user.erl");
   }
 
+  // issue 1943: erlc counts t/0 as exported when -export_type names it through a macro
+  public void testTypeExportedThroughMacroNameIsNotUnused() {
+    myFixture.enableInspections(ErlangUnusedTypeInspection.class);
+    myFixture.configureByText("m.erl", """
+      -module(m).
+      -define(T, t).
+      -define(U, u).
+      -export_type([?T/0, u/0]).
+      -type t() :: atom().
+      -type ?U() :: atom().
+      -type <warning descr="Unused type 'v'">v</warning>() :: atom().""");
+    myFixture.checkHighlighting(true, false, false);
+  }
+
   // issue 1687: erlc -Wall does not warn about a type that only an included header uses
   public void testTypeUsedOnlyInIncludedHeaderIsNotUnused() {
     myFixture.enableInspections(ErlangUnusedTypeInspection.class);

@@ -910,7 +910,7 @@ public class ErlangPsiImplUtil {
       List<ErlangTypeDefinition> types = ContainerUtil.concat(erlangFile.getTypes(), getErlangTypeFromIncludes(erlangFile, true, "", -1));
       if (exportedOnly) {
         Set<String> exportedTypes = getExportedTypeSignatures(erlangFile);
-        types = ContainerUtil.filter(types, t -> exportedTypes.contains(t.getName() + "/" + getArity(t)));
+        types = ContainerUtil.filter(types, t -> exportedTypes.contains(getTypeSignature(t)));
       }
 
       final ParenthesesInsertHandler<LookupElement> handler = new ParenthesesInsertHandler<>() {
@@ -948,9 +948,43 @@ public class ErlangPsiImplUtil {
         ErlangExportTypes exportTypes = exportTypeAttribute != null ? exportTypeAttribute.getExportTypes() : null;
         if (exportTypes == null) continue;
         for (ErlangExportType exportType : exportTypes.getExportTypeList()) {
-          result.add(getName(exportType.getQAtom()) + "/" + getArity(exportType.getInteger()));
+          result.add(getExpandedName(exportType.getQAtom()) + "/" + getArity(exportType.getInteger()));
         }
       }
+    }
+    return result;
+  }
+
+  /** The signature of the type as {@link #getExportedTypeSignatures} writes it: a macro name stands for its atom. */
+  @NotNull
+  public static String getTypeSignature(@NotNull ErlangTypeDefinition type) {
+    String name = type.getName();
+    ErlangQAtom qAtom = name.startsWith("?") ? type.getQAtom() : null;
+    return (qAtom != null ? getExpandedName(qAtom) : name) + "/" + getArity(type);
+  }
+
+  /** The name of the q_atom; for a macro that each of its possible definitions defines as the same atom, that atom. */
+  @NotNull
+  private static String getExpandedName(@NotNull ErlangQAtom qAtom) {
+    ErlangMacros macros = qAtom.getMacros();
+    String atom = macros != null ? getMacroAtomValue(macros) : null;
+    return atom != null ? atom : getName(qAtom);
+  }
+
+  @Nullable
+  private static String getMacroAtomValue(@NotNull ErlangMacros macros) {
+    if (!(macros.getReference() instanceof PsiPolyVariantReference reference)) return null;
+    String result = null;
+    for (ResolveResult r : reference.multiResolve(false)) {
+      if (!(r.getElement() instanceof ErlangMacrosDefinition d) || d.getArgumentDefinitionList() != null) return null;
+      ErlangMacrosBody body = d.getMacrosBody();
+      List<ErlangExpression> expressions = body != null ? body.getExpressionList() : ContainerUtil.emptyList();
+      if (expressions.size() != 1 || !(expressions.get(0) instanceof ErlangMaxExpression max)) return null;
+      ErlangQAtom atom = max.getQAtom();
+      if (atom == null || atom.getAtom() == null) return null;
+      String name = getName(atom);
+      if (result != null && !result.equals(name)) return null;
+      result = name;
     }
     return result;
   }

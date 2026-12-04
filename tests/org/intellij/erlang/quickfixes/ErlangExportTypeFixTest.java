@@ -69,4 +69,36 @@ public class ErlangExportTypeFixTest extends ErlangQuickFixTestBase {
     myFixture.configureByText("a.erl", "-define(T, t).\n-export_type([t/0]).\n-type ?T<caret>() :: atom().");
     assertFalse(new ErlangExportTypeIntention().isAvailable(getProject(), myFixture.getEditor(), myFixture.getFile()));
   }
+
+  public void testIntentionNotOfferedForTypeExportedThroughMacroOfHeader() {
+    myFixture.addFileToProject("t.hrl", "-define(T, t).");
+    myFixture.configureByText("a.erl", "-include(\"t.hrl\").\n-export_type([?T/0]).\n-type t<caret>() :: atom().");
+    assertFalse(new ErlangExportTypeIntention().isAvailable(getProject(), myFixture.getEditor(), myFixture.getFile()));
+  }
+
+  public void testIntentionNotOfferedForTypeExportedThroughMacroOfQuotedAtom() {
+    myFixture.configureByText("a.erl", "-define(T, 'my-type').\n-export_type([?T/0]).\n-type 'my-<caret>type'() :: atom().");
+    assertFalse(new ErlangExportTypeIntention().isAvailable(getProject(), myFixture.getEditor(), myFixture.getFile()));
+  }
+
+  public void testIntentionOfferedForTypeExportedThroughMacroOfOtherAtom() {
+    myFixture.configureByText("a.erl", "-define(T, u).\n-export_type([?T/0]).\n-type t<caret>() :: atom().\n-type u() :: atom().");
+    assertTrue(new ErlangExportTypeIntention().isAvailable(getProject(), myFixture.getEditor(), myFixture.getFile()));
+  }
+
+  public void testIntentionOfferedForTypeExportedThroughMacroOfOtherAtomInOtherBranch() {
+    myFixture.configureByText("a.erl", "-ifdef(X).\n-define(T, t).\n-else.\n-define(T, u).\n-endif.\n" +
+                                       "-export_type([?T/0]).\n-type t<caret>() :: atom().\n-type u() :: atom().");
+    assertTrue(new ErlangExportTypeIntention().isAvailable(getProject(), myFixture.getEditor(), myFixture.getFile()));
+  }
+
+  public void testIntentionOfferedForTypeExportedThroughMacroWithParameters() {
+    myFixture.configureByText("a.erl", "-define(T(), t).\n-export_type([?T/0]).\n-type t<caret>() :: atom().");
+    assertTrue(new ErlangExportTypeIntention().isAvailable(getProject(), myFixture.getEditor(), myFixture.getFile()));
+  }
+
+  public void testExportTypeNotOfferedForTypeExportedThroughMacroName() {
+    myFixture.configureByText("a.erl", "-define(T, t).\n-export_type([?T/0]).\n-type t<caret>() :: atom().");
+    assertEmpty(myFixture.filterAvailableIntentions("Export type"));
+  }
 }

@@ -478,6 +478,19 @@ public class ErlangCompletionTest extends ErlangCompletionTestBase {
     doTestEquals("-spec f() -> other3:h<caret>.", "h", "h2");
   }
 
+  public void testModuleQualifiedTypesExportedThroughMacroName() {
+    myFixture.addFileToProject("other4.erl", """
+      -module(other4).
+      -define(T, t).
+      -define(U, u).
+      -export_type([?T/0, u/0]).
+      -type t() :: ok.
+      -type ?U() :: ok.
+      -type tp() :: ok.
+      """);
+    doTestEquals("-spec f() -> other4:<caret>.", "t", "?U");
+  }
+
   public void testModuleQualifiedTypesOfOwnModuleInHeader() {
     myFixture.addFileToProject("own.erl", """
       -module(own).
