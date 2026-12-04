@@ -159,6 +159,25 @@ public class ErlangMacroLayerExpansionErrorTest extends ErlangLightPlatformCodeI
     doTest("-module(main).\n-export([f/1]).\n-define(AR, ->).\nf(_) ?AR ok.\n");
   }
 
+  /** A quoted macro name: the message names the macro without its quotes. erlc: syntax error before: ')'. */
+  public void testQuotedMacroName() {
+    doTest("-module(main).\n-export([a/0]).\n-define('PAR', ()).\na() -> " + err("PAR", "')'", "?'PAR'") + ", ok.\n");
+  }
+
+  /** A quoted macro name that is not a variable or an atom unquoted. erlc: syntax error before: ')'. */
+  public void testQuotedMacroNameWithASpace() {
+    doTest("-module(main).\n-export([a/0]).\n-define('par x', ()).\na() -> " + err("par x", "')'", "?'par x'") + ", ok.\n");
+  }
+
+  /**
+   * With the check of bodies off (a measurement switch), a raw body with a char literal, one of the parser's known gaps,
+   * is checked too. erlc: syntax error before: 1.
+   */
+  public void testRawBodyWithACharIsCheckedWithTheBodyCheckOff() {
+    ErlangMacroLayerExpansionErrors.setCheckBodiesForTests(false, getTestRootDisposable());
+    doTest("-module(main).\n-export([a/1]).\n-record(r, {f}).\n-define(PAIRF(N), #r.N, $a, N).\na(X) -> {X, ?PAIRF(" + err("PAIRF", "1", "1") + ")}.\n");
+  }
+
   // ------------------------------------------------------------------------------------------------ epp's own errors
 
   /** erlc: undefined macro 'NOPE', also in a fragment position (the syntax error stays: nothing can expand the form). */
