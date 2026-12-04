@@ -1,0 +1,3 @@
+-module(abc).
+
+f() -> ok.
