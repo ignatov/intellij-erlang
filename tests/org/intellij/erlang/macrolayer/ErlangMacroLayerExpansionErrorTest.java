@@ -383,7 +383,7 @@ public class ErlangMacroLayerExpansionErrorTest extends ErlangLightPlatformCodeI
   /** Two definitions in -ifdef branches: the expansion is not sure, so no problem (erlc compiles the file). */
   public void testDefinitionsInIfdefBranches() {
     assertEquals(List.of(), problems(HEAD + "-ifdef(X).\n-define(PAR, ()).\n-else.\n-define(PAR, (ok)).\n-endif.\n" +
-                                     "a() -> foo?PAR, ok.\nfoo(_) -> ok.\n"));
+                                     "a() -> ?PAR, ok.\n"));
   }
 
   private static String circular(String macro) {
