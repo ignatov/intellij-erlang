@@ -105,6 +105,11 @@ public class ErlangPsiImplUtil {
 
   @NotNull
   private static final Pattern ATOM_PATTERN = Pattern.compile("[a-z][a-zA-Z_@0-9]*");
+  // erl_scan reserved words; maybe and else are reserved from OTP 25, quoting them is valid on every release
+  private static final Set<String> RESERVED_WORDS = Set.of(
+    "after", "and", "andalso", "band", "begin", "bnot", "bor", "bsl", "bsr", "bxor", "case", "catch", "cond", "div",
+    "else", "end", "fun", "if", "let", "maybe", "not", "of", "or", "orelse", "receive", "rem", "try", "when", "xor"
+  );
   private static final Pattern DECIMAL_WITH_SEPARATORS = Pattern.compile("[0-9]+(_[0-9]+)*");
   @NotNull
   private static final Pattern QUOTED_ATOM_NAME = Pattern.compile("(\\\\\\^.|\\\\.|[^'])*"); //see https://github.com/rvirding/leex/blob/master/examples/erlang_scan.xrl
@@ -1935,6 +1940,18 @@ public class ErlangPsiImplUtil {
   @NotNull
   public static String createFunctionPresentation(@NotNull String functionName, int arity) {
     return toAtomName(functionName) + "/" + arity;
+  }
+
+  /** The name as a function head or a local call writes it: a reserved word such as {@code case} gets quotes. */
+  @NotNull
+  public static String toFunctionNameText(@NotNull String functionName) {
+    if (RESERVED_WORDS.contains(functionName)) return '\'' + functionName + '\'';
+    return Objects.requireNonNullElse(toAtomName(functionName), functionName);
+  }
+
+  @NotNull
+  public static String createFunctionNameTextPresentation(@NotNull String functionName, int arity) {
+    return toFunctionNameText(functionName) + "/" + arity;
   }
 
   @NotNull

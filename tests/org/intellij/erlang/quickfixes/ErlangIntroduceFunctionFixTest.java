@@ -41,4 +41,8 @@ public class ErlangIntroduceFunctionFixTest extends ErlangQuickFixTestBase {
   public void testQuotedExport()        { doTest("Create Function 'q ote'/0"); }
   public void testQuotedSpec()          { doTest("Create Function 'q ote'/0"); }
   public void testQuotedFunExpression() { doTest("Create Function 'q ote'/0"); }
+  public void testReservedWordExport()  { doTest("Create Function 'case'/0"); }
+  public void testReservedWordCall()    { doTest("Create Function 'case'/0"); }
+  public void testReservedWordSpec()    { doTest("Create Function 'end'/0"); }
+  public void testReservedWordFunExpression() { doTest("Create Function 'maybe'/0"); }
 }
