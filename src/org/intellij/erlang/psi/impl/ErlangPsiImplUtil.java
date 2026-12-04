@@ -929,9 +929,12 @@ public class ErlangPsiImplUtil {
 
       List<LookupElement> foundedTypes = ContainerUtil.map(
         types,
-        rd -> PrioritizedLookupElement.withPriority(
-          LookupElementBuilder.create(rd).withIcon(ErlangIcons.TYPE).withTailText("/" + getArity(rd)).withInsertHandler(getInsertHandler(rd.getName(), getArity(rd), withArity)),
-          ErlangCompletionContributor.TYPE_PRIORITY));
+        rd -> {
+          String name = exportedOnly ? getExpandedTypeName(rd) : rd.getName();
+          return PrioritizedLookupElement.withPriority(
+            LookupElementBuilder.create(rd, name).withIcon(ErlangIcons.TYPE).withTailText("/" + getArity(rd)).withInsertHandler(getInsertHandler(name, getArity(rd), withArity)),
+            ErlangCompletionContributor.TYPE_PRIORITY);
+        });
       return ContainerUtil.concat(foundedTypes, builtInTypes);
     }
     return Collections.emptyList();
@@ -958,9 +961,14 @@ public class ErlangPsiImplUtil {
   /** The signature of the type as {@link #getExportedTypeSignatures} writes it: a macro name stands for its atom. */
   @NotNull
   public static String getTypeSignature(@NotNull ErlangTypeDefinition type) {
+    return getExpandedTypeName(type) + "/" + getArity(type);
+  }
+
+  @NotNull
+  private static String getExpandedTypeName(@NotNull ErlangTypeDefinition type) {
     String name = type.getName();
     ErlangQAtom qAtom = name.startsWith("?") ? type.getQAtom() : null;
-    return (qAtom != null ? getExpandedName(qAtom) : name) + "/" + getArity(type);
+    return qAtom != null ? getExpandedName(qAtom) : name;
   }
 
   /** The name of the q_atom; for a macro that each of its possible definitions defines as the same atom, that atom. */
