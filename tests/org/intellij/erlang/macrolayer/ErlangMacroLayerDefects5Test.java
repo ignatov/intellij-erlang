@@ -336,7 +336,14 @@ public class ErlangMacroLayerDefects5Test extends ErlangLightPlatformCodeInsight
 
   /** A pooled thread asks for the copy in a read action under its own progress indicator: "copy", "none" or "cancelled". */
   private static java.util.concurrent.Future<String> askUnder(com.intellij.openapi.progress.ProgressIndicator indicator, PsiFile f) {
+    return askUnder(indicator, f, new java.util.concurrent.atomic.AtomicReference<>());
+  }
+
+  /** {@link #askUnder(com.intellij.openapi.progress.ProgressIndicator, PsiFile)} that tells which thread asks. */
+  private static java.util.concurrent.Future<String> askUnder(com.intellij.openapi.progress.ProgressIndicator indicator, PsiFile f,
+                                                              java.util.concurrent.atomic.AtomicReference<Thread> asker) {
     return pooled(() -> {
+      asker.set(Thread.currentThread());
       try {
         ErlangMacroLayer.Copy[] c = new ErlangMacroLayer.Copy[1];
         com.intellij.openapi.progress.ProgressManager.getInstance().runProcess(
@@ -349,9 +356,29 @@ public class ErlangMacroLayerDefects5Test extends ErlangLightPlatformCodeInsight
     });
   }
 
+  /** Whether the asking thread gets into the wait for another thread's build of the copy within 30 s. */
+  private static boolean waitsForTheBuild(java.util.concurrent.atomic.AtomicReference<Thread> asker, java.util.concurrent.Future<String> ask) {
+    long until = System.nanoTime() + 30_000_000_000L;
+    while (!ask.isDone() && System.nanoTime() < until) {
+      Thread t = asker.get();
+      StackTraceElement[] stack = t == null ? new StackTraceElement[0] : t.getStackTrace();
+      for (int i = 0; i + 1 < stack.length; i++) {
+        // ErlangMacroLayerCopies waits there for the copy (ErlangMacroLayerTables waits there for a table)
+        if (stack[i].getMethodName().equals("awaitCancellably") && stack[i + 1].getClassName().equals(ErlangMacroLayerCopies.class.getName())) {
+          return true;
+        }
+      }
+      java.util.concurrent.locks.LockSupport.parkNanos(1_000_000L);
+    }
+    return false;
+  }
+
   /**
    * C5/P3: a thread that waits for another thread's build of the same copy stays cancellable, and the copy is built once.
    * A waiter holds a read action; a write action must be able to cancel it at once, not after the other thread's build.
+   * The steps run on a pooled thread while the UI thread serves events: the UI thread holds the write-intent lock, and on
+   * 2026.3 a write action of another thread (the index scanning) waits for it, and the read action of the builder waits
+   * behind that write action (#1792).
    */
   public void testWaitingForAnotherThreadsBuildIsCancellable() throws Exception {
     PsiFile f = myFixture.addFileToProject("d6/a.erl", "-module(a).\n-define(B(X), X = 1).\n-export([f/0]).\nf() -> ?B(Q), Q.\n");
@@ -369,50 +396,54 @@ public class ErlangMacroLayerDefects5Test extends ErlangLightPlatformCodeInsight
         throw new RuntimeException(e);
       }
     }, getTestRootDisposable());
-    com.intellij.openapi.progress.util.ProgressIndicatorBase builderIndicator = new com.intellij.openapi.progress.util.ProgressIndicatorBase();
-    com.intellij.openapi.progress.util.ProgressIndicatorBase waiterIndicator = new com.intellij.openapi.progress.util.ProgressIndicatorBase();
-    java.util.concurrent.Future<String> builder = askUnder(builderIndicator, f);
-    java.util.concurrent.Future<String> waiter = null;
-    java.util.concurrent.Future<String> second = null;
-    try {
-      assertTrue("the build did not start", entered.await(30, java.util.concurrent.TimeUnit.SECONDS));
-      waiter = askUnder(waiterIndicator, f);
-      Thread.sleep(300); // the waiter reaches the wait
-      assertFalse("the waiter did not wait for the build", waiter.isDone());
-      long t0 = System.nanoTime();
-      waiterIndicator.cancel();
-      String w;
+    withoutReadAction(() -> {
+      com.intellij.openapi.progress.util.ProgressIndicatorBase builderIndicator = new com.intellij.openapi.progress.util.ProgressIndicatorBase();
+      com.intellij.openapi.progress.util.ProgressIndicatorBase waiterIndicator = new com.intellij.openapi.progress.util.ProgressIndicatorBase();
+      java.util.concurrent.Future<String> builder = askUnder(builderIndicator, f);
+      java.util.concurrent.Future<String> waiter = null;
+      java.util.concurrent.Future<String> second = null;
       try {
-        w = waiter.get(30, java.util.concurrent.TimeUnit.SECONDS);
+        assertTrue("the build did not start", entered.await(30, java.util.concurrent.TimeUnit.SECONDS));
+        java.util.concurrent.atomic.AtomicReference<Thread> waiterThread = new java.util.concurrent.atomic.AtomicReference<>();
+        waiter = askUnder(waiterIndicator, f, waiterThread);
+        assertTrue("the waiter did not wait for the build", waitsForTheBuild(waiterThread, waiter));
+        long t0 = System.nanoTime();
+        waiterIndicator.cancel();
+        String w;
+        try {
+          w = waiter.get(30, java.util.concurrent.TimeUnit.SECONDS);
+        }
+        catch (java.util.concurrent.TimeoutException e) {
+          w = "still waiting after 30 s (safety bound)";
+        }
+        double ms = (System.nanoTime() - t0) / 1e6;
+        out("D6 cancelled waiter: " + w + " after " + String.format(java.util.Locale.ROOT, "%.1f", ms) + " ms; builder done=" + builder.isDone());
+        assertEquals("cancelled", w);
+        assertFalse("the build ended before the waiter", builder.isDone());
+        // a second waiter, not cancelled, gets the copy of the first build when it ends
+        java.util.concurrent.atomic.AtomicReference<Thread> secondThread = new java.util.concurrent.atomic.AtomicReference<>();
+        second = askUnder(new com.intellij.openapi.progress.util.ProgressIndicatorBase(), f, secondThread);
+        assertTrue("the second waiter did not wait for the build", waitsForTheBuild(secondThread, second));
+        release.countDown();
+        assertEquals("copy", builder.get(30, java.util.concurrent.TimeUnit.SECONDS));
+        assertEquals("copy", second.get(30, java.util.concurrent.TimeUnit.SECONDS));
+        out("D6 builds=" + buildsOf("a.erl") + " " + reasons());
+        assertEquals(1, buildsOf("a.erl"));
       }
-      catch (java.util.concurrent.TimeoutException e) {
-        w = "still waiting after 30 s (safety bound)";
-      }
-      double ms = (System.nanoTime() - t0) / 1e6;
-      out("D6 cancelled waiter: " + w + " after " + String.format(java.util.Locale.ROOT, "%.1f", ms) + " ms; builder done=" + builder.isDone());
-      assertEquals("cancelled", w);
-      assertFalse("the build ended before the waiter", builder.isDone());
-      // a second waiter, not cancelled, gets the copy of the first build when it ends
-      second = askUnder(new com.intellij.openapi.progress.util.ProgressIndicatorBase(), f);
-      Thread.sleep(100);
-      release.countDown();
-      assertEquals("copy", builder.get(30, java.util.concurrent.TimeUnit.SECONDS));
-      assertEquals("copy", second.get(30, java.util.concurrent.TimeUnit.SECONDS));
-      out("D6 builds=" + buildsOf("a.erl") + " " + reasons());
-      assertEquals(1, buildsOf("a.erl"));
-    }
-    finally {
-      release.countDown();
-      for (java.util.concurrent.Future<String> x : java.util.Arrays.asList(builder, waiter, second)) {
-        if (x != null) {
-          try {
-            x.get(30, java.util.concurrent.TimeUnit.SECONDS);
-          }
-          catch (Exception ignored) {
+      finally {
+        release.countDown();
+        for (java.util.concurrent.Future<String> x : java.util.Arrays.asList(builder, waiter, second)) {
+          if (x != null) {
+            try {
+              x.get(30, java.util.concurrent.TimeUnit.SECONDS);
+            }
+            catch (Exception ignored) {
+            }
           }
         }
       }
-    }
+      return null;
+    });
   }
 
   /** When the building thread is cancelled, a waiting thread builds the copy itself; 8 threads at once build once. */
