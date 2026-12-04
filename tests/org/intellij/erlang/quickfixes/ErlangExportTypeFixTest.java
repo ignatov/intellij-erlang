@@ -59,4 +59,14 @@ public class ErlangExportTypeFixTest extends ErlangQuickFixTestBase {
     myFixture.configureByText("a.erl", "-export_type(['my-type'/0]).\n-type 'my-<caret>type'() :: atom().");
     assertFalse(new ErlangExportTypeIntention().isAvailable(getProject(), myFixture.getEditor(), myFixture.getFile()));
   }
+
+  public void testIntentionNotOfferedForTypeExportedThroughMacroName() {
+    myFixture.configureByText("a.erl", "-define(T, t).\n-export_type([?T/0]).\n-type t<caret>() :: atom().");
+    assertFalse(new ErlangExportTypeIntention().isAvailable(getProject(), myFixture.getEditor(), myFixture.getFile()));
+  }
+
+  public void testIntentionNotOfferedForMacroNamedExportedType() {
+    myFixture.configureByText("a.erl", "-define(T, t).\n-export_type([t/0]).\n-type ?T<caret>() :: atom().");
+    assertFalse(new ErlangExportTypeIntention().isAvailable(getProject(), myFixture.getEditor(), myFixture.getFile()));
+  }
 }
