@@ -1010,6 +1010,86 @@ public class ErlangDocumentationProviderTest extends ErlangLightPlatformCodeInsi
                       macroOverloadsWithUse("?<caret>M('end', 1)"));
   }
 
+  public void testMacroDocShowsEveryDefinitionUnderIfElifElse() {
+    doTestGenerateDoc("<pre>-define(V, 1).<br/><br/><b>Defined in:</b> test.erl</pre>" +
+                      "<pre>-define(V, 2).<br/><br/><b>Defined in:</b> test.erl</pre>" +
+                      "<pre>-define(V, 3).<br/><br/><b>Defined in:</b> test.erl</pre>",
+                      """
+                        -module(test).
+                        -if(?OTP_RELEASE >= 27).
+                        -define(V, 1).
+                        -elif(?OTP_RELEASE >= 25).
+                        -define(V, 2).
+                        -else.
+                        -define(V, 3).
+                        -endif.
+                        test() -> ?<caret>V.
+                        """);
+  }
+
+  public void testMacroDocSkipsElifAfterTakenIfdef() {
+    doTestGenerateDoc("<pre>-define(V, 0).<br/><br/><b>Defined in:</b> test.erl</pre>",
+                      """
+                        -module(test).
+                        -define(V, 0).
+                        -ifdef(V).
+                        -define(W, 1).
+                        -elif(?OTP_RELEASE >= 21).
+                        -undef(V).
+                        -define(V, 2).
+                        -endif.
+                        test() -> ?<caret>V.
+                        """);
+  }
+
+  public void testMacroDocPicksElseOfIfdefOfUndefinedMacro() {
+    doTestGenerateDoc("<pre>-define(N, 2).<br/><br/><b>Defined in:</b> test.erl</pre>",
+                      """
+                        -module(test).
+                        -ifdef(N).
+                        -define(N, 1).
+                        -else.
+                        -define(N, 2).
+                        -endif.
+                        test() -> ?<caret>N.
+                        """);
+  }
+
+  public void testMacroDocKeepsConditionalDefinitionBeforeIfndef() {
+    doTestGenerateDoc("<pre>-define(N, 1).<br/><br/><b>Defined in:</b> test.erl</pre>" +
+                      "<pre>-define(N, 2).<br/><br/><b>Defined in:</b> test.erl</pre>",
+                      """
+                        -module(test).
+                        -ifdef(TEST).
+                        -define(N, 1).
+                        -endif.
+                        -ifndef(N).
+                        -define(N, 2).
+                        -endif.
+                        test() -> ?<caret>N.
+                        """);
+  }
+
+  public void testMacroDocOfUseWithUnclosedArgumentsAtEndOfFile() {
+    doTestGenerateDoc("<pre>-define(M(X), {one, X}).<br/><br/><b>Defined in:</b> test.erl</pre>",
+                      """
+                        -module(test).
+                        -define(M(X), {one, X}).
+                        -define(M(X, Y), {two, X, Y}).
+                        test() -> ?<caret>M(1, 2""");
+  }
+
+  public void testMacroDocOfUseWithUnclosedArgumentsBeforeNextForm() {
+    doTestGenerateDoc("<pre>-define(M(X), {one, X}).<br/><br/><b>Defined in:</b> test.erl</pre>",
+                      """
+                        -module(test).
+                        -define(M(X), {one, X}).
+                        -define(M(X, Y), {two, X, Y}).
+                        test() -> ?<caret>M(1, 2.
+                        other() -> ok.
+                        """);
+  }
+
   private static String macroOverloadsWithUse(@NotNull String use) {
     return """
       -module(test).
