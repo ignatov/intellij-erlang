@@ -16,7 +16,9 @@
 
 package org.intellij.erlang.console;
 
+import com.intellij.execution.ExecutionException;
 import com.intellij.execution.configurations.GeneralCommandLine;
+import com.intellij.execution.configurations.RuntimeConfigurationException;
 import com.intellij.openapi.roots.ModuleRootManager;
 import org.intellij.erlang.jps.model.JpsErlangSdkType;
 import org.intellij.erlang.sdk.ErlangSdkForSmallIdes;
@@ -64,5 +66,37 @@ public class ErlangSmallIdeConsoleCommandLineTest extends ErlangLightPlatformCod
 
     File expected = JpsErlangSdkType.getByteCodeInterpreterExecutable(sdkHome);
     assertEquals(expected.getAbsoluteFile(), new File(commandLine.getExePath()).getAbsoluteFile());
+  }
+
+  public void testEmptyExternalToolsPathIsReported() {
+    ErlangSdkForSmallIdes.setUpOrUpdateSdk(getProject(), "");
+    try {
+      ErlangConsoleCommandLineState.createCommandLine(createConfiguration());
+      fail("ExecutionException expected");
+    }
+    catch (ExecutionException e) {
+      assertEquals("Erlang SDK path is not set in Settings | Erlang External Tools.", e.getMessage());
+    }
+  }
+
+  public void testConfigurationWithExternalToolsSdkIsValid() throws RuntimeConfigurationException {
+    createConfiguration().checkConfiguration();
+  }
+
+  public void testConfigurationWithEmptyExternalToolsPathIsReported() {
+    ErlangSdkForSmallIdes.setUpOrUpdateSdk(getProject(), "");
+    try {
+      createConfiguration().checkConfiguration();
+      fail("RuntimeConfigurationException expected");
+    }
+    catch (RuntimeConfigurationException e) {
+      assertEquals("Erlang SDK path is not set in Settings | Erlang External Tools", e.getMessage());
+    }
+  }
+
+  private ErlangConsoleRunConfiguration createConfiguration() {
+    ErlangConsoleRunConfiguration configuration = new ErlangConsoleRunConfiguration("console", getProject());
+    configuration.getConfigurationModule().setModule(getModule());
+    return configuration;
   }
 }
