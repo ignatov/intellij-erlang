@@ -19,15 +19,23 @@ package org.intellij.erlang.debugger.xdebug;
 import com.ericsson.otp.erlang.OtpErlangObject;
 import com.ericsson.otp.erlang.OtpErlangPid;
 import com.intellij.execution.ExecutionException;
+import com.intellij.execution.Executor;
 import com.intellij.execution.configurations.GeneralCommandLine;
+import com.intellij.execution.configurations.RunProfile;
+import com.intellij.execution.configurations.RunProfileState;
 import com.intellij.execution.executors.DefaultDebugExecutor;
 import com.intellij.execution.process.NopProcessHandler;
 import com.intellij.execution.runners.ExecutionEnvironment;
 import com.intellij.execution.runners.ExecutionEnvironmentBuilder;
+import com.intellij.execution.testframework.TestConsoleProperties;
+import com.intellij.execution.testframework.TestFrameworkRunningModel;
+import com.intellij.execution.testframework.sm.runner.SMTestProxy;
 import com.intellij.openapi.application.ApplicationManager;
 import com.intellij.openapi.application.WriteAction;
 import com.intellij.openapi.progress.ProgressManager;
 import com.intellij.openapi.projectRoots.Sdk;
+import com.intellij.openapi.ui.ComponentContainer;
+import com.intellij.openapi.util.Disposer;
 import com.intellij.openapi.util.io.FileUtil;
 import com.intellij.openapi.vfs.VirtualFile;
 import com.intellij.testFramework.LightProjectDescriptor;
@@ -44,6 +52,9 @@ import org.intellij.erlang.debugger.node.ErlangDebuggerEventListener;
 import org.intellij.erlang.debugger.node.ErlangDebuggerNode;
 import org.intellij.erlang.debugger.node.ErlangProcessSnapshot;
 import org.intellij.erlang.eunit.ErlangEunitReporterModule;
+import org.intellij.erlang.eunit.ErlangTestConsoleProperties;
+import org.intellij.erlang.eunit.ErlangTestLocationProvider;
+import org.intellij.erlang.eunit.ErlangUnitRerunFailedTestsAction;
 import org.intellij.erlang.eunit.ErlangUnitRunConfiguration;
 import org.intellij.erlang.eunit.ErlangUnitRunConfigurationType;
 import org.intellij.erlang.eunit.ErlangUnitRunningState;
@@ -53,6 +64,9 @@ import org.intellij.erlang.sdk.ErlangSdkRelease;
 import org.intellij.erlang.sdk.ErlangSdkType;
 import org.intellij.erlang.utils.ErlangLightPlatformCodeInsightFixtureTestCase;
 import org.jetbrains.annotations.NotNull;
+
+import javax.swing.JComponent;
+import javax.swing.JPanel;
 
 import java.io.File;
 import java.lang.reflect.Proxy;
@@ -188,6 +202,68 @@ public class ErlangDebugTargetTest extends ErlangLightPlatformCodeInsightFixture
     prepare(environment, state);
 
     assertEquals("the reporter directory is created under a read action", Boolean.FALSE, readAccess.get());
+  }
+
+  // #1966: Shift+click on Rerun Failed Tests and Debug runs the debug runner with the profile of the rerun action
+  public void testPrepareAcceptsRerunFailedTestsProfile() throws Exception {
+    myFixture.configureByText("m_tests.erl", """
+      -module(m_tests).
+      -include_lib("eunit/include/eunit.hrl").
+      ok_test() -> ok.
+      bad_test() -> ?assertEqual(1, 2).
+      """);
+    ErlangUnitRunConfiguration configuration =
+      new ErlangUnitRunConfiguration(getProject(), "eunit", ErlangUnitRunConfigurationType.getInstance());
+    configuration.getConfigurationModule().setModule(getModule());
+    Executor executor = DefaultDebugExecutor.getDebugExecutorInstance();
+    TestConsoleProperties properties = new ErlangTestConsoleProperties(configuration, executor);
+    Disposer.register(getTestRootDisposable(), properties);
+    SMTestProxy.SMRootTestProxy root = new SMTestProxy.SMRootTestProxy();
+    SMTestProxy failed = new SMTestProxy("bad_test", false, ErlangUnitRunConfigurationType.PROTOCOL + "://m_tests:bad_test:-1");
+    failed.setLocator(ErlangTestLocationProvider.INSTANCE);
+    root.addChild(failed);
+    failed.setTestFailed("1 =/= 2", null, false);
+    TestFrameworkRunningModel model = (TestFrameworkRunningModel)Proxy.newProxyInstance(
+      getClass().getClassLoader(), new Class<?>[]{TestFrameworkRunningModel.class},
+      (proxy, method, args) -> switch (method.getName()) {
+        case "getProperties" -> properties;
+        case "getRoot" -> root;
+        case "hashCode" -> System.identityHashCode(proxy);
+        case "equals" -> proxy == args[0];
+        case "toString" -> "model";
+        default -> method.getReturnType() == boolean.class ? false : null;
+      });
+    JPanel component = new JPanel();
+    ErlangUnitRerunFailedTestsAction action = new ErlangUnitRerunFailedTestsAction(new ComponentContainer() {
+      @Override
+      public @NotNull JComponent getComponent() {
+        return component;
+      }
+
+      @Override
+      public JComponent getPreferredFocusableComponent() {
+        return component;
+      }
+
+      @Override
+      public void dispose() {
+      }
+    });
+    action.init(properties);
+    action.setModel(model);
+    ExecutionEnvironment original = createEnvironment(configuration);
+    RunProfile rerunProfile = action.getRunProfile(original);
+    assertNotNull(rerunProfile);
+    ExecutionEnvironment environment = ExecutionEnvironmentBuilder
+      .create(getProject(), executor, rerunProfile)
+      .runner(new ErlangDebugRunner())
+      .build();
+    RunProfileState state = rerunProfile.getState(executor, environment);
+    assertInstanceOf(state, ErlangUnitRunningState.class);
+
+    ErlangXDebugProcess.SetUp setUp = prepare(environment, (ErlangRunningState)state);
+
+    assertNotNull(setUp);
   }
 
   @NotNull
