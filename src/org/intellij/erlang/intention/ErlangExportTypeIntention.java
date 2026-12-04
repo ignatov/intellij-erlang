@@ -43,7 +43,7 @@ public class ErlangExportTypeIntention extends ErlangBaseNamedElementIntention {
     int offset = editor.getCaretModel().getOffset();
     ErlangTypeDefinition type = findType(file, offset);
     return type != null &&
-           !ErlangPsiImplUtil.getExportedTypeSignatures((ErlangFile) file).contains(type.getName() + "/" + ErlangPsiImplUtil.getArity(type)) &&
+           !ErlangPsiImplUtil.getExportedTypeSignatures((ErlangFile) file).contains(ErlangPsiImplUtil.getExportTypeSignature(type)) &&
            !isOfferedByUnusedTypeInspection((ErlangFile) file, type, offset);
   }
 

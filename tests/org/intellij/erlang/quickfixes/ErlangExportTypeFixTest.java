@@ -19,6 +19,7 @@ package org.intellij.erlang.quickfixes;
 import com.intellij.codeInsight.daemon.impl.analysis.FileHighlightingSetting;
 import com.intellij.codeInsight.daemon.impl.analysis.HighlightingSettingsPerFile;
 import com.intellij.ide.PowerSaveMode;
+import com.intellij.util.containers.ContainerUtil;
 import org.intellij.erlang.inspection.ErlangUnusedTypeInspection;
 import org.intellij.erlang.intention.ErlangExportTypeIntention;
 import org.intellij.erlang.psi.ErlangFile;
@@ -126,5 +127,34 @@ public class ErlangExportTypeFixTest extends ErlangQuickFixTestBase {
   public void testIntentionNotOfferedForExportedQuotedType() {
     myFixture.configureByText("a.erl", "-export_type(['my-type'/0]).\n-type 'my-<caret>type'() :: atom().");
     assertFalse(new ErlangExportTypeIntention().isAvailable(getProject(), myFixture.getEditor(), myFixture.getFile()));
+  }
+
+  public void testIntentionNotOfferedForTypeExportedWithEscapedAtom() {
+    myFixture.configureByText("a.erl", "-export_type(['\\x74'/0]).\n-type t<caret>() :: atom().");
+    assertFalse(new ErlangExportTypeIntention().isAvailable(getProject(), myFixture.getEditor(), myFixture.getFile()));
+  }
+
+  public void testIntentionNotOfferedForEscapedTypeNameExportedPlain() {
+    myFixture.configureByText("a.erl", "-export_type([t/0]).\n-type '\\x74<caret>'() :: atom().");
+    assertFalse(new ErlangExportTypeIntention().isAvailable(getProject(), myFixture.getEditor(), myFixture.getFile()));
+  }
+
+  public void testIntentionOfferedForTypeExportedWithOtherEscapedAtom() {
+    myFixture.configureByText("a.erl", "-export_type(['\\x75'/0]).\n-type t<caret>() :: atom().\n-type u() :: t().");
+    assertTrue(new ErlangExportTypeIntention().isAvailable(getProject(), myFixture.getEditor(), myFixture.getFile()));
+  }
+
+  public void testNoUnusedTypeForTypeExportedWithEscapedAtom() {
+    doTestNoUnusedTypeAndNoExportAction("-export_type(['\\x74'/0]).\n-type t<caret>() :: atom().");
+  }
+
+  public void testNoUnusedTypeForEscapedTypeNameExportedPlain() {
+    doTestNoUnusedTypeAndNoExportAction("-export_type([t/0]).\n-type '\\x74<caret>'() :: atom().");
+  }
+
+  private void doTestNoUnusedTypeAndNoExportAction(String text) {
+    myFixture.configureByText("a.erl", text);
+    assertEmpty(ContainerUtil.filter(myFixture.doHighlighting(), h -> h.getDescription() != null && h.getDescription().startsWith("Unused type")));
+    assertEmpty(myFixture.filterAvailableIntentions("Export type"));
   }
 }
