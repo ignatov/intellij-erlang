@@ -39,14 +39,14 @@
     <change-notes>
         <![CDATA[
             <ul>
-              <li>Typing in a file while Code | Reformat Code with Emacs runs no longer loses the typed text (<a href="https://github.com/ignatov/intellij-erlang/issues/1901">#1901</a>)</li>
-              <li>Fetch dependencies with rebar in the Rebar import now works with the rebar3 of rebar3 local install and reports failures (<a href="https://github.com/ignatov/intellij-erlang/pull/1904">#1904</a>)</li>
-              <li>Dialyzer warnings now follow unsaved edits instead of the last saved version of the file (<a href="https://github.com/ignatov/intellij-erlang/pull/1905">#1905</a>)</li>
-              <li>The Rebar import wizard scans the directory again after you change "Import examples", fetch dependencies or cancel the scan (<a href="https://github.com/ignatov/intellij-erlang/pull/1907">#1907</a>)</li>
-              <li>Dialyzer based inspections now work in PyCharm and other IDEs with the Erlang SDK set in Erlang External Tools (<a href="https://github.com/ignatov/intellij-erlang/pull/1903">#1903</a>)</li>
-              <li>Pressing Enter after a call through a macro such as setup?PAR, inside a case or fun keeps the body's indent (<a href="https://github.com/ignatov/intellij-erlang/pull/1894">#1894</a>)</li>
-              <li>Run to Cursor now stops at the caret line when that line has a breakpoint that does not suspend (<a href="https://github.com/ignatov/intellij-erlang/pull/1891">#1891</a>)</li>
-              <li>and 5 more changes: <a href="https://github.com/ignatov/intellij-erlang/releases/tag/v0.11.1314">full list</a></li>
+              <li>Rerun Failed Tests after a Rebar Eunit run now lists at most three tests that cannot be rerun, then "and N more" (<a href="https://github.com/ignatov/intellij-erlang/pull/1941">#1941</a>)</li>
+              <li>Find usages no longer slows down in a function with a very long list after a macro fragment (<a href="https://github.com/ignatov/intellij-erlang/pull/1931">#1931</a>)</li>
+              <li>Rebar Eunit runs show test results when rebar.config has more than one eunit_opts entry (<a href="https://github.com/ignatov/intellij-erlang/pull/1938">#1938</a>)</li>
+              <li>Run from the Structure tool window now reuses the existing run configuration of the function (<a href="https://github.com/ignatov/intellij-erlang/pull/1939">#1939</a>)</li>
+              <li>Erlang Application and Eunit runs in PyCharm and WebStorm now use the Erlang SDK path from Erlang External Tools (<a href="https://github.com/ignatov/intellij-erlang/pull/1937">#1937</a>)</li>
+              <li>The ??Arg form of a macro argument now writes quoted atoms like 'abc' without quotes, as the compiler does (<a href="https://github.com/ignatov/intellij-erlang/pull/1926">#1926</a>)</li>
+              <li>Macros whose body ends with a call to another macro now take the arguments written after them (<a href="https://github.com/ignatov/intellij-erlang/pull/1923">#1923</a>)</li>
+              <li>and 2 more changes: <a href="https://github.com/ignatov/intellij-erlang/releases/tag/v0.11.1315">full list</a></li>
             </ul>
         ]]>
     </change-notes>

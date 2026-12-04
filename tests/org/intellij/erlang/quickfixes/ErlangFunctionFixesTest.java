@@ -146,6 +146,7 @@ public class ErlangFunctionFixesTest extends ErlangQuickFixTestBase {
   public void testDeleteSpec() { doTest("Remove function"); }
   public void testDeleteSpec2() { doTest("Remove function"); }
   public void testDeleteSpec3() { doTest("Remove function"); }
+  public void testDeleteSpecMacroName() { doTest("Remove function"); }
 
   public void testOneDuplicateExport1() { doTest("Remove duplicate export"); }
   public void testOneDuplicateExport2() { doTest("Remove duplicate export"); }

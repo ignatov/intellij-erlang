@@ -478,6 +478,17 @@ public class ErlangCompletionTest extends ErlangCompletionTestBase {
     doTestEquals("-spec f() -> other3:h<caret>.", "h", "h2");
   }
 
+  public void testModuleQualifiedTypesExportedWithEscapedAtom() {
+    myFixture.addFileToProject("other4.erl", """
+      -module(other4).
+      -export_type(['\\x74t'/0, tu/0]).
+      -type tt() :: ok.
+      -type tu() :: ok.
+      -type tpriv() :: ok.
+      """);
+    doTestEquals("-spec f() -> other4:t<caret>.", "tt", "tu");
+  }
+
   public void testModuleQualifiedTypesOfOwnModuleInHeader() {
     myFixture.addFileToProject("own.erl", """
       -module(own).
