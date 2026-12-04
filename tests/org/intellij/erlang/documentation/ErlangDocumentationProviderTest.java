@@ -306,6 +306,20 @@ public class ErlangDocumentationProviderTest extends ErlangLightPlatformCodeInsi
                  doc);
   }
 
+  public void testGenerateModernDocSdkTypeWithTwoAritiesZeroArity() throws Exception {
+    String doc = retrieveDoc("""
+                               -module(test).
+                               -spec test(queue:que<caret>ue()) -> ok.
+                               test(_Queue) -> ok.
+                               """,
+                             modernFunctionSection("t:queue/1", "queue(Item)", "", "<p>A queue of Item.</p>") +
+                             modernFunctionSection("t:queue/0", "queue()", "", "<p>Equivalent to queue(_).</p>") +
+                             modernFunctionSection("new/0", "new()", "", "<p>A function.</p>"));
+    assertEquals("<h1 class=\"signature\" translate=\"no\">queue()</h1>\n" +
+                 "<p>Equivalent to queue(_).</p>\n",
+                 doc);
+  }
+
   public void testGenerateDocSdkBif() {
     doTestExternalDoc(
       "<html>\n" +

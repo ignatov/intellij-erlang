@@ -31,10 +31,11 @@ final class ErlangSdkTypeDocProvider extends ErlangSdkDocProviderBase {
   @NotNull private final String myTypeName;
   @NotNull private final Pattern myModernTypeIdPattern;
 
-  public ErlangSdkTypeDocProvider(@NotNull Project project, @NotNull VirtualFile virtualFile, @NotNull String typeName) {
+  public ErlangSdkTypeDocProvider(@NotNull Project project, @NotNull VirtualFile virtualFile, @NotNull String typeName,
+                                  int typeArity) {
     super(project, virtualFile);
     myTypeName = typeName;
-    myModernTypeIdPattern = Pattern.compile("t:" + Pattern.quote(typeName) + "/\\d+");
+    myModernTypeIdPattern = Pattern.compile("t:" + Pattern.quote(typeName + "/" + typeArity));
   }
 
   @NotNull
