@@ -31,13 +31,14 @@ import org.intellij.erlang.macrolayer.ErlangMacroLayerTokenReference;
 import org.intellij.erlang.psi.*;
 import org.intellij.erlang.psi.impl.ErlangPsiImplUtil;
 import org.intellij.erlang.quickfixes.ErlangCreateFunctionQuickFix;
+import org.intellij.erlang.quickfixes.ErlangCreateFunctionQuickFix.DefaultFunctionTextProvider;
 import org.intellij.erlang.quickfixes.ErlangCreateFunctionQuickFix.FunctionTextProvider;
+import org.intellij.erlang.quickfixes.ErlangCreateRemoteFunctionQuickFix;
 import org.intellij.erlang.refactoring.ErlangRefactoringUtil;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.List;
-import java.util.Objects;
 
 public class ErlangUnresolvedFunctionInspection extends ErlangInspectionBase {
   @NotNull
@@ -61,11 +62,14 @@ public class ErlangUnresolvedFunctionInspection extends ErlangInspectionBase {
         String name = call.getName();
         int arity = call.getArgumentList().getExpressionList().size();
         String presentation = ErlangPsiImplUtil.createFunctionPresentation(name, arity);
-        String fixMessage = "Create Function " + (moduleRef != null ? moduleRef.getText() + ":" : "") + presentation;
+        String fixMessage = "Create Function " + (moduleRef != null ? moduleRef.getText() + ":" : "") +
+                            ErlangCreateRemoteFunctionQuickFix.toFunctionName(name) + "/" + arity;
 
-        LocalQuickFix[] fixes = parent instanceof ErlangGenericFunctionCallExpression ||
-                                parent instanceof ErlangGlobalFunctionCallExpression ? new LocalQuickFix[0] :
-                                new LocalQuickFix[]{createFix(call, fixMessage)};
+        LocalQuickFix fix = parent instanceof ErlangGenericFunctionCallExpression ? null :
+                            moduleRef != null ? ErlangCreateRemoteFunctionQuickFix.create(
+                              fixMessage, ErlangPsiImplUtil.resolveToFile(moduleRef), createTextProvider(call)) :
+                            new ErlangCreateFunctionQuickFix(fixMessage, createTextProvider(call));
+        LocalQuickFix[] fixes = fix != null ? new LocalQuickFix[]{fix} : LocalQuickFix.EMPTY_ARRAY;
 
         registerProblem(holder, call.getNameIdentifier(), "Unresolved function " + presentation, fixes);
       }
@@ -110,10 +114,21 @@ public class ErlangUnresolvedFunctionInspection extends ErlangInspectionBase {
         if (arity < 0 || name == null) return;
 
         String functionPresentation = ErlangPsiImplUtil.createFunctionPresentation(name, arity);
-        String fixMessage = "Create Function " + functionPresentation;
-
-        LocalQuickFix[] qfs = PsiTreeUtil.getNextSiblingOfType(what, ErlangModuleRef.class) != null ?
-          new LocalQuickFix[]{} : new LocalQuickFix[]{new ErlangCreateFunctionQuickFix(fixMessage, name, arity)};
+        ErlangModuleRef moduleRef = what instanceof ErlangFunctionWithArity ?
+                                    PsiTreeUtil.getPrevSiblingOfType(what, ErlangModuleRef.class) : null;
+        LocalQuickFix fix;
+        if (moduleRef != null && moduleRef.getQAtom().getMacros() == null) {
+          String atomName = ErlangCreateRemoteFunctionQuickFix.toFunctionName(name);
+          String fixMessage = "Create Function " + moduleRef.getText() + ":" + atomName + "/" + arity;
+          fix = ErlangCreateRemoteFunctionQuickFix.create(fixMessage, ErlangPsiImplUtil.resolveToFile(moduleRef),
+                                                          new DefaultFunctionTextProvider(atomName, arity));
+        }
+        else {
+          String fixMessage = "Create Function " + functionPresentation;
+          fix = PsiTreeUtil.getNextSiblingOfType(what, ErlangModuleRef.class) != null ? null :
+                new ErlangCreateFunctionQuickFix(fixMessage, name, arity);
+        }
+        LocalQuickFix[] qfs = fix != null ? new LocalQuickFix[]{fix} : LocalQuickFix.EMPTY_ARRAY;
 
         registerProblem(holder, target, "Unresolved function " + functionPresentation, qfs);
       }
@@ -128,18 +143,17 @@ public class ErlangUnresolvedFunctionInspection extends ErlangInspectionBase {
            attribute instanceof ErlangAtomAttribute atomAttribute && "elif".equals(atomAttribute.getName());
   }
 
-  private static ErlangCreateFunctionQuickFix createFix(@NotNull ErlangFunctionCallExpression call,
-                                                        @NotNull String fixMessage) {
+  @NotNull
+  private static FunctionTextProvider createTextProvider(@NotNull ErlangFunctionCallExpression call) {
     final SmartPsiElementPointer<ErlangFunctionCallExpression> myPointer =
       SmartPointerManager.getInstance(call.getProject()).createSmartPsiElementPointer(call);
-    return new ErlangCreateFunctionQuickFix(fixMessage, new FunctionTextProvider() {
+    return new FunctionTextProvider() {
       @NotNull
       @Override
       public String getName() {
         ErlangFunctionCallExpression call = myPointer.getElement();
         assert call != null;
-        String name = call.getName();
-        return Objects.requireNonNullElse(ErlangPsiImplUtil.toAtomName(name), name);
+        return ErlangCreateRemoteFunctionQuickFix.toFunctionName(call.getName());
       }
 
       @NotNull
@@ -150,6 +164,6 @@ public class ErlangUnresolvedFunctionInspection extends ErlangInspectionBase {
         List<ErlangExpression> expressions = call.getArgumentList().getExpressionList();
         return ContainerUtil.map(expressions, ErlangRefactoringUtil::shorten);
       }
-    });
+    };
   }
 }
