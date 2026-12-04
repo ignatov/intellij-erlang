@@ -16,6 +16,7 @@
 
 package org.intellij.erlang.quickfixes;
 
+import com.intellij.util.containers.ContainerUtil;
 import org.intellij.erlang.inspection.ErlangUnusedTypeInspection;
 import org.intellij.erlang.intention.ErlangExportTypeIntention;
 
@@ -73,5 +74,19 @@ public class ErlangExportTypeFixTest extends ErlangQuickFixTestBase {
   public void testIntentionOfferedForTypeExportedWithOtherEscapedAtom() {
     myFixture.configureByText("a.erl", "-export_type(['\\x75'/0]).\n-type t<caret>() :: atom().");
     assertTrue(new ErlangExportTypeIntention().isAvailable(getProject(), myFixture.getEditor(), myFixture.getFile()));
+  }
+
+  public void testNoUnusedTypeForTypeExportedWithEscapedAtom() {
+    doTestNoUnusedTypeAndNoExportAction("-export_type(['\\x74'/0]).\n-type t<caret>() :: atom().");
+  }
+
+  public void testNoUnusedTypeForEscapedTypeNameExportedPlain() {
+    doTestNoUnusedTypeAndNoExportAction("-export_type([t/0]).\n-type '\\x74<caret>'() :: atom().");
+  }
+
+  private void doTestNoUnusedTypeAndNoExportAction(String text) {
+    myFixture.configureByText("a.erl", text);
+    assertEmpty(ContainerUtil.filter(myFixture.doHighlighting(), h -> h.getDescription() != null && h.getDescription().startsWith("Unused type")));
+    assertEmpty(myFixture.filterAvailableIntentions("Export type"));
   }
 }

@@ -35,6 +35,7 @@ import org.jetbrains.annotations.NotNull;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 
 public class ErlangUnusedTypeInspection extends ErlangInspectionBase {
   @Override
@@ -45,9 +46,12 @@ public class ErlangUnusedTypeInspection extends ErlangInspectionBase {
   @Override
   protected void checkFile(@NotNull ErlangFile file, @NotNull final ProblemsHolder problemsHolder) {
     List<ErlangTypeReferenceImpl> headerReferences = null;
+    Set<String> exportedTypes = null;
     for (ErlangTypeDefinition o : file.getTypes()) {
       Query<PsiReference> search = ReferencesSearch.search(o, new LocalSearchScope(o.getContainingFile()));
       if (search.findFirst() == null) {
+        if (exportedTypes == null) exportedTypes = ErlangPsiImplUtil.getExportedTypeSignatures(file);
+        if (exportedTypes.contains(ErlangPsiImplUtil.getExportTypeSignature(o))) continue;
         if (headerReferences == null) headerReferences = getTypeReferencesOfIncludedFiles(file);
         String name = o.getName();
         int arity = ErlangPsiImplUtil.getArity(o);
