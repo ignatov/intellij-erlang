@@ -41,7 +41,11 @@ public class ErlangGenerateSpecFixTest extends ErlangQuickFixTestBase {
   public void testReturnCallOfFunctionWithSpec() { doGenerateSpecTest(); }
   public void testCharPattern() { doGenerateSpecTest(); }
 
-  public void testNoActionIfSpecExists() {
+  public void testNoActionIfSpecExists() { doNoActionIfSpecExistsTest(); }
+  public void testNoActionIfSpecExistsMacroName() { doNoActionIfSpecExistsTest(); }
+  public void testNoActionIfSpecExistsModuleMacroName() { doNoActionIfSpecExistsTest(); }
+
+  private void doNoActionIfSpecExistsTest() {
     String testName = getTestName(true);
     myFixture.configureByFile(testName + ".erl");
     assertNoIntentionsAvailable(ErlangGenerateSpecFix.NAME,
