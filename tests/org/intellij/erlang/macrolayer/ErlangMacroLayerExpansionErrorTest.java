@@ -1,7 +1,14 @@
 package org.intellij.erlang.macrolayer;
 
+import com.intellij.psi.PsiErrorElement;
+import com.intellij.psi.PsiFile;
+import com.intellij.psi.util.PsiTreeUtil;
 import com.intellij.testFramework.LightProjectDescriptor;
+import org.intellij.erlang.psi.ErlangFile;
 import org.intellij.erlang.utils.ErlangLightPlatformCodeInsightFixtureTestCase;
+
+import java.util.ArrayList;
+import java.util.List;
 
 import static org.intellij.erlang.macrolayer.LayerTestSupport.descriptor;
 
@@ -176,6 +183,241 @@ public class ErlangMacroLayerExpansionErrorTest extends ErlangLightPlatformCodeI
   public void testRawBodyWithACharIsCheckedWithTheBodyCheckOff() {
     ErlangMacroLayerExpansionErrors.setCheckBodiesForTests(false, getTestRootDisposable());
     doTest("-module(main).\n-export([a/1]).\n-record(r, {f}).\n-define(PAIRF(N), #r.N, $a, N).\na(X) -> {X, ?PAIRF(" + err("PAIRF", "1", "1") + ")}.\n");
+  }
+
+  // ------------------------------------------------------------------------------------------------ the API of the pass
+
+  /** A valid fragment use (a syntax error of the main tree) and a broken use in one form (erlc: 4:17 before ')'). */
+  private static final String TWO_USES = "-module(main).\n-export([a/0]).\n-define(PAR, ()).\na() -> foo?PAR, ?PAR, ok.\nfoo() -> ok.\n";
+
+  private static List<String> describe(String text, List<ErlangMacroLayerExpansionErrors.Problem> problems) {
+    List<String> r = new ArrayList<>();
+    for (ErlangMacroLayerExpansionErrors.Problem p : problems) r.add(p.range().substring(text) + " " + p.message());
+    return r;
+  }
+
+  private static List<Boolean> replaced(PsiFile file) {
+    List<Boolean> r = new ArrayList<>();
+    for (PsiErrorElement e : PsiTreeUtil.findChildrenOfType(file, PsiErrorElement.class)) {
+      r.add(ErlangMacroLayerExpansionErrors.isReplacedByExpansionError(e));
+    }
+    return r;
+  }
+
+  /** The pass finds the broken use and hides the main tree's error next to the valid fragment use. */
+  public void testProblemsAndReplacedError() {
+    ErlangFile file = (ErlangFile)myFixture.configureByText("main.erl", TWO_USES);
+    assertTrue(ErlangMacroLayerExpansionErrors.mayHaveProblems(file));
+    assertEquals(List.of("?PAR The expansion of ?PAR is not valid Erlang: syntax error before: ')'"),
+                 describe(TWO_USES, ErlangMacroLayerExpansionErrors.problems(file)));
+    assertTrue(replaced(file).contains(true));
+  }
+
+  /** With the layer off the pass has nothing to say, and the main tree's errors stay. */
+  public void testLayerOff() {
+    ErlangMacroLayer.setModeForTests(ErlangMacroLayer.Mode.OFF, getTestRootDisposable());
+    ErlangFile file = (ErlangFile)myFixture.configureByText("main.erl", TWO_USES);
+    assertFalse(ErlangMacroLayerExpansionErrors.mayHaveProblems(file));
+    assertEquals(List.of(), ErlangMacroLayerExpansionErrors.problems(file));
+    List<Boolean> replaced = replaced(file);
+    assertFalse(replaced.isEmpty());
+    assertFalse(replaced.contains(true));
+  }
+
+  /** A header is not a file of the layer: no problems, and its errors stay. */
+  public void testHeader() {
+    ErlangFile file = (ErlangFile)myFixture.configureByText("main.hrl", "-define(PAR, ()).\na() -> foo?PAR, ?PAR, ok.\nfoo() -> ok.\n");
+    assertFalse(ErlangMacroLayerExpansionErrors.mayHaveProblems(file));
+    assertEquals(List.of(), ErlangMacroLayerExpansionErrors.problems(file));
+    List<Boolean> replaced = replaced(file);
+    assertFalse(replaced.isEmpty());
+    assertFalse(replaced.contains(true));
+  }
+
+  /** A file over the size cap of the copy: the table refuses it, so no problems, and its errors stay. */
+  public void testFileOverTheSizeCap() {
+    ErlangMacroLayer.setMaxCopyCharsForTests(60, getTestRootDisposable());
+    ErlangFile file = (ErlangFile)myFixture.configureByText("main.erl", TWO_USES);
+    assertEquals(List.of(), ErlangMacroLayerExpansionErrors.problems(file));
+    assertFalse(ErlangMacroLayerExpansionErrors.mayHaveProblems(file));
+    List<Boolean> replaced = replaced(file);
+    assertFalse(replaced.isEmpty());
+    assertFalse(replaced.contains(true));
+  }
+
+  /**
+   * On the UI thread without a table and without the right to build one: the pass gives no answer (null), may have
+   * problems, and hides no error.
+   */
+  public void testNoTableOnTheUiThread() {
+    ErlangMacroLayer.setEdtBuildForTests(false, getTestRootDisposable());
+    ErlangFile file = (ErlangFile)myFixture.configureByText("main.erl", TWO_USES);
+    assertNull(ErlangMacroLayerExpansionErrors.problems(file));
+    assertTrue(ErlangMacroLayerExpansionErrors.mayHaveProblems(file));
+    List<Boolean> replaced = replaced(file);
+    assertFalse(replaced.isEmpty());
+    assertFalse(replaced.contains(true));
+  }
+
+  /** A file without macros. */
+  public void testFileWithoutMacros() {
+    ErlangFile file = (ErlangFile)myFixture.configureByText("main.erl", "-module(main).\n-export([a/0]).\na() -> ok.\n");
+    assertEquals(List.of(), ErlangMacroLayerExpansionErrors.problems(file));
+    assertFalse(ErlangMacroLayerExpansionErrors.mayHaveProblems(file));
+  }
+
+  /** The only form that needs the copy has a syntax error of its own (being typed): nothing to check. */
+  public void testOnlyFormBeingTyped() {
+    ErlangFile file = (ErlangFile)myFixture.configureByText("main.erl", "-module(main).\n-export([a/0]).\n-define(PAR, ()).\na() -> ?PAR, X = , ok.\n");
+    assertEquals(List.of(), ErlangMacroLayerExpansionErrors.problems(file));
+    assertFalse(ErlangMacroLayerExpansionErrors.mayHaveProblems(file));
+  }
+
+  /** After an edit, the last table answers: a file whose last table had no macros has no problems. */
+  public void testStaleTableWithoutMacros() {
+    ErlangFile file = (ErlangFile)myFixture.configureByText("main.erl", "-module(main).\n-export([a/0]).\na() -> ok.<caret>\n");
+    assertEquals(List.of(), ErlangMacroLayerExpansionErrors.problems(file));
+    myFixture.type("\n");
+    com.intellij.psi.PsiDocumentManager.getInstance(getProject()).commitAllDocuments();
+    assertFalse(ErlangMacroLayerExpansionErrors.mayHaveProblems(file));
+  }
+
+  /** After an edit, the last table answers: a file whose last table had a form that needs the copy may have problems. */
+  public void testStaleTableWithAFormThatNeedsTheCopy() {
+    ErlangFile file = (ErlangFile)myFixture.configureByText("main.erl", TWO_USES.replace("ok.\nfoo", "ok.<caret>\nfoo"));
+    assertEquals(1, ErlangMacroLayerExpansionErrors.problems(file).size());
+    myFixture.type("\n");
+    com.intellij.psi.PsiDocumentManager.getInstance(getProject()).commitAllDocuments();
+    assertTrue(ErlangMacroLayerExpansionErrors.mayHaveProblems(file));
+  }
+
+  /** Nested uses: a predefined macro and the same macro twice. erlc: syntax error before: ')'. */
+  public void testNestedPredefinedAndRepeatedMacro() {
+    doTest("-module(main).\n-export([a/0]).\n-define(INNER, ()).\n-define(OUTER, {?LINE, ?INNER, ?INNER}).\na() -> " +
+           err("OUTER", "')'", "?OUTER") + ".\n");
+  }
+
+  private static final String HEAD = "-module(main).\n-export([a/0]).\n";
+
+  /** The problems that the pass reports for the file, as "use message". */
+  private List<String> problems(String text) {
+    ErlangFile file = (ErlangFile)myFixture.configureByText("main.erl", text);
+    List<ErlangMacroLayerExpansionErrors.Problem> problems = ErlangMacroLayerExpansionErrors.problems(file);
+    assertNotNull("the pass answered", problems);
+    return describe(text, problems);
+  }
+
+  private static String message(String macro, String before) {
+    return "The expansion of ?" + macro + " is not valid Erlang: syntax error before: " + before;
+  }
+
+  /** A valid fragment use: no problem, and the pass hides none of the main tree's errors (the copy does). */
+  public void testValidFragmentUseIsNotReplacedByAnExpansionError() {
+    ErlangFile file = (ErlangFile)myFixture.configureByText("main.erl", ErlangMacroUseTest.OWNER);
+    assertEquals(List.of(), ErlangMacroLayerExpansionErrors.problems(file));
+    List<Boolean> replaced = replaced(file);
+    assertFalse(replaced.isEmpty());
+    assertFalse(replaced.contains(true));
+  }
+
+  /** A stray ')' that starts the file is the file's own error and stays; erlc reports it and the broken use (4:18). */
+  public void testErrorAtTheStartOfTheFileStays() {
+    String text = ")\n" + TWO_USES;
+    ErlangFile file = (ErlangFile)myFixture.configureByText("main.erl", text);
+    assertEquals(List.of("?PAR " + message("PAR", "')'")), describe(text, ErlangMacroLayerExpansionErrors.problems(file)));
+    List<PsiErrorElement> errors = new ArrayList<>(PsiTreeUtil.findChildrenOfType(file, PsiErrorElement.class));
+    assertEquals(0, errors.get(0).getTextRange().getStartOffset());
+    assertFalse(ErlangMacroLayerExpansionErrors.isReplacedByExpansionError(errors.get(0)));
+  }
+
+  /** A broken macro as the argument of another macro: the error is on the outer use. erlc: 5:13 before ')'. */
+  public void testBrokenMacroAsAnArgument() {
+    assertEquals(List.of("?ID(?PAR) " + message("ID", "')'")),
+                 problems(HEAD + "-define(PAR, ()).\n-define(ID(X), X).\na() -> ?ID(?PAR), ok.\n"));
+  }
+
+  /** A map field macro in a list, a binary, a tuple and parentheses. erlc: syntax error before: '=>' in each. */
+  public void testMapAssociationOutsideAMap() {
+    for (String use : List.of("[?A]", "<<?A>>", "{?A}", "(?A)")) {
+      assertEquals(use, List.of("?A " + message("A", "'=>'")), problems(HEAD + "-define(A, a => 1).\na() -> " + use + ".\n"));
+    }
+  }
+
+  /** The same inside a map and a map update: erlc compiles both. */
+  public void testMapAssociationInsideAMap() {
+    assertEquals(List.of(), problems(HEAD + "-define(A, a => 1).\na() -> #{?A}.\n"));
+    assertEquals(List.of(), problems(HEAD + "-define(A, a => 1).\na() -> X = #{}, X#{?A}.\n"));
+  }
+
+  /** A variable after the body: erlc prints it without quotes. erlc: 4:16 syntax error before: V. */
+  public void testVariableAfterTheBody() {
+    assertEquals(List.of("?Q " + message("Q", "V")), problems(HEAD + "-define(Q, ok V).\na() -> V = 1, ?Q.\n"));
+  }
+
+  /** A space between '?' and the name. erlc: 4:10 syntax error before: ')'. */
+  public void testSpaceAfterTheQuestionMark() {
+    assertEquals(List.of("? PAR " + message("PAR", "')'")), problems(HEAD + "-define(PAR, ()).\na() -> ? PAR, ok.\n"));
+  }
+
+  /** A name with '_', '@' and a digit. erlc: 4:9 syntax error before: ')'. */
+  public void testNameWithUnderscoreAtAndDigit() {
+    assertEquals(List.of("?PA_R@1 " + message("PA_R@1", "')'")), problems(HEAD + "-define(PA_R@1, ()).\na() -> ?PA_R@1, ok.\n"));
+  }
+
+  /** A nested macro with an empty body next to the broken one. erlc: 6:9 syntax error before: ')'. */
+  public void testEmptyNestedBody() {
+    assertEquals(List.of("?OUTER " + message("OUTER", "')'")),
+                 problems(HEAD + "-define(E, ).\n-define(INNER, ()).\n-define(OUTER, {?E ?INNER}).\na() -> ?OUTER.\n"));
+  }
+
+  /** A broken use as the argument of a call. erlc: 4:11 syntax error before: ')'. */
+  public void testBrokenUseAsACallArgument() {
+    assertEquals(List.of("?PAR " + message("PAR", "')'")), problems(HEAD + "-define(PAR, ()).\na() -> f(?PAR).\nf(_) -> ok.\n"));
+  }
+
+  /** A body that ends with ';' before the end of the form. erlc: 4:10 syntax error before: '.'. */
+  public void testSemicolonBodyBeforeTheEnd() {
+    assertEquals(List.of("?C " + message("C", "'.'")), problems(HEAD + "-define(C, ok;).\na() -> ?C.\n"));
+  }
+
+  /** Two definitions in -ifdef branches: the expansion is not sure, so no problem (erlc compiles the file). */
+  public void testDefinitionsInIfdefBranches() {
+    assertEquals(List.of(), problems(HEAD + "-ifdef(X).\n-define(PAR, ()).\n-else.\n-define(PAR, (ok)).\n-endif.\n" +
+                                     "a() -> foo?PAR, ok.\nfoo(_) -> ok.\n"));
+  }
+
+  private static String circular(String macro) {
+    return "The expansion of ?" + macro + " is not valid Erlang: circular macro '" + macro + "'";
+  }
+
+  /** A circular use in the second piece of a form that the main tree splits at foo?PAR. erlc: 5:18 circular macro 'C'. */
+  public void testCircularMacroAfterAFragmentUse() {
+    assertEquals(List.of("?C " + circular("C")),
+                 problems(HEAD + "-define(PAR, ()).\n-define(C, ?C).\na() -> foo?PAR, ?C.\nfoo() -> ok.\n"));
+  }
+
+  /** A circular use of a quoted name: the message names the use as written. erlc: 4:9 circular macro 'C c'. */
+  public void testCircularMacroWithAQuotedName() {
+    assertEquals(List.of("?'C c' The expansion of ?'C c' is not valid Erlang: circular macro 'C c'"), problems(HEAD + "-define('C c', ?'C c').\na() -> ?'C c'.\n"));
+  }
+
+  /** A circular use with a space after the '?'. erlc: 4:10 circular macro 'C'. */
+  public void testCircularMacroWithASpaceAfterTheQuestionMark() {
+    assertEquals(List.of("? C " + circular("C")), problems(HEAD + "-define(C, ?C).\na() -> ? C.\n"));
+  }
+
+  /** A broken use as a top-level form: the error is on the use, and replaces the main tree's. erlc: 4:2 before '('. */
+  public void testBrokenUseAsATopLevelForm() {
+    String text = HEAD + "-define(PAR, ()).\n?PAR.\na() -> ok.\n";
+    assertEquals(List.of("?PAR " + message("PAR", "'('")), problems(text));
+    assertEquals(List.of(true), replaced(myFixture.getFile()));
+  }
+
+  /** Two uses side by side: the error is on the first, and replaces the main tree's. erlc: 4:9 before ')'. */
+  public void testTwoUsesSideBySide() {
+    String text = HEAD + "-define(PAR, ()).\na() -> ?PAR ?PAR.\n";
+    assertEquals(List.of("?PAR " + message("PAR", "')'")), problems(text));
+    assertEquals(List.of(true), replaced(myFixture.getFile()));
   }
 
   // ------------------------------------------------------------------------------------------------ epp's own errors
