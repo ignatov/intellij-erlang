@@ -59,4 +59,16 @@ public class ErlangExportTypeFixTest extends ErlangQuickFixTestBase {
     myFixture.configureByText("a.erl", "-export_type(['my-type'/0]).\n-type 'my-<caret>type'() :: atom().");
     assertFalse(new ErlangExportTypeIntention().isAvailable(getProject(), myFixture.getEditor(), myFixture.getFile()));
   }
+
+  public void testIntentionOfferedForTypeExportedOnlyInUndefinedIfdef() {
+    myFixture.configureByFile("exportedOnlyInUndefinedIfdef.erl");
+    assertTrue(new ErlangExportTypeIntention().isAvailable(getProject(), myFixture.getEditor(), myFixture.getFile()));
+  }
+
+  public void testExportTypeDoesNotAddToAttributeInUndefinedIfdef() {
+    myFixture.configureByFile("exportToUndefinedIfdef.erl");
+    launchIntention("Export type");
+    String text = myFixture.getFile().getText();
+    assertTrue(text, text.contains("-ifdef(NOT_DEFINED).\n-export_type([t/0]).\n-endif."));
+  }
 }
