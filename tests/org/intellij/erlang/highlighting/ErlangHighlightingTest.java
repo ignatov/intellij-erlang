@@ -605,6 +605,28 @@ public class ErlangHighlightingTest extends ErlangHighlightingTestBase {
     myFixture.checkResult("-define(X, a).\n-type zz() :: a.\n-type t(A) :: {A}.\n-type u() :: t(?X).\n");
   }
 
+  // issue 1989: erlc -Wall reports only bar() as unused, foo() is used inside the macro argument
+  public void testTypeUsedInsideMacroArgumentIsNotUnused() {
+    myFixture.enableInspections(ErlangUnusedTypeInspection.class);
+    myFixture.configureByText("t.erl", """
+      -module(t).
+      -export_type([t/0]).
+      -define(LIST(X), [X]).
+      -type foo() :: [].
+      -type <warning descr="Unused type 'bar'">bar</warning>() :: [].
+      -type t() :: ?LIST(foo()).""");
+    myFixture.checkHighlighting(true, false, false);
+  }
+
+  // issue 1989
+  public void testRenameTypeUsedInsideMacroArgument() {
+    myFixture.configureByText("t.erl", "-module(t).\n-export_type([t/0]).\n-define(LIST(X), [X]).\n" +
+                                       "-type <caret>foo() :: [].\n-type t() :: ?LIST(foo()).\n");
+    myFixture.renameElementAtCaret("zz");
+    myFixture.checkResult("-module(t).\n-export_type([t/0]).\n-define(LIST(X), [X]).\n" +
+                          "-type zz() :: [].\n-type t() :: ?LIST(zz()).\n");
+  }
+
   private static String describe(PsiElement element) {
     return element instanceof ErlangTypeDefinition type ? type.getName() + "/" + type.getArity() : String.valueOf(element);
   }
