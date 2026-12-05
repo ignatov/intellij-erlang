@@ -39,14 +39,14 @@
     <change-notes>
         <![CDATA[
             <ul>
-              <li>Rerun Failed Tests after a Rebar Eunit run now lists at most three tests that cannot be rerun, then "and N more" (<a href="https://github.com/ignatov/intellij-erlang/pull/1941">#1941</a>)</li>
-              <li>Find usages no longer slows down in a function with a very long list after a macro fragment (<a href="https://github.com/ignatov/intellij-erlang/pull/1931">#1931</a>)</li>
-              <li>Rebar Eunit runs show test results when rebar.config has more than one eunit_opts entry (<a href="https://github.com/ignatov/intellij-erlang/pull/1938">#1938</a>)</li>
-              <li>Run from the Structure tool window now reuses the existing run configuration of the function (<a href="https://github.com/ignatov/intellij-erlang/pull/1939">#1939</a>)</li>
-              <li>Erlang Application and Eunit runs in PyCharm and WebStorm now use the Erlang SDK path from Erlang External Tools (<a href="https://github.com/ignatov/intellij-erlang/pull/1937">#1937</a>)</li>
-              <li>The ??Arg form of a macro argument now writes quoted atoms like 'abc' without quotes, as the compiler does (<a href="https://github.com/ignatov/intellij-erlang/pull/1926">#1926</a>)</li>
-              <li>Macros whose body ends with a call to another macro now take the arguments written after them (<a href="https://github.com/ignatov/intellij-erlang/pull/1923">#1923</a>)</li>
-              <li>and 2 more changes: <a href="https://github.com/ignatov/intellij-erlang/releases/tag/v0.11.1315">full list</a></li>
+              <li>Pressing Basic completion twice in a multi-module project now offers only the atoms of the current module (<a href="https://github.com/ignatov/intellij-erlang/pull/1973">#1973</a>)</li>
+              <li>Jump to Source and Rerun Failed Tests now work for EUnit tests in modules with names like 'my-mod_tests' (<a href="https://github.com/ignatov/intellij-erlang/pull/1968">#1968</a>)</li>
+              <li>Erlang run configurations, debugging and the Erlang Console now start in PyCharm, WebStorm and other IDEs without Java (<a href="https://github.com/ignatov/intellij-erlang/pull/1967">#1967</a>)</li>
+              <li>Create Function now quotes names that are reserved words, such as 'case', so the new function compiles (<a href="https://github.com/ignatov/intellij-erlang/pull/1960">#1960</a>)</li>
+              <li>Quick Documentation for an OTP type with two arities, such as queue:queue/1, shows that arity's text (<a href="https://github.com/ignatov/intellij-erlang/pull/1961">#1961</a>)</li>
+              <li>Types exported under an escaped atom name such as '\x74' are no longer reported as unused or exported twice (<a href="https://github.com/ignatov/intellij-erlang/pull/1958">#1958</a>)</li>
+              <li>Generate function spec is no longer offered for a function named by a macro that already has a spec (<a href="https://github.com/ignatov/intellij-erlang/pull/1959">#1959</a>)</li>
+              <li>and 1 more change: <a href="https://github.com/ignatov/intellij-erlang/releases/tag/v0.11.1316">full list</a></li>
             </ul>
         ]]>
     </change-notes>
