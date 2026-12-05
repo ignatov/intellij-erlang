@@ -1163,6 +1163,55 @@ public class ErlangCompletionTest extends ErlangCompletionTestBase {
                 CheckType.EQUALS, "B4", "B3", "g");
   }
 
+  public void testSmartIntegerConstrainedWithWhen() {
+    doSmartTest("""
+                  -spec g(A) -> integer() when A :: integer().
+                  g(A) -> 1.
+                  foo() ->
+                      B = 2 / 1,
+                      B2 = "",
+                      B4 = (1),
+                      B3 = 1 + 1*1,
+                      g(<caret>);""",
+                CheckType.EQUALS, "B4", "B3", "g");
+  }
+
+  public void testSmartIntegerConstrainedWithIsSubtype() {
+    doSmartTest("""
+                  -spec g(A) -> integer() when is_subtype(A, integer()).
+                  g(A) -> 1.
+                  foo() ->
+                      B = 2 / 1,
+                      B2 = "",
+                      B4 = (1),
+                      B3 = 1 + 1*1,
+                      g(<caret>);""",
+                CheckType.EQUALS, "B4", "B3", "g");
+  }
+
+  public void testSmartConstraintOfAnotherVariableIgnored() {
+    doSmartTest("""
+                  -spec g(A, C) -> integer() when C :: integer().
+                  g(A, C) -> 1.
+                  foo() ->
+                      B4 = (1),
+                      B3 = 1 + 1*1,
+                      g(<caret>);""",
+                CheckType.EQUALS);
+  }
+
+  public void testSmartIntegerConstrainedInOneOfSpecClauses() {
+    doSmartTest("""
+                  -spec g(A) -> integer() when A :: integer(); (A) -> string() when A :: string().
+                  g(A) -> 1.
+                  foo() ->
+                      B = 2 / 1,
+                      B4 = (1),
+                      B3 = 1 + 1*1,
+                      g(<caret>);""",
+                CheckType.INCLUDES, "B4", "B3");
+  }
+
   public void testSmartIntegerProductWithSpaces() {
     doSmartTest("""
                   -spec g(A :: integer()) -> integer().
@@ -1253,6 +1302,34 @@ public class ErlangCompletionTest extends ErlangCompletionTestBase {
             new(atom, <caret>);
         new(Func, ClauseSpecs) -> ok.""",
       CheckType.EQUALS, "Fun", "Fun2" , "Str"
+    );
+  }
+
+  public void testSmartFunctionType() {
+    doSmartTest(
+      """
+        -spec g(function()) -> ok.
+        g(_) -> ok.
+        h() ->
+            Str = "",
+            Fun = fun () -> ok end,
+            Fun2 = fun () -> ok end,
+            g(<caret>).""",
+      CheckType.EQUALS, "Fun", "Fun2"
+    );
+  }
+
+  public void testSmartFunctionTypeInUnion() {
+    doSmartTest(
+      """
+        -spec new(Func::atom(), function() | string()) -> integer().
+        new(Func, StubFun) ->
+            Str = "",
+            Fun = fun () -> ok end,
+            Fun2 = fun () -> ok end,
+            new(atom, <caret>);
+        new(Func, ClauseSpecs) -> ok.""",
+      CheckType.EQUALS, "Fun", "Fun2", "Str"
     );
   }
 

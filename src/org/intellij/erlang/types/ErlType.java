@@ -258,7 +258,7 @@ public class ErlType {
     if (text.equals("tuple")) return TUPLE_TYPE;
     if (text.equals("atom")) return ATOM_TYPE;
     if (text.equals("char")) return CHAR_TYPE;
-    if (text.equals("fun")) return FUN_TYPE;
+    if (text.equals("fun") || text.equals("function")) return FUN_TYPE;
 
     return null;
   }
