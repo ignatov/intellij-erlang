@@ -153,6 +153,21 @@ public class CreateErlangFileActionTest extends ErlangLightPlatformCodeInsightFi
     assertNull(file.getText(), PsiTreeUtil.findChildOfType(file, PsiErrorElement.class));
   }
 
+  public void testCreateGenServerWithoutExtensionInName() {
+    PsiFile file = new CreateErlangFileAction().createFile("my_server", "Erlang Gen Server", directory());
+    assertNotNull(file);
+    assertEquals("my_server.erl", file.getName());
+    assertTrue(file.getText(), file.getText().contains("-record(my_server_state, {}).\n"));
+    assertNull(file.getText(), PsiTreeUtil.findChildOfType(file, PsiErrorElement.class));
+  }
+
+  public void testCreateAppResourceKeepsExtensionOfAnotherKind() {
+    PsiFile file = new CreateErlangFileAction().createFile("my_app.erl", "Erlang Application Resource File", directory());
+    assertNotNull(file);
+    assertEquals("my_app.erl.app", file.getName());
+    assertTrue(file.getText(), file.getText().contains("{application, 'my_app.erl', ["));
+  }
+
   public void testCreateAppResourceWithExtensionInName() {
     PsiFile file = new CreateErlangFileAction().createFile("my_app.app", "Erlang Application Resource File", directory());
     assertNotNull(file);
