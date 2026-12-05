@@ -189,6 +189,24 @@ public class ErlangDocumentationProviderTest extends ErlangLightPlatformCodeInsi
                     """);
   }
 
+  // #1993: an SDK source root above the lib folder, as an attached Erlang home
+  public void testExternalUrlSdkFunctionUnderRootAboveLib() {
+    doTestGetUrls("https://www.erlang.org/doc/apps/kernel/probe_mod.html#foo/0",
+                  """
+                    -module(test).
+                    test() ->
+                        probe_mod:f<caret>oo().
+                    """);
+  }
+
+  public void testNoExternalUrlSdkExampleModuleInSubdirectoryUnderRootAboveLib() {
+    doTestNoUrls("""
+                   -module(test).
+                   test() ->
+                       ex_home_demo:st<caret>art().
+                   """);
+  }
+
   public void testNoExternalUrlSdkExampleModule() {
     doTestNoUrls("""
                    -module(test).
@@ -1682,6 +1700,10 @@ public class ErlangDocumentationProviderTest extends ErlangLightPlatformCodeInsi
           VirtualFile nestedSdkLib = LocalFileSystem.getInstance().findFileByPath("testData/documentation/nestedSdkLib/");
           sdkModificator.addRoot(nestedSdkLib, OrderRootType.SOURCES);
           sdkModificator.addRoot(nestedSdkLib, OrderRootType.CLASSES);
+          // An Erlang home, whose applications are in its lib folder
+          VirtualFile sdkHome = LocalFileSystem.getInstance().findFileByPath("testData/documentation/sdkHome/");
+          sdkModificator.addRoot(sdkHome, OrderRootType.SOURCES);
+          sdkModificator.addRoot(sdkHome, OrderRootType.CLASSES);
           VirtualFile nestedSdkDoc = LocalFileSystem.getInstance().findFileByPath("testData/documentation/nestedSdkDoc/");
           sdkModificator.addRoot(nestedSdkDoc, JavadocOrderRootType.getInstance());
           sdkModificator.commitChanges();

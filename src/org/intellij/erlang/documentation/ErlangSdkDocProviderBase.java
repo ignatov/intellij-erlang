@@ -392,6 +392,7 @@ abstract class ErlangSdkDocProviderBase implements ElementDocProvider {
   /**
    * Whether OTP can have a documentation page for an SDK source. There is none when the folder taken as the
    * application lies inside an application, as {@code examples} for {@code wx/examples/demo/ex_button.erl}.
+   * The applications are in the SDK source root, or in its {@code lib} or {@code lib/erlang/lib} folder.
    * Of the example modules directly in {@code <app>/examples}, only those with a {@code -moduledoc} have a page,
    * such as {@code stdlib/examples/erl_id_trans.erl}.
    */
@@ -401,7 +402,13 @@ abstract class ErlangSdkDocProviderBase implements ElementDocProvider {
     VirtualFile appParent = appDir == null ? null : appDir.getParent();
     if (appParent == null) return false;
     for (VirtualFile sdkSourceRoot : sdkSourceRoots) {
-      if (VfsUtilCore.isAncestor(sdkSourceRoot, appParent, true)) return false;
+      if (!VfsUtilCore.isAncestor(sdkSourceRoot, virtualFile, true)) continue;
+      VirtualFile applicationsDir = sdkSourceRoot;
+      for (String relativePath : new String[]{"lib", "lib/erlang/lib"}) {
+        VirtualFile dir = sdkSourceRoot.findFileByRelativePath(relativePath);
+        if (dir != null && VfsUtilCore.isAncestor(dir, virtualFile, true)) applicationsDir = dir;
+      }
+      if (VfsUtilCore.isAncestor(applicationsDir, appParent, true)) return false;
     }
     return !"examples".equals(sourceDir.getName()) || hasModuleDoc(file);
   }
