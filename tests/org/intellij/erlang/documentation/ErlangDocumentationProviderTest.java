@@ -152,6 +152,38 @@ public class ErlangDocumentationProviderTest extends ErlangLightPlatformCodeInsi
                     """);
   }
 
+  // #1993: OTP publishes no page for example modules, such as wx/examples/demo/ex_button.erl
+  public void testNoExternalUrlSdkExampleModuleInSubdirectory() {
+    doTestNoUrls("""
+                   -module(test).
+                   test() ->
+                       ex_button:sta<caret>rt(c).
+                   """);
+  }
+
+  public void testNoExternalUrlSdkExampleModule() {
+    doTestNoUrls("""
+                   -module(test).
+                   test() ->
+                       et_demo:sim_<caret>trans().
+                   """);
+  }
+
+  public void testGenerateDocSdkExampleModuleFromSource() {
+    doTestGenerateDoc("<pre><b>Specification:</b><br/> sim_trans() -> ok<br/><br/><b>Comment:</b><br/> Simulates a transaction.</pre>",
+                      """
+                        -module(test).
+                        test() ->
+                            et_demo:sim_<caret>trans().
+                        """);
+  }
+
+  private void doTestNoUrls(@NotNull String text) {
+    PsiElement element = resolveElementAtCaret(text);
+    List<String> urls = myErlangDocProvider.getUrlFor(element, null);
+    assertTrue("Expected no documentation URLs, got " + urls, urls == null || urls.isEmpty());
+  }
+
   public void testGenerateDocSdkFunctionInNestedSourceDir() {
     doTestExternalDoc(
       "<html>\n" +
