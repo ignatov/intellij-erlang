@@ -135,6 +135,63 @@ public class RebarBuilderTest extends ErlangJpsBuildTestCase {
     assertEquals(JpsErlangSdkType.getByteCodeInterpreterExecutable(getErlangSdkPath()).getPath(), FileUtil.loadFile(erlPath).trim());
   }
 
+  // #1999: a leex source added after the first build is compiled by rebar3 on the next Build.
+  public void testRebarRunsAfterXrlSourceIsAdded() {
+    useRebar(requireRebarPath());
+    createRebarApp("{erl_opts, []}.");
+    rebuildAll();
+
+    createFile("app1/src/app1_lexer.xrl", "Definitions.\nD = [0-9]\nRules.\n{D}+ : {token, {int, TokenLine, TokenChars}}.\nErlang code.\n");
+    makeAll();
+
+    assertTrue("rebar3 did not compile the new .xrl source",
+               new File(appPath("_build/default/lib/app1/ebin/app1_lexer.beam")).exists());
+  }
+
+  // #1999: Build runs rebar after rebar.config changed. Not on Windows: no sh.
+  public void testRebarRunsAfterRebarConfigChanges() throws IOException {
+    if (SystemInfo.isWindows) return;
+    File runs = useCountingRebarScript();
+    createRebarApp("{erl_opts, []}.");
+    rebuildAllWithoutAssertions();
+    assertEquals(1, FileUtil.loadLines(runs).size());
+
+    changeFile("app1/rebar.config", "{erl_opts, [debug_info]}.");
+    makeAll();
+
+    assertEquals("rebar did not run after rebar.config changed", 2, FileUtil.loadLines(runs).size());
+  }
+
+  // Control for the test above: a changed .erl source makes Build run rebar. Not on Windows: no sh.
+  public void testRebarRunsAfterErlSourceChanges() throws IOException {
+    if (SystemInfo.isWindows) return;
+    File runs = useCountingRebarScript();
+    createRebarApp("{erl_opts, []}.");
+    rebuildAllWithoutAssertions();
+    assertEquals(1, FileUtil.loadLines(runs).size());
+
+    changeFile("app1/src/app1_mod.erl", MODULE + "bye() -> ok.\n");
+    makeAll();
+
+    assertEquals(2, FileUtil.loadLines(runs).size());
+  }
+
+  // Rewrites a file and moves its timestamp forward, so that the build sees it as changed whatever the timestamp resolution.
+  private void changeFile(@NotNull String relativePath, @NotNull String text) {
+    File file = new File(createFile(relativePath, text));
+    assertTrue(file.setLastModified(file.lastModified() + 10_000));
+  }
+
+  // A rebar script that appends a line to rebar_runs.txt in the content root each time it runs.
+  @NotNull
+  private File useCountingRebarScript() throws IOException {
+    File script = new File(getAbsolutePath("rebar_bin/rebar3"));
+    FileUtil.writeToFile(script, "#!/bin/sh\necho run >> rebar_runs.txt\n");
+    FileUtil.setExecutable(script);
+    useRebar(script.getPath());
+    return new File(appPath("rebar_runs.txt"));
+  }
+
   public void testRebarPathNotSetFailsBuild() {
     useRebar("");
     createRebarApp("{erl_opts, []}.");
