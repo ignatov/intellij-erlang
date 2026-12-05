@@ -50,6 +50,8 @@ defaults:
 
 jobs:
   tick:
+    # A fork has neither the secrets nor the environments, and its schedule and pushes still start the workflow.
+    if: github.repository == 'ignatov/intellij-erlang'
     runs-on: ubuntu-24.04
     # The deploy gate takes up to 10 minutes and the retries of "Arm the timer for the next tick" up to 8.
     timeout-minutes: 30
