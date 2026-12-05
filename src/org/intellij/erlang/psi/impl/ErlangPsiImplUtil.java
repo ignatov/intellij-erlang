@@ -148,6 +148,8 @@ public class ErlangPsiImplUtil {
 
       @Override
       public boolean isReferenceTo(@NotNull PsiElement element) {
+        // an atom in a -define body names the type that the macro's uses make of it: ?N() with -define(N, foo) (#1990)
+        if (element instanceof ErlangTypeDefinition) return ErlangMacroLayer.isReferenceThroughMacroUses(this, element);
         // the name of a typed record field (#933) is a record field, not a plain atom
         return element instanceof ErlangQAtom && !isTypedRecordFieldName((ErlangQAtom) element) &&
                standaloneAtom(o) && Objects.equals(element.getText(), getElement().getText());
