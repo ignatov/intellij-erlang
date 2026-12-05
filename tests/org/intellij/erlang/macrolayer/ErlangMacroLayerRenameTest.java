@@ -22,7 +22,7 @@ import static org.intellij.erlang.macrolayer.LayerTestSupport.*;
  * Every expected result was compiled with erlc (see DEFECTS5-REPORT.md).
  */
 public class ErlangMacroLayerRenameTest extends ErlangLightPlatformCodeInsightFixtureTestCase {
-  private final Map<String, PsiFile> myFiles = new LinkedHashMap<>();
+  private Map<String, PsiFile> myFiles = new LinkedHashMap<>();
   private final Map<String, String> myOriginal = new LinkedHashMap<>();
 
   @Override

@@ -18,7 +18,7 @@ import static org.intellij.erlang.macrolayer.LayerTestSupport.*;
  * a read action, as the IDE does; every target is reported as file:line:text of its navigation element.
  */
 public class ErlangMacroLayerNavigationTest extends ErlangLightPlatformCodeInsightFixtureTestCase {
-  private final Map<String, PsiFile> myFiles = new LinkedHashMap<>();
+  private Map<String, PsiFile> myFiles = new LinkedHashMap<>();
 
   @Override
   protected LightProjectDescriptor getProjectDescriptor() {

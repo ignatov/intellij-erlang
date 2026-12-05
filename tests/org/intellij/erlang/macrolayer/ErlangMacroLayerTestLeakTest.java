@@ -24,6 +24,35 @@ public class ErlangMacroLayerTestLeakTest extends TestCase {
     assertHoldsNoPsiAfterRun(new ErlangMacroLayerTokenReferenceTest(), "testRenameBareAtomToNameThatNeedsQuotes");
   }
 
+  public void testRenameTestHoldsNoPsiAfterTearDown() throws Throwable {
+    assertHoldsNoPsiAfterRun(new ErlangMacroLayerRenameTest(), "testFunctionNamedInSameFileMacroBody");
+  }
+
+  public void testRename6TestHoldsNoPsiAfterTearDown() throws Throwable {
+    assertHoldsNoPsiAfterRun(new ErlangMacroLayerRename6Test(), "testInplaceRenameOfASameFileBodyVariable");
+  }
+
+  public void testActiveCallersTestHoldsNoPsiAfterTearDown() throws Throwable {
+    assertHoldsNoPsiAfterRun(new ErlangMacroLayerActiveCallersTest(), "testReferenceSearchFromAPooledThreadRightAfterTyping");
+  }
+
+  public void testRenameAfterTypingTestHoldsNoPsiAfterTearDown() throws Throwable {
+    assertHoldsNoPsiAfterRun(new ErlangMacroLayerRenameAfterTypingTest(), "testRenameOfAHeaderBodyVariableRightAfterTyping");
+  }
+
+  public void testNoIndicatorTestHoldsNoPsiAfterTearDown() throws Throwable {
+    assertHoldsNoPsiAfterRun(new ErlangMacroLayerNoIndicatorTest(),
+                             "testTargetAndRenameOfAFunctionMadeByAHeaderMacroWithoutAnIndicatorRightAfterTyping");
+  }
+
+  public void testMacroUseTestHoldsNoPsiAfterTearDown() throws Throwable {
+    assertHoldsNoPsiAfterRun(new ErlangMacroUseTest(), "testOwnerGoToDeclaration");
+  }
+
+  public void testNavigationTestHoldsNoPsiAfterTearDown() throws Throwable {
+    assertHoldsNoPsiAfterRun(new ErlangMacroLayerNavigationTest(), "testRecordMadeByMacro");
+  }
+
   private static void assertHoldsNoPsiAfterRun(TestCase test, String name) throws Throwable {
     test.setName(name);
     test.runBare();
