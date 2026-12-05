@@ -54,7 +54,7 @@ class ErlangCompletionUtil {
 
   @NotNull
   private static Set<ErlType> expectedArgumentTypes(@NotNull ErlangFunctionCallExpression call, int argIndex) {
-    PsiPolyVariantReference reference = (PsiPolyVariantReference) call.getReference();
+    if (!(call.getReference() instanceof PsiPolyVariantReference reference)) return Collections.emptySet();
 
     HashSet<ErlType> expectedArgumentTypes = new HashSet<>();
     ResolveResult[] resolveResults = reference.multiResolve(true);

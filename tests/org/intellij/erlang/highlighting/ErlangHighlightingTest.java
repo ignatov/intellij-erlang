@@ -22,9 +22,11 @@ import com.intellij.psi.util.PsiTreeUtil;
 import org.intellij.erlang.ErlangFileType;
 import org.intellij.erlang.inspection.ErlangIllegalGuardInspection;
 import org.intellij.erlang.inspection.ErlangIllegalPatternInspection;
+import org.intellij.erlang.inspection.ErlangUnresolvedFunctionInspection;
 import org.intellij.erlang.inspection.ErlangUnusedTypeInspection;
 import org.intellij.erlang.macrolayer.ErlangMacroLayer;
 import org.intellij.erlang.psi.ErlangExportType;
+import org.intellij.erlang.psi.ErlangFunction;
 import org.intellij.erlang.psi.ErlangTypeDefinition;
 import org.intellij.erlang.psi.ErlangTypeRef;
 
@@ -631,6 +633,70 @@ public class ErlangHighlightingTest extends ErlangHighlightingTestBase {
     myFixture.configureByText("h.hrl", "-define(X, a).\n-type <caret>t() :: a.\n-type t(A) :: {A}.\n-type u() :: t(?X).\n");
     myFixture.renameElementAtCaret("zz");
     myFixture.checkResult("-define(X, a).\n-type zz() :: a.\n-type t(A) :: {A}.\n-type u() :: t(?X).\n");
+  }
+
+  // issue 1989: erlc -Wall reports only bar() as unused, foo() is used inside the macro argument
+  public void testTypeUsedInsideMacroArgumentIsNotUnused() {
+    myFixture.enableInspections(ErlangUnusedTypeInspection.class);
+    myFixture.configureByText("t.erl", """
+      -module(t).
+      -export_type([t/0]).
+      -define(LIST(X), [X]).
+      -type foo() :: [].
+      -type <warning descr="Unused type 'bar'">bar</warning>() :: [].
+      -type t() :: ?LIST(foo()).""");
+    myFixture.checkHighlighting(true, false, false);
+  }
+
+  // issue 1989
+  public void testRenameTypeUsedInsideMacroArgument() {
+    myFixture.configureByText("t.erl", "-module(t).\n-export_type([t/0]).\n-define(LIST(X), [X]).\n" +
+                                       "-type <caret>foo() :: [].\n-type t() :: ?LIST(foo()).\n");
+    myFixture.renameElementAtCaret("zz");
+    myFixture.checkResult("-module(t).\n-export_type([t/0]).\n-define(LIST(X), [X]).\n" +
+                          "-type zz() :: [].\n-type t() :: ?LIST(zz()).\n");
+  }
+
+  public void testTypeUsedInsideMacroArgumentIsNotUnusedWithLayerOff() {
+    ErlangMacroLayer.setModeForTests(ErlangMacroLayer.Mode.OFF, getTestRootDisposable());
+    myFixture.enableInspections(ErlangUnusedTypeInspection.class);
+    myFixture.configureByText("t.erl", """
+      -module(t).
+      -export_type([t/0]).
+      -define(PAIR(X, Y), {X, Y}).
+      -type foo() :: [].
+      -type bar(A) :: [A].
+      -type <warning descr="Unused type 'baz'">baz</warning>() :: [].
+      -type t() :: ?PAIR(foo(), {bar(integer()), atom()}).""");
+    myFixture.checkHighlighting(true, false, false);
+  }
+
+  public void testTypeUsedInsideMacroArgumentResolvesToCountedArity() {
+    myFixture.configureByText("t.erl", "-module(t).\n-define(LIST(X), [X]).\n-type foo() :: a.\n-type foo(A) :: [A].\n" +
+                                       "-type t() :: ?LIST(foo(a)).\n");
+    assertResolvesToArity(myFixture.getFile().findReferenceAt(myFixture.getFile().getText().indexOf("foo(a)")), 1);
+  }
+
+  public void testRemoteTypeUsedInsideMacroArgumentResolves() {
+    myFixture.addFileToProject("m.erl", "-module(m).\n-export_type([foo/0]).\n-type foo() :: a.\n");
+    myFixture.configureByText("t.erl", "-module(t).\n-define(LIST(X), [X]).\n-type t() :: ?LIST(m:foo()).\n");
+    PsiElement resolved = myFixture.getFile().findReferenceAt(myFixture.getFile().getText().indexOf("foo()")).resolve();
+    assertEquals("foo/0", describe(resolved));
+    assertEquals("m.erl", resolved.getContainingFile().getName());
+  }
+
+  public void testTypeUsedInsideMacroArgumentIsNotUnresolvedFunction() {
+    myFixture.enableInspections(ErlangUnresolvedFunctionInspection.class);
+    myFixture.configureByText("t.erl", "-module(t).\n-export_type([t/0]).\n-define(LIST(X), [X]).\n-type foo() :: [].\n" +
+                                       "-type t() :: ?LIST(foo()).\n");
+    myFixture.checkHighlighting(true, false, false);
+  }
+
+  public void testFunctionCallInsideMacroArgumentOfExpressionResolvesToFunction() {
+    myFixture.configureByText("t.erl", "-module(t).\n-define(LIST(X), [X]).\n-type foo() :: a.\n" +
+                                       "foo() -> a.\nbar() -> ?LIST(foo()).\n");
+    PsiElement resolved = myFixture.getFile().findReferenceAt(myFixture.getFile().getText().lastIndexOf("foo()")).resolve();
+    assertInstanceOf(resolved, ErlangFunction.class);
   }
 
   private static String describe(PsiElement element) {
