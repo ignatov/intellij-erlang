@@ -1270,6 +1270,20 @@ public class ErlangCompletionTest extends ErlangCompletionTestBase {
     );
   }
 
+  public void testSmartFunctionTypeInUnion() {
+    doSmartTest(
+      """
+        -spec new(Func::atom(), function() | string()) -> integer().
+        new(Func, StubFun) ->
+            Str = "",
+            Fun = fun () -> ok end,
+            Fun2 = fun () -> ok end,
+            new(atom, <caret>);
+        new(Func, ClauseSpecs) -> ok.""",
+      CheckType.EQUALS, "Fun", "Fun2", "Str"
+    );
+  }
+
   public void testSmartSecondArgumentWithLowerArityOverload() {
     doSmartTest(
       """
