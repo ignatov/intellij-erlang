@@ -1256,6 +1256,20 @@ public class ErlangCompletionTest extends ErlangCompletionTestBase {
     );
   }
 
+  public void testSmartFunctionType() {
+    doSmartTest(
+      """
+        -spec g(function()) -> ok.
+        g(_) -> ok.
+        h() ->
+            Str = "",
+            Fun = fun () -> ok end,
+            Fun2 = fun () -> ok end,
+            g(<caret>).""",
+      CheckType.EQUALS, "Fun", "Fun2"
+    );
+  }
+
   public void testSmartSecondArgumentWithLowerArityOverload() {
     doSmartTest(
       """
