@@ -29,12 +29,14 @@ final class ErlangSdkTypeDocProvider extends ErlangSdkDocProviderBase {
   private static final Pattern PATTERN_FUNC_BEGIN = Pattern.compile("^ {2}<h3>EXPORTS</h3>$");
 
   @NotNull private final String myTypeName;
+  private final int myArity;
   @NotNull private final Pattern myModernTypeIdPattern;
 
   public ErlangSdkTypeDocProvider(@NotNull Project project, @NotNull VirtualFile virtualFile, @NotNull String typeName,
                                   int typeArity) {
     super(project, virtualFile);
     myTypeName = typeName;
+    myArity = typeArity;
     myModernTypeIdPattern = Pattern.compile("t:" + Pattern.quote(typeName + "/" + typeArity));
   }
 
@@ -47,7 +49,7 @@ final class ErlangSdkTypeDocProvider extends ErlangSdkDocProviderBase {
   @NotNull
   @Override
   protected String getModernInDocRef() {
-    return "#t:" + myTypeName + "/0";
+    return "#t:" + myTypeName + "/" + myArity;
   }
 
   @Override

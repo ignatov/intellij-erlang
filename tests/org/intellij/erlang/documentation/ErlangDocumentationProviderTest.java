@@ -152,6 +152,25 @@ public class ErlangDocumentationProviderTest extends ErlangLightPlatformCodeInsi
                     """);
   }
 
+  // #1955: the anchor of a type with parameters names its arity, not /0
+  public void testExternalUrlSdkTypeWithParameters() {
+    doTestGetUrls("https://www.erlang.org/doc/apps/stdlib/queue.html#t:queue/1",
+                  """
+                    -module(test).
+                    -spec test(queue:que<caret>ue(integer())) -> ok.
+                    test(_Queue) -> ok.
+                    """);
+  }
+
+  public void testExternalUrlSdkTypeWithoutParametersNextToOneWithParameters() {
+    doTestGetUrls("https://www.erlang.org/doc/apps/stdlib/queue.html#t:queue/0",
+                  """
+                    -module(test).
+                    -spec test(queue:que<caret>ue()) -> ok.
+                    test(_Queue) -> ok.
+                    """);
+  }
+
   // #1993: OTP publishes no page for modules below <app>/examples/<dir>, such as wx/examples/demo/ex_button.erl
   public void testNoExternalUrlSdkExampleModuleInSubdirectory() {
     doTestNoUrls("""
