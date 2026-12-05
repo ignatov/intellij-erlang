@@ -152,13 +152,41 @@ public class ErlangDocumentationProviderTest extends ErlangLightPlatformCodeInsi
                     """);
   }
 
-  // #1993: OTP publishes no page for example modules, such as wx/examples/demo/ex_button.erl
+  // #1993: OTP publishes no page for modules below <app>/examples/<dir>, such as wx/examples/demo/ex_button.erl
   public void testNoExternalUrlSdkExampleModuleInSubdirectory() {
     doTestNoUrls("""
                    -module(test).
                    test() ->
                        ex_button:sta<caret>rt(c).
                    """);
+  }
+
+  // #1993: an example module with a -moduledoc, such as stdlib/examples/erl_id_trans.erl, has a page
+  public void testExternalUrlSdkExampleModuleWithModuleDoc() {
+    doTestGetUrls("https://www.erlang.org/doc/apps/stdlib/erl_id_trans.html#parse_transform/2",
+                  """
+                    -module(test).
+                    test() ->
+                        erl_id_trans:parse_<caret>transform([], []).
+                    """);
+  }
+
+  public void testNoExternalUrlSdkExampleModuleWithModuleDocFalse() {
+    doTestNoUrls("""
+                   -module(test).
+                   test() ->
+                       erl_hidden_example:r<caret>un().
+                   """);
+  }
+
+  // #1993: an application that keeps its sources outside src, as hipe kept hipe.erl in main
+  public void testExternalUrlSdkFunctionInNonSrcDir() {
+    doTestGetUrls("https://www.erlang.org/doc/apps/hipe/hipe.html#c/1",
+                  """
+                    -module(test).
+                    test() ->
+                        hipe:<caret>c(m).
+                    """);
   }
 
   public void testNoExternalUrlSdkExampleModule() {
