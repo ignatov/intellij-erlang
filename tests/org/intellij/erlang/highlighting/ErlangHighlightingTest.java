@@ -420,6 +420,18 @@ public class ErlangHighlightingTest extends ErlangHighlightingTestBase {
     myFixture.checkHighlighting(true, false, false);
   }
 
+  // issue 1990: erlc expands ?N() to foo(), so foo() is used
+  public void testTypeNamedThroughMacroIsNotUnused() {
+    myFixture.enableInspections(ErlangUnusedTypeInspection.class);
+    myFixture.configureByText("m.erl", """
+      -module(m).
+      -export_type([t/0]).
+      -define(N, foo).
+      -type foo() :: [].
+      -type t() :: ?N().""");
+    myFixture.checkHighlighting(true, false, false);
+  }
+
   // issue 1684: a header whose extension is not lowercase is still an Erlang header
   public void testNoUnusedTypeInUppercaseHeader() {
     myFixture.enableInspections(ErlangUnusedTypeInspection.class);
