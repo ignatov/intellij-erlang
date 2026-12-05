@@ -47,7 +47,7 @@ public final class ElementDocProviderFactory {
     if (psiElement instanceof ErlangModule erlangModule) {
       VirtualFile virtualFile = getVirtualFile(psiElement);
       if (virtualFile == null) return null;
-      if (isFileFromErlangSdk(project, virtualFile)) {
+      if (isFileFromErlangSdk(project, psiElement, virtualFile)) {
         return new ErlangSdkModuleDocProvider(project, virtualFile);
       }
       return new ErlangModuleDocProvider(erlangModule);
@@ -55,7 +55,7 @@ public final class ElementDocProviderFactory {
     else if (psiElement instanceof ErlangFunction erlangFunction) {
       VirtualFile virtualFile = getVirtualFile(psiElement);
       if (virtualFile == null) return null;
-      if (isFileFromErlangSdk(project, virtualFile)) {
+      if (isFileFromErlangSdk(project, psiElement, virtualFile)) {
         return new ErlangSdkFunctionDocProvider(project, erlangFunction.getName(), erlangFunction.getArity(), virtualFile);
       }
       return new ErlangFunctionDocProvider(erlangFunction);
@@ -63,7 +63,7 @@ public final class ElementDocProviderFactory {
     else if (psiElement instanceof ErlangTypeDefinition typeDefinition) {
       VirtualFile virtualFile = getVirtualFile(psiElement);
       if (virtualFile == null) return null;
-      if (isFileFromErlangSdk(project, virtualFile)) {
+      if (isFileFromErlangSdk(project, psiElement, virtualFile)) {
         return new ErlangSdkTypeDocProvider(project, virtualFile, typeDefinition.getName(), typeDefinition.getArity());
       }
       return null; // TODO implement TypeDocProvider
@@ -94,12 +94,15 @@ public final class ElementDocProviderFactory {
     return null;
   }
 
-  private static boolean isFileFromErlangSdk(@NotNull Project project, @NotNull VirtualFile virtualFile) {
+  private static boolean isFileFromErlangSdk(@NotNull Project project, @NotNull PsiElement psiElement, @NotNull VirtualFile virtualFile) {
     ProjectRootManager projectRootManager = ProjectRootManager.getInstance(project);
     Sdk projectSdk = projectRootManager.getProjectSdk();
     if (projectSdk == null) return false;
-    for (VirtualFile sdkSourceRoot : projectSdk.getRootProvider().getFiles(OrderRootType.SOURCES)) {
-      if (virtualFile.getPath().startsWith(sdkSourceRoot.getPath())) return true;
+    VirtualFile[] sdkSourceRoots = projectSdk.getRootProvider().getFiles(OrderRootType.SOURCES);
+    for (VirtualFile sdkSourceRoot : sdkSourceRoots) {
+      if (virtualFile.getPath().startsWith(sdkSourceRoot.getPath())) {
+        return ErlangSdkDocProviderBase.hasDocumentationPage(psiElement.getContainingFile(), virtualFile, sdkSourceRoots);
+      }
     }
     return false;
   }
