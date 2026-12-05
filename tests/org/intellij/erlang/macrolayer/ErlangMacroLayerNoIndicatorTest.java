@@ -35,7 +35,7 @@ import static org.intellij.erlang.macrolayer.LayerTestSupport.*;
  * platform's rename action to the whole rename.
  */
 public class ErlangMacroLayerNoIndicatorTest extends ErlangLightPlatformCodeInsightFixtureTestCase {
-  private final Map<String, PsiFile> myFiles = new LinkedHashMap<>();
+  private Map<String, PsiFile> myFiles = new LinkedHashMap<>();
   private final Map<String, String> myOriginal = new LinkedHashMap<>();
 
   @Override

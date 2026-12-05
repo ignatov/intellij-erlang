@@ -45,7 +45,7 @@ public class ErlangMacroUseTest extends ErlangLightPlatformCodeInsightFixtureTes
       ok.
     """;
 
-  private final Map<String, PsiFile> myFiles = new LinkedHashMap<>();
+  private Map<String, PsiFile> myFiles = new LinkedHashMap<>();
 
   @Override
   protected LightProjectDescriptor getProjectDescriptor() {

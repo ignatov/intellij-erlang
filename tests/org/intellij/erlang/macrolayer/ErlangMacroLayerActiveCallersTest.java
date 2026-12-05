@@ -43,7 +43,7 @@ import static org.intellij.erlang.macrolayer.LayerTestSupport.*;
  * The real identifier highlighting of the platform stays refused. The quiet time is left at its default (1 s).
  */
 public class ErlangMacroLayerActiveCallersTest extends ErlangLightPlatformCodeInsightFixtureTestCase {
-  private final Map<String, PsiFile> myFiles = new LinkedHashMap<>();
+  private Map<String, PsiFile> myFiles = new LinkedHashMap<>();
 
   @Override
   protected LightProjectDescriptor getProjectDescriptor() {
