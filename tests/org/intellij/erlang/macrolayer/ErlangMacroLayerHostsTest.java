@@ -11,7 +11,6 @@ import com.intellij.psi.ReferenceRange;
 import com.intellij.psi.search.searches.ReferencesSearch;
 import com.intellij.psi.util.PsiTreeUtil;
 import com.intellij.testFramework.LightProjectDescriptor;
-import com.intellij.util.IdempotenceChecker;
 import org.intellij.erlang.parser.macro.ErlangMacroExpanderLimitsTest;
 import org.intellij.erlang.psi.ErlangFile;
 import org.intellij.erlang.psi.ErlangFunction;
@@ -20,7 +19,6 @@ import org.intellij.erlang.psi.impl.ErlangBareMacroReference;
 import org.intellij.erlang.utils.ErlangLightPlatformCodeInsightFixtureTestCase;
 
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.List;
 
 import static org.intellij.erlang.macrolayer.LayerTestSupport.descriptor;
@@ -105,43 +103,29 @@ public class ErlangMacroLayerHostsTest extends ErlangLightPlatformCodeInsightFix
   }
 
   /**
-   * Issue #1452: with a bare use in the function before the list, a search costs more than twice what it costs with the
-   * layer off (21 ms and 49 ms in the issue for 20,000 uses), with the same results. The layer may cost a little more,
-   * not a multiple: the median of interleaved searches, each after {@code dropPsiCaches()}, without the random
-   * recomputation of cached values that only tests do.
+   * Issue #1452: a bare use before a long list used to create and resolve one token reference per bare name, although
+   * the form is over the copy's cap and none can resolve. A cold search over 20,000 record occurrences must give the
+   * same results as with the layer off, without constructing or resolving token references. Count work, not time.
    */
   public void testAFragmentInsideTheFunctionCostsAboutWhatTheLayerOffCosts() throws Exception {
-    IdempotenceChecker.disableRandomChecksUntil(getTestRootDisposable());
     PsiFile f = myFixture.addFileToProject("h/c10t.erl", module("c10t", 20_000, "-define(PAR, ()).\nfoo() -> ok.\n", "r", "  foo?PAR,\n"));
     myFixture.configureFromExistingVirtualFile(f.getVirtualFile());
-    long[] off = new long[7], layer = new long[7];
-    int[] found = new int[2];
-    for (int i = -3; i < off.length; i++) {
-      long o = timedSearch(f, ErlangMacroLayer.Mode.OFF, found, 0);
-      long l = timedSearch(f, ErlangMacroLayer.Mode.LAYER, found, 1);
-      if (i >= 0) {
-        off[i] = o;
-        layer[i] = l;
-      }
-    }
-    assertEquals("the same results as with the layer off", found[0], found[1]);
-    Arrays.sort(off);
-    Arrays.sort(layer);
-    long offMedian = off[off.length / 2], layerMedian = layer[layer.length / 2];
-    assertTrue("median of a search: " + layerMedian + " ms with the layer, " + offMedian + " ms with the layer off (" +
-               Arrays.toString(layer) + " " + Arrays.toString(off) + ")",
-               layerMedian * 2 <= Math.max(offMedian, 1) * 3);
+    int off = search(f, ErlangMacroLayer.Mode.OFF);
+    assertEquals("the records are bare tokens after error recovery", 0, off);
+    long created = ErlangMacroLayerTokenReference.CREATED.get();
+    long resolves = ErlangMacroLayerTokenReference.RESOLVE_CALLS.get();
+    assertEquals("the same results as with the layer off", off, search(f, ErlangMacroLayer.Mode.LAYER));
+    assertEquals("token references constructed during the search", 0, ErlangMacroLayerTokenReference.CREATED.get() - created);
+    assertEquals("token reference resolve calls during the search", 0, ErlangMacroLayerTokenReference.RESOLVE_CALLS.get() - resolves);
   }
 
-  private long timedSearch(PsiFile f, ErlangMacroLayer.Mode mode, int[] found, int slot) throws Exception {
+  private int search(PsiFile f, ErlangMacroLayer.Mode mode) throws Exception {
     Disposable d = Disposer.newDisposable();
     try {
       ErlangMacroLayer.setModeForTests(mode, d);
       PsiManager.getInstance(getProject()).dropPsiCaches();
       ErlangRecordDefinition rec = inBackgroundWithIndicator(() -> ((ErlangFile)f).getRecord("r"));
-      long start = System.nanoTime();
-      found[slot] = inBackgroundWithIndicator(() -> ReferencesSearch.search(rec).findAll().size());
-      return (System.nanoTime() - start) / 1_000_000;
+      return inBackgroundWithIndicator(() -> ReferencesSearch.search(rec).findAll().size());
     }
     finally {
       Disposer.dispose(d);
