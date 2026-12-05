@@ -52,4 +52,9 @@ public class CompileScopeTestBuilder {
     myTargetTypes.addAll(TargetTypeRegistry.getInstance().getTargetTypes());
     return this;
   }
+
+  public CompileScopeTestBuilder targetTypes(BuildTargetType<?>... targetTypes) {
+    Collections.addAll(myTargetTypes, targetTypes);
+    return this;
+  }
 }

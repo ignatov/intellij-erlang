@@ -95,6 +95,10 @@ public abstract class JpsBuildTestCase extends UsefulTestCase {
     return jdk.getProperties();
   }
 
+  protected File getDataStorageRoot() {
+    return myDataStorageRoot;
+  }
+
   private String getProjectName() {
     return StringUtil.decapitalize(StringUtil.trimStart(getName(), "test"));
   }
@@ -187,7 +191,7 @@ public abstract class JpsBuildTestCase extends UsefulTestCase {
     return result;
   }
 
-  private BuildResult doBuild(CompileScopeTestBuilder scope) {
+  protected BuildResult doBuild(CompileScopeTestBuilder scope) {
     ProjectDescriptor descriptor = createProjectDescriptor(new BuildLoggingManager(myLogger));
     try {
       myLogger.clear();

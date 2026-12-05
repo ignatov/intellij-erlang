@@ -16,11 +16,18 @@
 
 package org.intellij.erlang.jps;
 
+import com.intellij.openapi.util.JDOMUtil;
 import com.intellij.openapi.util.io.FileUtil;
 import com.intellij.util.PathUtilRt;
 import com.intellij.util.containers.ContainerUtil;
+import com.intellij.util.xmlb.XmlSerializer;
+import org.intellij.erlang.jps.builder.ErlangBuilderUtil;
+import org.intellij.erlang.jps.builder.ErlangFileDescriptor;
+import org.intellij.erlang.jps.builder.ErlangProjectBuildOrder;
 import org.intellij.erlang.jps.model.ErlangCompilerOptions;
 import org.intellij.erlang.jps.model.JpsErlangSdkType;
+import org.jdom.Element;
+import org.jetbrains.jps.builders.java.JavaModuleBuildTargetType;
 import org.jetbrains.jps.model.JpsDummyElement;
 import org.jetbrains.jps.model.library.sdk.JpsSdk;
 import org.jetbrains.jps.model.module.JpsModule;
@@ -28,6 +35,7 @@ import org.jetbrains.jps.model.module.JpsModule;
 import java.io.File;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.List;
 
 public class ErlangBuilderTest extends ErlangJpsBuildTestCase {
@@ -137,6 +145,45 @@ public class ErlangBuilderTest extends ErlangJpsBuildTestCase {
     result.assertSuccessful();
     assertTrue(ContainerUtil.exists(result.getWarnMessages(), m -> m.getMessageText().contains("rebar.config is not found in module 'm'")));
     assertCompiled("m", "simple.beam");
+  }
+
+  public void testMakeWithBuildOrderCompilesOnlyChangedFiles() throws IOException {
+    doTestOnlyChangedFileIsCompiled(CompileScopeTestBuilder.make().all());
+  }
+
+  // The automatic build of the IDE sends only the Java module target types and asks no BuildTargetScopeProvider, so the
+  // build order target is not in its scope. Expected to fail until #2000 is fixed: the erlc builder gets no build order,
+  // warns "Erlang module m will be fully rebuilt." and recompiles every .erl file of the module.
+  public void testMakeOfModuleTargetsOnlyCompilesOnlyChangedFiles() throws IOException {
+    doTestOnlyChangedFileIsCompiled(CompileScopeTestBuilder.make().targetTypes(JavaModuleBuildTargetType.PRODUCTION,
+                                                                               JavaModuleBuildTargetType.TEST));
+  }
+
+  private void doTestOnlyChangedFileIsCompiled(CompileScopeTestBuilder scope) throws IOException {
+    String a = createFile("src/a.erl", "-module(a).");
+    String b = createFile("src/b.erl", "-module(b).");
+    addModule("m", PathUtilRt.getParentPath(a));
+    writeBuildOrder(a, b);
+    rebuildAll();
+    File bBeam = new File(getAbsolutePath("out/production/m"), "b.beam");
+    assertTrue(bBeam.isFile());
+    long oldStamp = 1_000_000_000L;
+    assertTrue(bBeam.setLastModified(oldStamp));
+
+    createFile("src/a.erl", "-module(a).\n-export([f/0]).\nf() -> ok.\n");
+    assertTrue(new File(a).setLastModified(System.currentTimeMillis() + 10_000));
+    BuildResult result = doBuild(scope);
+    result.assertSuccessful();
+
+    assertEquals("b.beam was recompiled", oldStamp, bBeam.lastModified());
+    assertEmpty(ContainerUtil.filter(result.getWarnMessages(), m -> m.getMessageText().contains("will be fully rebuilt")));
+  }
+
+  private void writeBuildOrder(String... erlFiles) throws IOException {
+    List<ErlangFileDescriptor> files = ContainerUtil.map(erlFiles, f -> new ErlangFileDescriptor(new File(f).getAbsolutePath(), new ArrayList<>()));
+    Element element = XmlSerializer.serialize(new ErlangProjectBuildOrder(files));
+    File dir = new File(getDataStorageRoot(), ErlangBuilderUtil.BUILDER_DIRECTORY);
+    JDOMUtil.write(element, new File(dir, ErlangBuilderUtil.BUILD_ORDER_FILE_NAME).toPath());
   }
 
   private String loadAppFile(String moduleName, String fileName) throws IOException {
