@@ -1163,6 +1163,19 @@ public class ErlangCompletionTest extends ErlangCompletionTestBase {
                 CheckType.EQUALS, "B4", "B3", "g");
   }
 
+  public void testSmartIntegerConstrainedWithWhen() {
+    doSmartTest("""
+                  -spec g(A) -> integer() when A :: integer().
+                  g(A) -> 1.
+                  foo() ->
+                      B = 2 / 1,
+                      B2 = "",
+                      B4 = (1),
+                      B3 = 1 + 1*1,
+                      g(<caret>);""",
+                CheckType.EQUALS, "B4", "B3", "g");
+  }
+
   public void testSmartIntegerProductWithSpaces() {
     doSmartTest("""
                   -spec g(A :: integer()) -> integer().
