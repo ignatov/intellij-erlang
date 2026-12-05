@@ -26,6 +26,7 @@ import org.intellij.erlang.psi.*;
 import org.intellij.erlang.psi.impl.ErlangPsiImplUtil;
 import org.intellij.erlang.types.ErlType;
 import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
 
 import java.util.Collections;
 import java.util.HashSet;
@@ -67,11 +68,42 @@ class ErlangCompletionUtil {
         ErlangFunTypeArguments arguments = sig.getFunType().getFunTypeArguments();
         List<ErlangType> types = arguments.getTypeList();
         if (types.size() <= argIndex) continue;
-        collectExpressionTypes(types.get(argIndex), expectedArgumentTypes);
+        ErlangType argType = types.get(argIndex);
+        collectExpressionTypes(argType, expectedArgumentTypes);
+        String varName = bareVariableName(argType);
+        if (varName != null) {
+          collectConstraintTypes(sig.getTypeSigGuard(), varName, expectedArgumentTypes);
+        }
       }
     }
 
     return expectedArgumentTypes;
+  }
+
+  private static void collectConstraintTypes(@Nullable ErlangTypeSigGuard sigGuard, @NotNull String varName, @NotNull Set<ErlType> types) {
+    if (sigGuard == null) return;
+    for (ErlangTypeGuard guard : sigGuard.getTypeGuardList()) {
+      List<ErlangType> guardTypes = guard.getTypeList();
+      if (guard.getQAtom() == null) {
+        // when A :: integer()
+        ErlangType constraint = ContainerUtil.getFirstItem(guardTypes);
+        ErlangQVar var = constraint != null ? constraint.getQVar() : null;
+        if (var != null && varName.equals(var.getName()) && constraint.getColonColon() != null) {
+          collectExpressionTypes(constraint, types);
+        }
+      }
+      else if ("is_subtype".equals(guard.getQAtom().getText()) && guardTypes.size() == 2 &&
+               varName.equals(bareVariableName(guardTypes.get(0)))) {
+        // when is_subtype(A, integer())
+        collectExpressionTypes(guardTypes.get(1), types);
+      }
+    }
+  }
+
+  @Nullable
+  private static String bareVariableName(@NotNull ErlangType type) {
+    ErlangQVar var = type.getQVar();
+    return var != null && type.getColonColon() == null ? var.getName() : null;
   }
 
   private static void collectExpressionTypes(@NotNull ErlangType type, @NotNull Set<ErlType> types) {
