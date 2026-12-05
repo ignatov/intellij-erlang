@@ -1176,6 +1176,42 @@ public class ErlangCompletionTest extends ErlangCompletionTestBase {
                 CheckType.EQUALS, "B4", "B3", "g");
   }
 
+  public void testSmartIntegerConstrainedWithIsSubtype() {
+    doSmartTest("""
+                  -spec g(A) -> integer() when is_subtype(A, integer()).
+                  g(A) -> 1.
+                  foo() ->
+                      B = 2 / 1,
+                      B2 = "",
+                      B4 = (1),
+                      B3 = 1 + 1*1,
+                      g(<caret>);""",
+                CheckType.EQUALS, "B4", "B3", "g");
+  }
+
+  public void testSmartConstraintOfAnotherVariableIgnored() {
+    doSmartTest("""
+                  -spec g(A, C) -> integer() when C :: integer().
+                  g(A, C) -> 1.
+                  foo() ->
+                      B4 = (1),
+                      B3 = 1 + 1*1,
+                      g(<caret>);""",
+                CheckType.EQUALS);
+  }
+
+  public void testSmartIntegerConstrainedInOneOfSpecClauses() {
+    doSmartTest("""
+                  -spec g(A) -> integer() when A :: integer(); (A) -> string() when A :: string().
+                  g(A) -> 1.
+                  foo() ->
+                      B = 2 / 1,
+                      B4 = (1),
+                      B3 = 1 + 1*1,
+                      g(<caret>);""",
+                CheckType.INCLUDES, "B4", "B3");
+  }
+
   public void testSmartIntegerProductWithSpaces() {
     doSmartTest("""
                   -spec g(A :: integer()) -> integer().
