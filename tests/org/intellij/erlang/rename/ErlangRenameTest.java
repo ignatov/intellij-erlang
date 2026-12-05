@@ -18,8 +18,13 @@ package org.intellij.erlang.rename;
 
 import com.intellij.codeInsight.daemon.impl.HighlightInfo;
 import com.intellij.lang.annotation.HighlightSeverity;
+import com.intellij.openapi.Disposable;
+import com.intellij.openapi.util.Disposer;
 import com.intellij.openapi.util.text.StringUtil;
 import com.intellij.psi.PsiFile;
+import com.intellij.psi.PsiManager;
+import com.intellij.psi.PsiTreeChangeAdapter;
+import com.intellij.psi.PsiTreeChangeEvent;
 import com.intellij.refactoring.rename.inplace.MemberInplaceRenameHandler;
 import com.intellij.testFramework.fixtures.CodeInsightTestUtil;
 import com.intellij.util.containers.ContainerUtil;
@@ -27,6 +32,7 @@ import org.intellij.erlang.inspection.ErlangIncorrectModuleNameInspection;
 import org.intellij.erlang.macrolayer.ErlangMacroLayer;
 import org.intellij.erlang.psi.ErlangFile;
 import org.intellij.erlang.utils.ErlangLightPlatformCodeInsightFixtureTestCase;
+import org.jetbrains.annotations.NotNull;
 
 import java.util.List;
 
@@ -141,16 +147,17 @@ public class ErlangRenameTest extends ErlangLightPlatformCodeInsightFixtureTestC
     myFixture.checkResult("-module(chain_12000).\n-export([g/0]).\ng() -> 1" + chain + ".\n");
   }
   
-  // issue 1580: renaming a function replaces the name of each clause separately, so the time grows with the square of the clauses
+  // issue 1580: renaming a function replaced the name of each clause separately, and each PSI replace is a change of the whole
+  // file, so the work grew with the square of the clauses. Issue 1791: measure that work, not the time, which varies on CI
   public void testManyClausesFunctionScalesLinearly() {
-    renameManyClauses(500);
-    long small = renameManyClauses(1500);
-    long large = renameManyClauses(6000);
-    assertTrue("renaming 4x as many clauses took " + small + " ms and " + large + " ms (" + large / Math.max(1, small) + "x)",
-               large < 8 * Math.max(small, 100));
+    long[] small = renameManyClauses(250);
+    long[] large = renameManyClauses(1000);
+    assertTrue("renaming 4x as many clauses changed the whole file " + small[0] + " and " + large[0] + " times, " +
+               small[1] + " and " + large[1] + " characters in total", large[1] < 8 * small[1]);
   }
 
-  private long renameManyClauses(int n) {
+  // the number of PSI changes of the whole file during the rename and the sum of the file lengths at those changes
+  private long[] renameManyClauses(int n) {
     StringBuilder before = new StringBuilder("-module(scale_clauses).\n-export([f/1]).\n");
     StringBuilder after = new StringBuilder("-module(scale_clauses).\n-export([g/1]).\n");
     for (int i = 0; i < n; i++) {
@@ -158,11 +165,26 @@ public class ErlangRenameTest extends ErlangLightPlatformCodeInsightFixtureTestC
       after.append("g(").append(i).append(") -> ").append(i).append(";\n");
     }
     myFixture.configureByText("scale_clauses.erl", before.append("f(_) -> ok.\n").toString());
-    long start = System.nanoTime();
-    myFixture.renameElementAtCaret("g");
-    long ms = (System.nanoTime() - start) / 1_000_000;
+    PsiFile file = myFixture.getFile();
+    long[] fileChanges = new long[2];
+    Disposable disposable = Disposer.newDisposable();
+    PsiManager.getInstance(getProject()).addPsiTreeChangeListener(new PsiTreeChangeAdapter() {
+      @Override
+      public void childrenChanged(@NotNull PsiTreeChangeEvent event) {
+        if (event.getParent() == file) {
+          fileChanges[0]++;
+          fileChanges[1] += file.getTextLength();
+        }
+      }
+    }, disposable);
+    try {
+      myFixture.renameElementAtCaret("g");
+    }
+    finally {
+      Disposer.dispose(disposable);
+    }
     myFixture.checkResult(after.append("g(_) -> ok.\n").toString());
-    return ms;
+    return fileChanges;
   }
 
   public void testRecordFromDefinition() {
