@@ -382,6 +382,17 @@ abstract class ErlangSdkDocProviderBase implements ElementDocProvider {
     return dir.getParent().getName();
   }
 
+  /**
+   * OTP documents only the modules in {@code src} or in a subdirectory of it. It publishes no pages for other
+   * sources of an application, such as the example modules in {@code examples}.
+   */
+  static boolean isApplicationSource(@NotNull VirtualFile virtualFile) {
+    VirtualFile dir = virtualFile.getParent();
+    if (dir == null) return false;
+    VirtualFile srcDir = "src".equals(dir.getName()) ? dir : dir.getParent();
+    return srcDir != null && "src".equals(srcDir.getName()) && srcDir.getParent() != null;
+  }
+
   @NotNull
   static String getApplicationName(@NotNull String appDirName) {
     return appDirName.replaceFirst("-\\d.*$", "");

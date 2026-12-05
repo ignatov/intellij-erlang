@@ -97,7 +97,7 @@ public final class ElementDocProviderFactory {
   private static boolean isFileFromErlangSdk(@NotNull Project project, @NotNull VirtualFile virtualFile) {
     ProjectRootManager projectRootManager = ProjectRootManager.getInstance(project);
     Sdk projectSdk = projectRootManager.getProjectSdk();
-    if (projectSdk == null) return false;
+    if (projectSdk == null || !ErlangSdkDocProviderBase.isApplicationSource(virtualFile)) return false;
     for (VirtualFile sdkSourceRoot : projectSdk.getRootProvider().getFiles(OrderRootType.SOURCES)) {
       if (virtualFile.getPath().startsWith(sdkSourceRoot.getPath())) return true;
     }
