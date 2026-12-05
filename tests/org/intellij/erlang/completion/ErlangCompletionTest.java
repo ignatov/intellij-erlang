@@ -1289,6 +1289,14 @@ public class ErlangCompletionTest extends ErlangCompletionTestBase {
     myFixture.complete(CompletionType.SMART);
   }
 
+  // issue 1989: foo(...) in a macro argument inside a type has a type reference, not a function reference
+  public void testSmartInArgumentOfTypeInsideMacroArgument() {
+    myFixture.configureByText("a.erl", "-define(LIST(X), [X]).\n-type foo(A) :: [A].\n-type t() :: ?LIST(foo(<caret>)).\n");
+    myFixture.complete(CompletionType.SMART);
+    myFixture.configureByText("b.erl", "-define(LIST(X), [X]).\n-type foo(A) :: [A].\n-type t() :: ?LIST(foo(X<caret>)).\n");
+    myFixture.complete(CompletionType.SMART);
+  }
+
   public void testFunctionsFromCameCaseModule() {
     myFixture.configureByText("CamelCase.erl", "-module('CamelCase'). -export([foo/0]). foo() -> ok.");
     doTestInclude("bar() -> 'CamelCase':<caret>", "foo");
