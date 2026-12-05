@@ -1215,6 +1215,11 @@ public class ErlangDocumentationProviderTest extends ErlangLightPlatformCodeInsi
     assertTrue("Not a module: " + psiElement, psiElement instanceof ErlangModule);
   }
 
+  public void testResolveModernLinkFunctionWithArityJustAboveIntRange() {
+    PsiElement psiElement = myErlangDocProvider.getDocumentationElementForLink(getPsiManager(), "file#read_line/2147483648", null);
+    assertTrue("Not a module: " + psiElement, psiElement instanceof ErlangModule);
+  }
+
   public void testResolveLinkUnknownAnchor() {
     PsiElement psiElement = myErlangDocProvider.getDocumentationElementForLink(getPsiManager(), "file#module-error-information", null);
     assertTrue("Not a module: " + psiElement, psiElement instanceof ErlangModule);
