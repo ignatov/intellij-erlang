@@ -211,6 +211,19 @@ public class ErlangRenameTest extends ErlangLightPlatformCodeInsightFixtureTestC
     myFixture.checkResult("-type bar() :: [].\n-type t() :: foo | {foo} | bar().\n");
   }
 
+  // issue 1992: rename started on an atom inside a type renames the atom, as it does when started in a body
+  public void testAtomInType() {
+    myFixture.configureByText("a.erl", "-type t() :: o<caret>k | {ok}.\nf() -> ok.\n");
+    myFixture.renameElementAtCaret("done");
+    myFixture.checkResult("-type t() :: done | {done}.\nf() -> done.\n");
+  }
+
+  public void testAtomInBodyRenamesAtomsInType() {
+    myFixture.configureByText("a.erl", "-type t() :: ok | {ok}.\nf() -> o<caret>k.\n");
+    myFixture.renameElementAtCaret("done");
+    myFixture.checkResult("-type t() :: done | {done}.\nf() -> done.\n");
+  }
+
   public void testModuleToQuotedName() { doTest("'moduleToQuotedName-after'", true); }
   public void testUnquotedModule()     { doTest("unquotedModule-after", true); }
   public void testQuotedModule()       { doTest("quotedModule-after", true); }
