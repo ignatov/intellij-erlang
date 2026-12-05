@@ -17,6 +17,7 @@
 package org.intellij.erlang.rebar.importWizard;
 
 import com.intellij.compiler.CompilerWorkspaceConfiguration;
+import com.intellij.facet.FacetManager;
 import com.intellij.openapi.application.ApplicationManager;
 import com.intellij.openapi.application.ex.ApplicationInfoEx;
 import com.intellij.openapi.diagnostic.Logger;
@@ -316,6 +317,7 @@ public class RebarProjectImportBuilder extends ProjectImportBuilder<ImportedOtpA
         if (facet != null) {
           ErlangFacetConfiguration configuration = facet.getConfiguration();
           configuration.addParseTransforms(app.getParseTransforms());
+          FacetManager.getInstance(module).facetConfigurationChanged(facet);
         }
       }
     });
