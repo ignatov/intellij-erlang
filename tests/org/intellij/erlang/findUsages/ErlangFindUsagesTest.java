@@ -16,6 +16,7 @@
 
 package org.intellij.erlang.findUsages;
 
+import org.intellij.erlang.macrolayer.ErlangMacroLayer;
 import org.intellij.erlang.utils.ErlangLightPlatformCodeInsightFixtureTestCase;
 
 public class ErlangFindUsagesTest extends ErlangLightPlatformCodeInsightFixtureTestCase {
@@ -53,6 +54,31 @@ public class ErlangFindUsagesTest extends ErlangLightPlatformCodeInsightFixtureT
   public void testRecordFieldUsedInRecordType() {
     myFixture.configureByText("a.erl", "-record(r, {<caret>a, b}).\n-type t() :: #r{a :: integer()}.\nf() -> #r{a = 1}.\n");
     assertEquals(2, myFixture.findUsages(myFixture.getElementAtCaret()).size());
+  }
+
+  // issue 1992: started on an atom in a type, as in a body, find usages lists every ok atom
+  public void testAtomInType() {
+    myFixture.configureByText("a.erl", "-type t() :: o<caret>k | {ok}.\nf() -> ok.\n");
+    assertEquals(3, myFixture.findUsages(myFixture.getElementAtCaret()).size());
+  }
+
+  public void testAtomInBodyFindsAtomsInType() {
+    myFixture.configureByText("a.erl", "-type t() :: ok | {ok}.\nf() -> o<caret>k.\n");
+    assertEquals(3, myFixture.findUsages(myFixture.getElementAtCaret()).size());
+  }
+
+  // issue 1990: the atom of a -define body that the macro's uses expand to a type is a usage of that type
+  public void testTypeNamedThroughMacro() {
+    // the IDE searches off the UI thread; findUsages of the fixture runs on it
+    ErlangMacroLayer.setEdtBuildForTests(true, getTestRootDisposable());
+    myFixture.configureByText("a.erl", """
+      -module(a).
+      -export_type([t/0]).
+      -define(N, foo).
+      -type <caret>foo() :: [].
+      -type t() :: ?N().
+      """);
+    assertEquals(1, myFixture.findUsages(myFixture.getElementAtCaret()).size());
   }
 
 //TODO enable these tests when reference search will make use of custom WordsScanner implementations

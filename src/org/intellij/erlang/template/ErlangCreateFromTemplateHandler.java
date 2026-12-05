@@ -18,6 +18,8 @@ package org.intellij.erlang.template;
 
 import com.intellij.ide.fileTemplates.DefaultCreateFromTemplateHandler;
 import com.intellij.ide.fileTemplates.FileTemplate;
+import com.intellij.openapi.project.Project;
+import com.intellij.openapi.util.text.StringUtil;
 import com.intellij.util.ObjectUtils;
 import org.intellij.erlang.ErlangFileType;
 import org.intellij.erlang.psi.impl.ErlangPsiImplUtil;
@@ -25,6 +27,8 @@ import org.intellij.erlang.psi.impl.ErlangPsiImplUtil;
 import java.util.Map;
 
 public class ErlangCreateFromTemplateHandler extends DefaultCreateFromTemplateHandler {
+  private static final String NAME_ATOM = FileTemplate.ATTRIBUTE_NAME + "_ATOM";
+
   @Override
   public boolean handlesTemplate(FileTemplate template) {
     return template.isTemplateOfType(ErlangFileType.MODULE) ||
@@ -34,9 +38,28 @@ public class ErlangCreateFromTemplateHandler extends DefaultCreateFromTemplateHa
   }
 
   @Override
-  public void prepareProperties(Map<String, Object> props) {
+  public void prepareProperties(Map<String, Object> props, String fileName, FileTemplate template, Project project) {
+    super.prepareProperties(props, fileName, template, project);
     String name = String.valueOf(props.get(FileTemplate.ATTRIBUTE_NAME));
-    String nameAtom = ObjectUtils.notNull(ErlangPsiImplUtil.toAtomName(name), name);
-    props.put(FileTemplate.ATTRIBUTE_NAME + "_ATOM", nameAtom);
+    String extension = template.getExtension();
+    if (!StringUtil.isEmpty(extension)) {
+      String suffix = "." + extension;
+      if (name.length() > suffix.length() && name.endsWith(suffix)) {
+        name = name.substring(0, name.length() - suffix.length());
+      }
+    }
+    props.put(NAME_ATOM, toAtom(name));
+  }
+
+  @Override
+  public void prepareProperties(Map<String, Object> props) {
+    Object nameAtom = props.get(NAME_ATOM);
+    if (nameAtom == null || nameAtom.toString().isEmpty()) {
+      props.put(NAME_ATOM, toAtom(String.valueOf(props.get(FileTemplate.ATTRIBUTE_NAME))));
+    }
+  }
+
+  private static String toAtom(String name) {
+    return ObjectUtils.notNull(ErlangPsiImplUtil.toAtomName(name), name);
   }
 }

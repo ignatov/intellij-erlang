@@ -28,9 +28,11 @@ import com.intellij.openapi.roots.ProjectFileIndex;
 import com.intellij.openapi.roots.ProjectRootManager;
 import com.intellij.openapi.vfs.VfsUtilCore;
 import com.intellij.openapi.vfs.VirtualFile;
+import com.intellij.psi.PsiFile;
 import com.intellij.util.ResourceUtil;
 import com.intellij.util.io.HttpRequests;
 import com.intellij.util.io.URLUtil;
+import org.intellij.erlang.psi.*;
 import org.intellij.erlang.sdk.ErlangSdkRelease;
 import org.intellij.erlang.sdk.ErlangSdkType;
 import org.intellij.erlang.statistics.ErlangUsageCounters;
@@ -374,12 +376,55 @@ abstract class ErlangSdkDocProviderBase implements ElementDocProvider {
    */
   @NotNull
   private static String getApplicationDirName(@NotNull VirtualFile virtualFile) {
+    return getSourceDir(virtualFile).getParent().getName();
+  }
+
+  @NotNull
+  private static VirtualFile getSourceDir(@NotNull VirtualFile virtualFile) {
     VirtualFile dir = virtualFile.getParent();
     VirtualFile parent = dir.getParent();
     if (!"src".equals(dir.getName()) && parent != null && "src".equals(parent.getName()) && parent.getParent() != null) {
       dir = parent;
     }
-    return dir.getParent().getName();
+    return dir;
+  }
+
+  /**
+   * Whether OTP can have a documentation page for an SDK source. There is none when the folder taken as the
+   * application lies inside an application, as {@code examples} for {@code wx/examples/demo/ex_button.erl}.
+   * The applications are in the SDK source root, or in its {@code lib} or {@code lib/erlang/lib} folder.
+   * Of the example modules directly in {@code <app>/examples}, only those with a {@code -moduledoc} have a page,
+   * such as {@code stdlib/examples/erl_id_trans.erl}.
+   */
+  static boolean hasDocumentationPage(@NotNull PsiFile file, @NotNull VirtualFile virtualFile, VirtualFile @NotNull [] sdkSourceRoots) {
+    VirtualFile sourceDir = getSourceDir(virtualFile);
+    VirtualFile appDir = sourceDir.getParent();
+    VirtualFile appParent = appDir == null ? null : appDir.getParent();
+    if (appParent == null) return false;
+    for (VirtualFile sdkSourceRoot : sdkSourceRoots) {
+      if (!VfsUtilCore.isAncestor(sdkSourceRoot, virtualFile, true)) continue;
+      VirtualFile applicationsDir = sdkSourceRoot;
+      for (String relativePath : new String[]{"lib", "lib/erlang/lib"}) {
+        VirtualFile dir = sdkSourceRoot.findFileByRelativePath(relativePath);
+        if (dir != null && VfsUtilCore.isAncestor(dir, virtualFile, true)) applicationsDir = dir;
+      }
+      if (VfsUtilCore.isAncestor(applicationsDir, appParent, true)) return false;
+    }
+    return !"examples".equals(sourceDir.getName()) || hasModuleDoc(file);
+  }
+
+  private static boolean hasModuleDoc(@NotNull PsiFile file) {
+    if (!(file instanceof ErlangFile erlangFile)) return false;
+    for (ErlangAttribute attribute : erlangFile.getAttributes()) {
+      ErlangAtomAttribute atomAttribute = attribute.getAtomAttribute();
+      if (atomAttribute != null && "moduledoc".equals(atomAttribute.getName())) {
+        ErlangAttrVal value = atomAttribute.getAttrVal();
+        if (value == null) return false;
+        List<ErlangExpression> expressions = value.getExpressionList();
+        return !(expressions.size() == 1 && "false".equals(expressions.get(0).getText()));
+      }
+    }
+    return false;
   }
 
   @NotNull
