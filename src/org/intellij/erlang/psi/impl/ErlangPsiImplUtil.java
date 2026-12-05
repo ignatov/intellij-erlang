@@ -458,8 +458,22 @@ public class ErlangPsiImplUtil {
     }
     ErlangQAtom moduleAtom = moduleReference == null ? null : moduleReference.getQAtom();
     ErlangQAtom nameAtom = o.getQAtom();
+    List<ErlangExpression> arguments = o.getArgumentList().getExpressionList();
+    // foo() in -type t() :: ?LIST(foo()). is parsed as a call, but erlc expands it into a type: a use of the type foo/0
+    if (nameAtom.getMacros() == null && inMacroArgumentOfType(o)) {
+      boolean uncertain = ContainerUtil.exists(arguments, a -> PsiTreeUtil.findChildOfType(a, ErlangMacros.class, false) != null);
+      return getModuleReference(o, nameAtom, arguments.size(), uncertain);
+    }
 
-    return new ErlangFunctionReferenceImpl(o, nameAtom, moduleAtom, o.getArgumentList().getExpressionList().size());
+    return new ErlangFunctionReferenceImpl(o, nameAtom, moduleAtom, arguments.size());
+  }
+
+  /** The element lies, through expressions only, in the argument list of a macro use that stands in a type. */
+  private static boolean inMacroArgumentOfType(@NotNull PsiElement o) {
+    for (PsiElement e = o.getParent(); e instanceof ErlangExpression || e instanceof ErlangArgumentList; e = e.getParent()) {
+      if (e instanceof ErlangArgumentList && e.getParent() instanceof ErlangIntType) return true;
+    }
+    return false;
   }
 
   @Nullable
@@ -2426,7 +2440,7 @@ public class ErlangPsiImplUtil {
     public boolean acceptsArgument(@NotNull ErlangFunctionCallExpression call, int position) {
       if (position != myPosition) return false;
 
-      ErlangFunctionReferenceImpl reference = (ErlangFunctionReferenceImpl)call.getReference();
+      if (!(call.getReference() instanceof ErlangFunctionReferenceImpl reference)) return false;
       ResolveResult[] variants = reference.multiResolve(true);
       for (ResolveResult variant : variants) {
         if (isExpectedFunction(ObjectUtils.tryCast(variant.getElement(), ErlangFunction.class))) {
