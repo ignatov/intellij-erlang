@@ -55,6 +55,17 @@ public class ErlangFindUsagesTest extends ErlangLightPlatformCodeInsightFixtureT
     assertEquals(2, myFixture.findUsages(myFixture.getElementAtCaret()).size());
   }
 
+  // issue 1992: started on an atom in a type, as in a body, find usages lists every ok atom
+  public void testAtomInType() {
+    myFixture.configureByText("a.erl", "-type t() :: o<caret>k | {ok}.\nf() -> ok.\n");
+    assertEquals(3, myFixture.findUsages(myFixture.getElementAtCaret()).size());
+  }
+
+  public void testAtomInBodyFindsAtomsInType() {
+    myFixture.configureByText("a.erl", "-type t() :: ok | {ok}.\nf() -> o<caret>k.\n");
+    assertEquals(3, myFixture.findUsages(myFixture.getElementAtCaret()).size());
+  }
+
 //TODO enable these tests when reference search will make use of custom WordsScanner implementations
 //  public void testEmptyAtomFunctionInSingleFile()    { doTest(2); }
 //  public void testEmptyAtomFunctionInMultipleFiles() { doTest(3, "emptyAtomFunctionInSingleFile.erl"); }

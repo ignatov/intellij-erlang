@@ -218,6 +218,12 @@ public class ErlangRenameTest extends ErlangLightPlatformCodeInsightFixtureTestC
     myFixture.checkResult("-type t() :: done | {done}.\nf() -> done.\n");
   }
 
+  public void testAtomInTypeWithTheNameOfAType() {
+    myFixture.configureByText("a.erl", "-type foo() :: [].\n-type t() :: f<caret>oo | {foo} | foo().\nf() -> foo.\n");
+    myFixture.renameElementAtCaret("bar");
+    myFixture.checkResult("-type foo() :: [].\n-type t() :: bar | {bar} | foo().\nf() -> bar.\n");
+  }
+
   public void testAtomInBodyRenamesAtomsInType() {
     myFixture.configureByText("a.erl", "-type t() :: ok | {ok}.\nf() -> o<caret>k.\n");
     myFixture.renameElementAtCaret("done");
