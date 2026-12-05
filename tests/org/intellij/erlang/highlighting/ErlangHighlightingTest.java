@@ -432,6 +432,22 @@ public class ErlangHighlightingTest extends ErlangHighlightingTestBase {
     myFixture.checkHighlighting(true, false, false);
   }
 
+  // issue 1990: a macro body that names the type only as a value, or with another arity, is no use of it
+  public void testTypeNamedThroughMacroAsValueOrOtherArityIsUnused() {
+    myFixture.enableInspections(ErlangUnusedTypeInspection.class);
+    myFixture.configureByText("m.erl", """
+      -module(m).
+      -export([f/0]).
+      -export_type([t/0]).
+      -define(N, foo).
+      -define(B, bar).
+      -type <warning descr="Unused type 'foo'">foo</warning>() :: [].
+      -type <warning descr="Unused type 'bar'">bar</warning>(T) :: [T].
+      -type t() :: ?B().
+      f() -> ?N.""");
+    myFixture.checkHighlighting(true, false, false);
+  }
+
   // issue 1684: a header whose extension is not lowercase is still an Erlang header
   public void testNoUnusedTypeInUppercaseHeader() {
     myFixture.enableInspections(ErlangUnusedTypeInspection.class);
