@@ -105,6 +105,11 @@ public class ErlangPsiImplUtil {
 
   @NotNull
   private static final Pattern ATOM_PATTERN = Pattern.compile("[a-z][a-zA-Z_@0-9]*");
+  // erl_scan reserved words; maybe and else are reserved from OTP 25, quoting them is valid on every release
+  private static final Set<String> RESERVED_WORDS = Set.of(
+    "after", "and", "andalso", "band", "begin", "bnot", "bor", "bsl", "bsr", "bxor", "case", "catch", "cond", "div",
+    "else", "end", "fun", "if", "let", "maybe", "not", "of", "or", "orelse", "receive", "rem", "try", "when", "xor"
+  );
   private static final Pattern DECIMAL_WITH_SEPARATORS = Pattern.compile("[0-9]+(_[0-9]+)*");
   @NotNull
   private static final Pattern QUOTED_ATOM_NAME = Pattern.compile("(\\\\\\^.|\\\\.|[^'])*"); //see https://github.com/rvirding/leex/blob/master/examples/erlang_scan.xrl
@@ -143,6 +148,8 @@ public class ErlangPsiImplUtil {
 
       @Override
       public boolean isReferenceTo(@NotNull PsiElement element) {
+        // an atom in a -define body names the type that the macro's uses make of it: ?N() with -define(N, foo) (#1990)
+        if (element instanceof ErlangTypeDefinition) return ErlangMacroLayer.isReferenceThroughMacroUses(this, element);
         // the name of a typed record field (#933) is a record field, not a plain atom
         return element instanceof ErlangQAtom && !isTypedRecordFieldName((ErlangQAtom) element) &&
                standaloneAtom(o) && Objects.equals(element.getText(), getElement().getText());
@@ -453,8 +460,22 @@ public class ErlangPsiImplUtil {
     }
     ErlangQAtom moduleAtom = moduleReference == null ? null : moduleReference.getQAtom();
     ErlangQAtom nameAtom = o.getQAtom();
+    List<ErlangExpression> arguments = o.getArgumentList().getExpressionList();
+    // foo() in -type t() :: ?LIST(foo()). is parsed as a call, but erlc expands it into a type: a use of the type foo/0
+    if (nameAtom.getMacros() == null && inMacroArgumentOfType(o)) {
+      boolean uncertain = ContainerUtil.exists(arguments, a -> PsiTreeUtil.findChildOfType(a, ErlangMacros.class, false) != null);
+      return getModuleReference(o, nameAtom, arguments.size(), uncertain);
+    }
 
-    return new ErlangFunctionReferenceImpl(o, nameAtom, moduleAtom, o.getArgumentList().getExpressionList().size());
+    return new ErlangFunctionReferenceImpl(o, nameAtom, moduleAtom, arguments.size());
+  }
+
+  /** The element lies, through expressions only, in the argument list of a macro use that stands in a type. */
+  private static boolean inMacroArgumentOfType(@NotNull PsiElement o) {
+    for (PsiElement e = o.getParent(); e instanceof ErlangExpression || e instanceof ErlangArgumentList; e = e.getParent()) {
+      if (e instanceof ErlangArgumentList && e.getParent() instanceof ErlangIntType) return true;
+    }
+    return false;
   }
 
   @Nullable
@@ -1937,6 +1958,18 @@ public class ErlangPsiImplUtil {
     return toAtomName(functionName) + "/" + arity;
   }
 
+  /** The name as a function head or a local call writes it: a reserved word such as {@code case} gets quotes. */
+  @NotNull
+  public static String toFunctionNameText(@NotNull String functionName) {
+    if (RESERVED_WORDS.contains(functionName)) return '\'' + functionName + '\'';
+    return Objects.requireNonNullElse(toAtomName(functionName), functionName);
+  }
+
+  @NotNull
+  public static String createFunctionNameTextPresentation(@NotNull String functionName, int arity) {
+    return toFunctionNameText(functionName) + "/" + arity;
+  }
+
   @NotNull
   public static String getQualifiedFunctionName(@NotNull ErlangFunction function) {
     PsiFile file = function.getContainingFile();
@@ -2409,7 +2442,7 @@ public class ErlangPsiImplUtil {
     public boolean acceptsArgument(@NotNull ErlangFunctionCallExpression call, int position) {
       if (position != myPosition) return false;
 
-      ErlangFunctionReferenceImpl reference = (ErlangFunctionReferenceImpl)call.getReference();
+      if (!(call.getReference() instanceof ErlangFunctionReferenceImpl reference)) return false;
       ResolveResult[] variants = reference.multiResolve(true);
       for (ResolveResult variant : variants) {
         if (isExpectedFunction(ObjectUtils.tryCast(variant.getElement(), ErlangFunction.class))) {

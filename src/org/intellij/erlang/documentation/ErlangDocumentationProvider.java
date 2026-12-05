@@ -108,11 +108,12 @@ public class ErlangDocumentationProvider extends AbstractDocumentationProvider i
           Matcher modernMatcher = PATTERN_MODERN_ANCHOR.matcher(anchor);
           if (modernMatcher.matches()) {
             String kind = modernMatcher.group(1);
-            if (kind == null) {
-              return erlFile.getFunction(modernMatcher.group(2), Integer.parseInt(modernMatcher.group(3)));
+            int arity = StringUtil.parseInt(modernMatcher.group(3), -1);
+            if (kind == null && arity >= 0) {
+              return erlFile.getFunction(modernMatcher.group(2), arity);
             }
-            if (kind.equals("t")) {
-              ErlangTypeDefinition type = erlFile.getType(modernMatcher.group(2), Integer.parseInt(modernMatcher.group(3)));
+            if ("t".equals(kind)) {
+              ErlangTypeDefinition type = arity >= 0 ? erlFile.getType(modernMatcher.group(2), arity) : null;
               return type != null ? type : erlFile.getType(modernMatcher.group(2));
             }
             return erlFile.getModule();
@@ -123,8 +124,9 @@ public class ErlangDocumentationProvider extends AbstractDocumentationProvider i
             if (functionName.equals("type")) {
               return erlFile.getType(legacyMatcher.group(2));
             }
-            if (StringUtil.isNotNegativeNumber(legacyMatcher.group(2))) {
-              return erlFile.getFunction(functionName, Integer.parseInt(legacyMatcher.group(2)));
+            int arity = StringUtil.isNotNegativeNumber(legacyMatcher.group(2)) ? StringUtil.parseInt(legacyMatcher.group(2), -1) : -1;
+            if (arity >= 0) {
+              return erlFile.getFunction(functionName, arity);
             }
           }
           return erlFile.getModule();

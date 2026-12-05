@@ -171,6 +171,84 @@ public class ErlangDocumentationProviderTest extends ErlangLightPlatformCodeInsi
                     """);
   }
 
+  // #1993: OTP publishes no page for modules below <app>/examples/<dir>, such as wx/examples/demo/ex_button.erl
+  public void testNoExternalUrlSdkExampleModuleInSubdirectory() {
+    doTestNoUrls("""
+                   -module(test).
+                   test() ->
+                       ex_button:sta<caret>rt(c).
+                   """);
+  }
+
+  // #1993: an example module with a -moduledoc, such as stdlib/examples/erl_id_trans.erl, has a page
+  public void testExternalUrlSdkExampleModuleWithModuleDoc() {
+    doTestGetUrls("https://www.erlang.org/doc/apps/stdlib/erl_id_trans.html#parse_transform/2",
+                  """
+                    -module(test).
+                    test() ->
+                        erl_id_trans:parse_<caret>transform([], []).
+                    """);
+  }
+
+  public void testNoExternalUrlSdkExampleModuleWithModuleDocFalse() {
+    doTestNoUrls("""
+                   -module(test).
+                   test() ->
+                       erl_hidden_example:r<caret>un().
+                   """);
+  }
+
+  // #1993: an application that keeps its sources outside src, as hipe kept hipe.erl in main
+  public void testExternalUrlSdkFunctionInNonSrcDir() {
+    doTestGetUrls("https://www.erlang.org/doc/apps/hipe/hipe.html#c/1",
+                  """
+                    -module(test).
+                    test() ->
+                        hipe:<caret>c(m).
+                    """);
+  }
+
+  // #1993: an SDK source root above the lib folder, as an attached Erlang home
+  public void testExternalUrlSdkFunctionUnderRootAboveLib() {
+    doTestGetUrls("https://www.erlang.org/doc/apps/kernel/probe_mod.html#foo/0",
+                  """
+                    -module(test).
+                    test() ->
+                        probe_mod:f<caret>oo().
+                    """);
+  }
+
+  public void testNoExternalUrlSdkExampleModuleInSubdirectoryUnderRootAboveLib() {
+    doTestNoUrls("""
+                   -module(test).
+                   test() ->
+                       ex_home_demo:st<caret>art().
+                   """);
+  }
+
+  public void testNoExternalUrlSdkExampleModule() {
+    doTestNoUrls("""
+                   -module(test).
+                   test() ->
+                       et_demo:sim_<caret>trans().
+                   """);
+  }
+
+  public void testGenerateDocSdkExampleModuleFromSource() {
+    doTestGenerateDoc("<pre><b>Specification:</b><br/> sim_trans() -> ok<br/><br/><b>Comment:</b><br/> Simulates a transaction.</pre>",
+                      """
+                        -module(test).
+                        test() ->
+                            et_demo:sim_<caret>trans().
+                        """);
+  }
+
+  private void doTestNoUrls(@NotNull String text) {
+    PsiElement element = resolveElementAtCaret(text);
+    List<String> urls = myErlangDocProvider.getUrlFor(element, null);
+    assertTrue("Expected no documentation URLs, got " + urls, urls == null || urls.isEmpty());
+  }
+
   public void testGenerateDocSdkFunctionInNestedSourceDir() {
     doTestExternalDoc(
       "<html>\n" +
@@ -1219,6 +1297,26 @@ public class ErlangDocumentationProviderTest extends ErlangLightPlatformCodeInsi
     assertEquals(1, ((ErlangTypeDefinition) psiElement).getArity());
   }
 
+  public void testResolveModernLinkTypeWithOutOfRangeArity() {
+    PsiElement psiElement = myErlangDocProvider.getDocumentationElementForLink(getPsiManager(), "file#t:filename/99999999999", null);
+    assertTrue("Not a type: " + psiElement, psiElement instanceof ErlangTypeDefinition);
+  }
+
+  public void testResolveModernLinkFunctionWithOutOfRangeArity() {
+    PsiElement psiElement = myErlangDocProvider.getDocumentationElementForLink(getPsiManager(), "file#read_line/99999999999", null);
+    assertTrue("Not a module: " + psiElement, psiElement instanceof ErlangModule);
+  }
+
+  public void testResolveLinkFunctionWithOutOfRangeArity() {
+    PsiElement psiElement = myErlangDocProvider.getDocumentationElementForLink(getPsiManager(), "file#read_line-99999999999", null);
+    assertTrue("Not a module: " + psiElement, psiElement instanceof ErlangModule);
+  }
+
+  public void testResolveModernLinkFunctionWithArityJustAboveIntRange() {
+    PsiElement psiElement = myErlangDocProvider.getDocumentationElementForLink(getPsiManager(), "file#read_line/2147483648", null);
+    assertTrue("Not a module: " + psiElement, psiElement instanceof ErlangModule);
+  }
+
   public void testResolveLinkUnknownAnchor() {
     PsiElement psiElement = myErlangDocProvider.getDocumentationElementForLink(getPsiManager(), "file#module-error-information", null);
     assertTrue("Not a module: " + psiElement, psiElement instanceof ErlangModule);
@@ -1641,6 +1739,10 @@ public class ErlangDocumentationProviderTest extends ErlangLightPlatformCodeInsi
           VirtualFile nestedSdkLib = LocalFileSystem.getInstance().findFileByPath("testData/documentation/nestedSdkLib/");
           sdkModificator.addRoot(nestedSdkLib, OrderRootType.SOURCES);
           sdkModificator.addRoot(nestedSdkLib, OrderRootType.CLASSES);
+          // An Erlang home, whose applications are in its lib folder
+          VirtualFile sdkHome = LocalFileSystem.getInstance().findFileByPath("testData/documentation/sdkHome/");
+          sdkModificator.addRoot(sdkHome, OrderRootType.SOURCES);
+          sdkModificator.addRoot(sdkHome, OrderRootType.CLASSES);
           VirtualFile nestedSdkDoc = LocalFileSystem.getInstance().findFileByPath("testData/documentation/nestedSdkDoc/");
           sdkModificator.addRoot(nestedSdkDoc, JavadocOrderRootType.getInstance());
           sdkModificator.commitChanges();
