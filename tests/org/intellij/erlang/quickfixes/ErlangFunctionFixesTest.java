@@ -68,6 +68,7 @@ public class ErlangFunctionFixesTest extends ErlangQuickFixTestBase {
   public void testEmpty()      { doTest("Export function"); }
   public void testWithout()    { doTest("Export function"); }
   public void testCommon()     { doTest("Export function"); }
+  public void testQuotedAtomWithBracketsCommon() { doTest("Export function"); }
   public void testMacroWithExport()      { doTest("Export function"); }
   public void testMacroWithout()         { doTest("Export function"); }
   public void testMacroDefinedBelowExport() { doTest("Export function"); }

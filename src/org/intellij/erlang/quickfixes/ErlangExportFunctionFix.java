@@ -235,7 +235,7 @@ public class ErlangExportFunctionFix extends LocalQuickFixAndIntentionActionOnPs
 
     if (exportFunctions == null) return;
 
-    var replace = exportFunctions.getText().replace("[", "").replace("]", "");
+    var replace = ErlangQuickFixBase.getListEntriesText(exportFunctions);
     var s = replace + (!StringUtil.isEmptyOrSpaces(replace) ? ", " : "") +
             getExportText(function);
     var attribute = PsiTreeUtil.getParentOfType(oldExport, ErlangAttribute.class);
