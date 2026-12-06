@@ -42,6 +42,7 @@ public class ErlangGenerateSpecFixTest extends ErlangQuickFixTestBase {
   public void testReturnIntegerFloatInteger() { doGenerateSpecTest(); }
   public void testReturnCallOfFunctionWithSpec() { doGenerateSpecTest(); }
   public void testCharPattern() { doGenerateSpecTest(); }
+  public void testNegatedNumbers() { doGenerateSpecTest(); }
 
   public void testNoActionIfSpecExists() { doNoActionIfSpecExistsTest(); }
   public void testNoActionIfSpecExistsMacroName() { doNoActionIfSpecExistsTest(); }
