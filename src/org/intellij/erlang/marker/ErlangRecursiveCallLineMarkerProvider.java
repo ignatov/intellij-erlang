@@ -45,11 +45,8 @@ public class ErlangRecursiveCallLineMarkerProvider implements LineMarkerProvider
   @Override
   public void collectSlowLineMarkers(@NotNull List<? extends PsiElement> elements, @NotNull Collection<? super LineMarkerInfo<?>> result) {
     Set<Integer> lines = new HashSet<>();
+    Document document = null;
     for (PsiElement element : elements) {
-      PsiDocumentManager instance = PsiDocumentManager.getInstance(element.getProject());
-      Document document = instance.getDocument(element.getContainingFile());
-      if (document == null) continue;
-
       if (!(element instanceof LeafPsiElement)) continue;
       PsiElement atom = element.getParent();
       if (!(atom instanceof ErlangAtom)) continue;
@@ -58,6 +55,11 @@ public class ErlangRecursiveCallLineMarkerProvider implements LineMarkerProvider
       PsiElement function = parent.getParent();
 
       if (function instanceof ErlangFunctionCallExpression || function instanceof ErlangFunctionWithArity) {
+        // all the elements are of one file; the look-up climbs every ancestor, so it is done once
+        if (document == null) {
+          document = PsiDocumentManager.getInstance(element.getProject()).getDocument(element.getContainingFile());
+          if (document == null) return;
+        }
         PsiReference reference = function.getReference();
         PsiElement resolve = reference != null ? reference.resolve() : null;
         if (resolve instanceof ErlangFunction) {

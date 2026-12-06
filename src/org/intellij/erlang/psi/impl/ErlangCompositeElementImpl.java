@@ -20,8 +20,10 @@ import com.intellij.extapi.psi.ASTWrapperPsiElement;
 import com.intellij.lang.ASTNode;
 import com.intellij.navigation.ItemPresentation;
 import com.intellij.psi.PsiElement;
+import com.intellij.psi.PsiInvalidElementAccessException;
 import com.intellij.psi.PsiReference;
 import com.intellij.psi.ResolveState;
+import com.intellij.psi.impl.PsiManagerEx;
 import com.intellij.psi.scope.PsiScopeProcessor;
 import com.intellij.usageView.UsageViewUtil;
 import org.intellij.erlang.macrolayer.ErlangMacroLayerHosts;
@@ -33,10 +35,39 @@ import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 import javax.swing.*;
+import java.util.ArrayList;
+import java.util.List;
 
 public class ErlangCompositeElementImpl extends ASTWrapperPsiElement implements ErlangCompositeElement {
+  private volatile PsiManagerEx myManager;
+
   public ErlangCompositeElementImpl(ASTNode node) {
     super(node);
+  }
+
+  /**
+   * The manager of an element never changes, so it is remembered. The inherited method walks up every ancestor on each
+   * call, and an operator chain such as {@code 1 + 1 + ... + 1} is as deep as it is long: asking it (or the project) for
+   * every element of the chain made highlighting quadratic. The walk stops at the first ancestor that knows its manager
+   * and tells it to the elements it passed.
+   */
+  @Override
+  public PsiManagerEx getManager() {
+    PsiManagerEx manager = myManager;
+    if (manager != null) return manager;
+    List<ErlangCompositeElementImpl> path = new ArrayList<>();
+    PsiElement element = this;
+    while (element instanceof ErlangCompositeElementImpl composite && composite.myManager == null) {
+      path.add(composite);
+      element = composite.getParent();
+    }
+    if (element == null) throw new PsiInvalidElementAccessException(this);
+    manager = (PsiManagerEx) element.getManager();
+    if (manager == null) return null;
+    for (ErlangCompositeElementImpl composite : path) {
+      composite.myManager = manager;
+    }
+    return manager;
   }
 
   @Override
