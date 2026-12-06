@@ -108,6 +108,11 @@ public class ErlTypeTest extends ErlangLightPlatformCodeInsightFixtureTestCase {
     assertSame(ErlType.ANY_TYPE, typeOfBody("7 div 2"));
   }
 
+  // issue 2020: $a * $b is the integer 9506, not a char()
+  public void testFromProductOfCharsIsInteger() {
+    assertSame(ErlType.INTEGER_TYPE, typeOfBody("$a * $b"));
+  }
+
   public void testFromSumOfSameTypes() {
     assertSame(ErlType.INTEGER_TYPE, typeOfBody("1 + 2"));
   }

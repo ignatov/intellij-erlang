@@ -1361,6 +1361,19 @@ public class ErlangCompletionTest extends ErlangCompletionTestBase {
     );
   }
 
+  // issue 2020: $a * $b is the integer 9506, so B fits an integer() argument
+  public void testSmartIntegerArgumentOffersProductOfChars() {
+    doSmartTest(
+      """
+        -spec foo(integer()) -> ok.
+        foo(_I) -> ok.
+        bar() ->
+            B = $a * $b,
+            foo(<caret>).""",
+      CheckType.INCLUDES, "B"
+    );
+  }
+
   public void testSmartSecondArgumentOfBifWithLowerArityOverload() {
     myFixture.configureByText("a.erl", "foo(N) -> spawn(N, <caret>).");
     myFixture.complete(CompletionType.SMART);
