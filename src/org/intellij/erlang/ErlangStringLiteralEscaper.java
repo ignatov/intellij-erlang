@@ -127,7 +127,8 @@ public class ErlangStringLiteralEscaper extends LiteralTextEscaper<ErlangStringL
       }
       else if (c == '^') {
         if (index == chars.length()) return false;
-        outChars.append((char)(chars.charAt(index++) & 31));
+        char control = chars.charAt(index++);
+        outChars.append(control == '?' ? '\u007f' : (char)(control & 31));
       }
       else {
         outChars.append(switch (c) {
@@ -150,9 +151,12 @@ public class ErlangStringLiteralEscaper extends LiteralTextEscaper<ErlangStringL
 
   /**
    * The text of a plain {@code "..."} string that holds {@code value}, without the quotes.
+   * Line breaks and tabs that {@code oldContent} holds unescaped stay unescaped, so the lines of a multi-line string are kept.
    */
   @NotNull
-  public static String escapeStringCharacters(@NotNull String value) {
+  public static String escapeStringCharacters(@NotNull String value, @NotNull String oldContent) {
+    boolean rawLineBreaks = oldContent.indexOf('\n') >= 0;
+    boolean rawTabs = oldContent.indexOf('\t') >= 0;
     StringBuilder result = new StringBuilder(value.length());
     for (int i = 0; i < value.length(); i++) {
       char c = value.charAt(i);
@@ -163,9 +167,9 @@ public class ErlangStringLiteralEscaper extends LiteralTextEscaper<ErlangStringL
         case '\u007f' -> result.append("\\d");
         case '\u001b' -> result.append("\\e");
         case '\f' -> result.append("\\f");
-        case '\n' -> result.append("\\n");
-        case '\r' -> result.append("\\r");
-        case '\t' -> result.append("\\t");
+        case '\n' -> result.append(rawLineBreaks ? "\n" : "\\n");
+        case '\r' -> result.append(rawLineBreaks && i + 1 < value.length() && value.charAt(i + 1) == '\n' ? "\r" : "\\r");
+        case '\t' -> result.append(rawTabs ? "\t" : "\\t");
         case '\u000b' -> result.append("\\v");
         default -> {
           if (c < ' ') result.append('\\').append(String.format("%03o", (int)c));

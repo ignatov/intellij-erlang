@@ -158,6 +158,30 @@ public class ErlangStringManipulatorTest extends ErlangLightPlatformCodeInsightF
     }
   }
 
+  public void testControlEscapesDecoded() {
+    ErlangStringLiteral literal = literalAtCaret("f() -> \"a<caret>\\^?\\^a\\b\\e\\f\\r\\s\\t\\v\\d\".");
+    StringBuilder decoded = new StringBuilder();
+    assertTrue(literal.createLiteralTextEscaper().decode(ElementManipulators.getValueTextRange(literal), decoded));
+    assertEquals("a\u007f\u0001\b\u001b\f\r \t\u000b\u007f", decoded.toString());
+  }
+
+  public void testContentChangeKeepsDeleteControlEscapeValue() {
+    ErlangStringLiteral literal = literalAtCaret("f() -> \"a<caret>\\^?\".");
+    String value = decodedValue(literal);
+    changeContent(literal, value + "x");
+    assertEquals("f() -> \"a\\dx\".", myFixture.getEditor().getDocument().getText());
+  }
+
+  public void testContentChangeKeepsRawLineBreaksAndTabs() {
+    changeContent("f() -> \"SELECT *\n  FROM\tt<caret>\".", "SELECT *\n  FROM\tt\nWHERE\tx\"");
+    assertEquals("f() -> \"SELECT *\n  FROM\tt\nWHERE\tx\\\"\".", myFixture.getEditor().getDocument().getText());
+  }
+
+  public void testContentChangeKeepsEscapedLineBreaksAndTabs() {
+    changeContent("f() -> \"a\\n<caret>b\\t\".", "a\nb\tc");
+    assertEquals("f() -> \"a\\nb\\tc\".", myFixture.getEditor().getDocument().getText());
+  }
+
   public void testMalformedEscapeNotDecoded() {
     ErlangStringLiteral literal = literalAtCaret("f() -> \"a<caret>\\x4g\".");
     StringBuilder decoded = new StringBuilder();
@@ -166,7 +190,7 @@ public class ErlangStringManipulatorTest extends ErlangLightPlatformCodeInsightF
   }
 
   public void testContentChangeRoundTrip() {
-    String content = "a\\b\"c\td\u0001e\u007f";
+    String content = "a\\b\"c\td\u0001e\u007f\b\u001b\f\r\n\u000b";
     changeContent("f() -> \"a<caret>bc\".", content);
     ErlangStringLiteral literal = PsiTreeUtil.findChildOfType(myFixture.getFile(), ErlangStringLiteral.class);
     StringBuilder decoded = new StringBuilder();
@@ -186,7 +210,16 @@ public class ErlangStringManipulatorTest extends ErlangLightPlatformCodeInsightF
   }
 
   private void changeContent(String text, String newContent) {
-    ErlangStringLiteral literal = literalAtCaret(text);
+    changeContent(literalAtCaret(text), newContent);
+  }
+
+  private static String decodedValue(ErlangStringLiteral literal) {
+    StringBuilder decoded = new StringBuilder();
+    assertTrue(literal.createLiteralTextEscaper().decode(ElementManipulators.getValueTextRange(literal), decoded));
+    return decoded.toString();
+  }
+
+  private void changeContent(ErlangStringLiteral literal, String newContent) {
     WriteCommandAction.runWriteCommandAction(getProject(), () -> {
       ElementManipulators.handleContentChange(literal, newContent);
     });

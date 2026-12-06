@@ -28,7 +28,7 @@ public class ErlangStringManipulator extends AbstractElementManipulator<ErlangSt
   public ErlangStringLiteral handleContentChange(@NotNull ErlangStringLiteral psi, @NotNull TextRange range, String newContent) throws IncorrectOperationException {
     String oldText = psi.getText();
     if (ErlangStringLiteralEscaper.isPlainString(oldText)) {
-      newContent = ErlangStringLiteralEscaper.escapeStringCharacters(newContent);
+      newContent = ErlangStringLiteralEscaper.escapeStringCharacters(newContent, range.substring(oldText));
     }
     String newText = oldText.substring(0, range.getStartOffset()) + newContent + oldText.substring(range.getEndOffset());
     return psi.updateText(newText);
