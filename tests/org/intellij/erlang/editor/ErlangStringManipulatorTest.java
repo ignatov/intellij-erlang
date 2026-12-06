@@ -18,12 +18,15 @@ package org.intellij.erlang.editor;
 
 import com.intellij.openapi.command.WriteCommandAction;
 import com.intellij.openapi.projectRoots.Sdk;
+import com.intellij.openapi.util.TextRange;
 import com.intellij.psi.ElementManipulators;
+import com.intellij.psi.LiteralTextEscaper;
 import com.intellij.psi.PsiDocumentManager;
 import com.intellij.psi.PsiFile;
 import com.intellij.psi.util.PsiTreeUtil;
 import com.intellij.testFramework.LightProjectDescriptor;
 import com.intellij.testFramework.fixtures.DefaultLightProjectDescriptor;
+import com.intellij.util.IncorrectOperationException;
 import org.intellij.erlang.psi.ErlangExpression;
 import org.intellij.erlang.psi.ErlangFile;
 import org.intellij.erlang.psi.ErlangFunction;
@@ -125,6 +128,61 @@ public class ErlangStringManipulatorTest extends ErlangLightPlatformCodeInsightF
   public void testContentChangeWithTwoQuotedParts() {
     changeContent("f() -> \"a<caret>bc\".", "a\" \"b");
     assertBodyIsOneValidStringLiteral();
+  }
+
+  public void testContentChangeEscapesBackslashAndQuote() {
+    changeContent("f() -> \"a<caret>bc\".", "\\d+ \"x\"\n");
+    assertEquals("f() -> \"\\\\d+ \\\"x\\\"\\n\".", myFixture.getEditor().getDocument().getText());
+  }
+
+  public void testVerbatimSigilContentChangeKeepsBackslash() {
+    changeContent("f() -> ~B\"a<caret>bc\".", "\\d+");
+    assertEquals("f() -> ~B\"\\d+\".", myFixture.getEditor().getDocument().getText());
+  }
+
+  public void testTripleQuotedContentChangeKeepsBackslashAndQuote() {
+    changeContent("f() -> \"\"\"\n  a<caret>bc\n  \"\"\".", "  \\d \"x\"");
+    assertEquals("f() -> \"\"\"\n  \\d \"x\"\n  \"\"\".", myFixture.getEditor().getDocument().getText());
+  }
+
+  public void testPlainStringEscapesDecoded() {
+    ErlangStringLiteral literal = literalAtCaret("f() -> \"a<caret>\\\\d\\\"\\x41\\x{42}\\101\\^A\\n\".");
+    TextRange range = ElementManipulators.getValueTextRange(literal);
+    LiteralTextEscaper<ErlangStringLiteral> escaper = literal.createLiteralTextEscaper();
+    StringBuilder decoded = new StringBuilder();
+    assertTrue(escaper.decode(range, decoded));
+    assertEquals("a\\d\"ABA\u0001\n", decoded.toString());
+    int[] expectedOffsets = {0, 1, 3, 4, 6, 10, 16, 20, 23, 25};
+    for (int i = 0; i < expectedOffsets.length; i++) {
+      assertEquals(String.valueOf(i), range.getStartOffset() + expectedOffsets[i], escaper.getOffsetInHost(i, range));
+    }
+  }
+
+  public void testMalformedEscapeNotDecoded() {
+    ErlangStringLiteral literal = literalAtCaret("f() -> \"a<caret>\\x4g\".");
+    StringBuilder decoded = new StringBuilder();
+    assertFalse(literal.createLiteralTextEscaper().decode(ElementManipulators.getValueTextRange(literal), decoded));
+    assertEquals("a", decoded.toString());
+  }
+
+  public void testContentChangeRoundTrip() {
+    String content = "a\\b\"c\td\u0001e\u007f";
+    changeContent("f() -> \"a<caret>bc\".", content);
+    ErlangStringLiteral literal = PsiTreeUtil.findChildOfType(myFixture.getFile(), ErlangStringLiteral.class);
+    StringBuilder decoded = new StringBuilder();
+    assertTrue(literal.createLiteralTextEscaper().decode(ElementManipulators.getValueTextRange(literal), decoded));
+    assertEquals(content, decoded.toString());
+  }
+
+  public void testUpdateTextRefusesNonLiteral() {
+    ErlangStringLiteral literal = literalAtCaret("f() -> \"a<caret>bc\".");
+    for (String text : new String[]{"\"abc\\\"", "\"a\" \"b\"", "\"say \"hi\"\""}) {
+      assertThrows(IncorrectOperationException.class, () ->
+        WriteCommandAction.runWriteCommandAction(getProject(), () -> {
+          literal.updateText(text);
+        }));
+    }
+    assertEquals("f() -> \"abc\".", myFixture.getEditor().getDocument().getText());
   }
 
   private void changeContent(String text, String newContent) {
