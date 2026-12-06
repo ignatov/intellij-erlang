@@ -19,10 +19,12 @@ package org.intellij.erlang.quickfixes;
 import com.intellij.codeInsight.daemon.impl.analysis.FileHighlightingSetting;
 import com.intellij.codeInsight.daemon.impl.analysis.HighlightingSettingsPerFile;
 import com.intellij.ide.PowerSaveMode;
+import com.intellij.openapi.command.WriteCommandAction;
 import com.intellij.util.containers.ContainerUtil;
 import org.intellij.erlang.inspection.ErlangUnusedTypeInspection;
 import org.intellij.erlang.intention.ErlangExportTypeIntention;
 import org.intellij.erlang.psi.ErlangFile;
+import org.intellij.erlang.psi.ErlangTypeDefinition;
 import org.intellij.erlang.psi.impl.ErlangPsiImplUtil;
 
 public class ErlangExportTypeFixTest extends ErlangQuickFixTestBase {
@@ -44,6 +46,28 @@ public class ErlangExportTypeFixTest extends ErlangQuickFixTestBase {
   public void testDelete()   { doTest("Remove type"); }
   public void testQuotedAtom()       { doTest("Export type"); }
   public void testQuotedAtomCommon() { doTest("Export type"); }
+  public void testQuotedAtomWithBracketsCommon() { doTest("Export type"); }
+  public void testMacroNamed()       { doTest("Export type"); }
+  public void testMacroNamedExportAbove() { doTest("Export type"); }
+  public void testMacroNamedExportBelow() { doTest("Export type"); }
+
+  public void testMacroNamedByIntention() {
+    myFixture.configureByFile("macroNamed.erl");
+    ErlangExportTypeIntention intention = new ErlangExportTypeIntention();
+    WriteCommandAction.runWriteCommandAction(getProject(), () -> intention.invoke(getProject(), myFixture.getEditor(), myFixture.getFile()));
+    myFixture.checkResultByFile("macroNamed-after.erl");
+  }
+
+  public void testNotOfferedForMacroDefinedAfterFunction() {
+    myFixture.configureByFile("macroDefinedAfterFunction.erl");
+    assertEmpty(myFixture.filterAvailableIntentions("Export type"));
+    assertSize(1, myFixture.filterAvailableIntentions("Remove type"));
+    assertFalse(new ErlangExportTypeIntention().isAvailable(getProject(), myFixture.getEditor(), myFixture.getFile()));
+    String before = myFixture.getFile().getText();
+    ErlangTypeDefinition type = ((ErlangFile) myFixture.getFile()).getTypes().getFirst();
+    WriteCommandAction.runWriteCommandAction(getProject(), () -> ErlangExportTypeFix.processType(getProject(), type));
+    assertEquals(before, myFixture.getFile().getText());
+  }
 
   public void testExportOfferedOnce() {
     myFixture.configureByFile("exportOfferedOnce.erl");

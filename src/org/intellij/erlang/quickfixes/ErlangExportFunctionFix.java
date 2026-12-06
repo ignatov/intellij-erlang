@@ -42,6 +42,7 @@ import org.intellij.erlang.psi.ErlangAttribute;
 import org.intellij.erlang.psi.ErlangExport;
 import org.intellij.erlang.psi.ErlangFile;
 import org.intellij.erlang.psi.ErlangFunction;
+import org.intellij.erlang.psi.ErlangQAtom;
 import org.intellij.erlang.psi.impl.ErlangElementFactory;
 import org.intellij.erlang.psi.impl.ErlangPsiImplUtil;
 import org.intellij.erlang.statistics.ErlangUsageCounters;
@@ -235,7 +236,7 @@ public class ErlangExportFunctionFix extends LocalQuickFixAndIntentionActionOnPs
 
     if (exportFunctions == null) return;
 
-    var replace = exportFunctions.getText().replace("[", "").replace("]", "");
+    var replace = ErlangQuickFixBase.getListEntriesText(exportFunctions);
     var s = replace + (!StringUtil.isEmptyOrSpaces(replace) ? ", " : "") +
             getExportText(function);
     var attribute = PsiTreeUtil.getParentOfType(oldExport, ErlangAttribute.class);
@@ -282,7 +283,16 @@ public class ErlangExportFunctionFix extends LocalQuickFixAndIntentionActionOnPs
    */
   @Nullable
   static PsiElement getMacroExportAnchor(@NotNull ErlangFile file, @NotNull ErlangFunction function) {
-    var macros = function.getAtomName().getMacros();
+    return getMacroExportAnchor(file, function.getAtomName(), function);
+  }
+
+  /**
+   * The same as {@link #getMacroExportAnchor(ErlangFile, ErlangFunction)} for any element named by {@code nameAtom},
+   * for example a type definition, whose {@code -export_type} has the same constraints.
+   */
+  @Nullable
+  static PsiElement getMacroExportAnchor(@NotNull ErlangFile file, @Nullable ErlangQAtom nameAtom, @NotNull PsiElement element) {
+    var macros = nameAtom != null ? nameAtom.getMacros() : null;
     var macrosName = macros != null ? macros.getMacrosName() : null;
     if (macrosName == null) return null;
 
@@ -290,13 +300,13 @@ public class ErlangExportFunctionFix extends LocalQuickFixAndIntentionActionOnPs
     var definitions = ContainerUtil.filter(file.getMacroses(), d -> name.equals(d.getName()));
     if (definitions.isEmpty()) return null;
 
-    var functionOffset = function.getTextRange().getStartOffset();
-    if (isInConditionalBlock(file, functionOffset)) return null;
+    var elementOffset = element.getTextRange().getStartOffset();
+    if (isInConditionalBlock(file, elementOffset)) return null;
     for (var definition : definitions) {
       if (isInConditionalBlock(file, definition.getTextRange().getStartOffset())) return null;
     }
 
-    return ContainerUtil.findLast(definitions, d -> d.getTextRange().getEndOffset() <= functionOffset);
+    return ContainerUtil.findLast(definitions, d -> d.getTextRange().getEndOffset() <= elementOffset);
   }
 
   /**
@@ -304,14 +314,22 @@ public class ErlangExportFunctionFix extends LocalQuickFixAndIntentionActionOnPs
    * below the first function of the file cannot be exported.
    */
   public static boolean canBeExported(@NotNull ErlangFile file, @NotNull ErlangFunction function) {
-    var anchor = getMacroExportAnchor(file, function);
+    return canBeExported(file, function.getAtomName(), function);
+  }
+
+  /**
+   * The same as {@link #canBeExported(ErlangFile, ErlangFunction)} for any element named by {@code nameAtom}:
+   * erlc rejects an {@code -export_type} below a function definition too.
+   */
+  public static boolean canBeExported(@NotNull ErlangFile file, @Nullable ErlangQAtom nameAtom, @NotNull PsiElement element) {
+    var anchor = getMacroExportAnchor(file, nameAtom, element);
     return anchor == null || anchor.getTextRange().getEndOffset() <= getFirstFunctionOffset(file);
   }
 
   @NotNull
-  static List<ErlangExport> getExportsBelow(@NotNull ErlangFile file,
-                                            @NotNull List<ErlangExport> exports,
-                                            @Nullable PsiElement anchor) {
+  static <T extends PsiElement> List<T> getExportsBelow(@NotNull ErlangFile file,
+                                                        @NotNull List<T> exports,
+                                                        @Nullable PsiElement anchor) {
     if (anchor == null) return exports;
     var anchorOffset = anchor.getTextRange().getEndOffset();
     var firstFunctionOffset = getFirstFunctionOffset(file);

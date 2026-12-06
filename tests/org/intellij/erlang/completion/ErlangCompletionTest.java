@@ -1246,6 +1246,20 @@ public class ErlangCompletionTest extends ErlangCompletionTestBase {
                 CheckType.INCLUDES, "B", "C");
   }
 
+  // issue 2016: div, rem and band of integers give integer()
+  public void testSmartIntegerDivRemBand() {
+    doSmartTest("""
+                  -spec g(A :: integer()) -> integer().
+                  g(A) -> A.
+                  foo() ->
+                      B = 6 div 2,
+                      R = 7 rem 2,
+                      N = 6 band 3,
+                      C = 1,
+                      g(<caret>);""",
+                CheckType.INCLUDES, "B", "R", "N", "C");
+  }
+
   public void testSmartFloatDivisionWithSpaces() {
     doSmartTest("""
                   -spec g(A :: float()) -> float().
@@ -1311,6 +1325,18 @@ public class ErlangCompletionTest extends ErlangCompletionTestBase {
                       C = 1.0,
                       g(<caret>);""",
                 CheckType.INCLUDES, "B", "C");
+  }
+
+  public void testSmartFloatSumOfIntegerAndFloat() {
+    doSmartTest("""
+                  -spec g(A :: float()) -> float().
+                  g(A) -> A.
+                  foo() ->
+                      B = 1 + 2.0,
+                      B2 = 1 + 2 * 3.0,
+                      C = 1.0,
+                      g(<caret>);""",
+                CheckType.INCLUDES, "B", "B2", "C");
   }
 
   public void testSmartCompositeTypes() {

@@ -16,6 +16,7 @@
 
 package org.intellij.erlang.inspection;
 
+import com.intellij.codeInspection.LocalQuickFix;
 import com.intellij.codeInspection.ProblemHighlightType;
 import com.intellij.codeInspection.ProblemsHolder;
 import com.intellij.openapi.util.NotNullLazyValue;
@@ -55,8 +56,9 @@ public class ErlangUnusedTypeInspection extends ErlangInspectionBase {
       problemsHolder.registerProblem(o.getNameIdentifier(),
         "Unused type " + "'" + o.getName() + "'",
         ProblemHighlightType.LIKE_UNUSED_SYMBOL,
-        new ErlangRemoveTypeFix(),
-        new ErlangExportTypeFix());
+        ErlangExportTypeFix.canBeExported(file, o)
+        ? new LocalQuickFix[]{new ErlangRemoveTypeFix(), new ErlangExportTypeFix()}
+        : new LocalQuickFix[]{new ErlangRemoveTypeFix()});
     }
   }
 
