@@ -1291,6 +1291,18 @@ public class ErlangCompletionTest extends ErlangCompletionTestBase {
                 CheckType.INCLUDES, "B", "C");
   }
 
+  public void testSmartFloatSumOfIntegerAndFloat() {
+    doSmartTest("""
+                  -spec g(A :: float()) -> float().
+                  g(A) -> A.
+                  foo() ->
+                      B = 1 + 2.0,
+                      B2 = 1 + 2 * 3.0,
+                      C = 1.0,
+                      g(<caret>);""",
+                CheckType.INCLUDES, "B", "B2", "C");
+  }
+
   public void testSmartCompositeTypes() {
     doSmartTest(
       """
