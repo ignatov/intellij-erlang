@@ -39,14 +39,14 @@
     <change-notes>
         <![CDATA[
             <ul>
-              <li>Pressing Basic completion twice in a multi-module project now offers only the atoms of the current module (<a href="https://github.com/ignatov/intellij-erlang/pull/1973">#1973</a>)</li>
-              <li>Jump to Source and Rerun Failed Tests now work for EUnit tests in modules with names like 'my-mod_tests' (<a href="https://github.com/ignatov/intellij-erlang/pull/1968">#1968</a>)</li>
-              <li>Erlang run configurations, debugging and the Erlang Console now start in PyCharm, WebStorm and other IDEs without Java (<a href="https://github.com/ignatov/intellij-erlang/pull/1967">#1967</a>)</li>
-              <li>Create Function now quotes names that are reserved words, such as 'case', so the new function compiles (<a href="https://github.com/ignatov/intellij-erlang/pull/1960">#1960</a>)</li>
-              <li>Quick Documentation for an OTP type with two arities, such as queue:queue/1, shows that arity's text (<a href="https://github.com/ignatov/intellij-erlang/pull/1961">#1961</a>)</li>
-              <li>Types exported under an escaped atom name such as '\x74' are no longer reported as unused or exported twice (<a href="https://github.com/ignatov/intellij-erlang/pull/1958">#1958</a>)</li>
-              <li>Generate function spec is no longer offered for a function named by a macro that already has a spec (<a href="https://github.com/ignatov/intellij-erlang/pull/1959">#1959</a>)</li>
-              <li>and 1 more change: <a href="https://github.com/ignatov/intellij-erlang/releases/tag/v0.11.1316">full list</a></li>
+              <li>New | Erlang File gives valid OTP modules and app files when the name is typed with its extension (<a href="https://github.com/ignatov/intellij-erlang/pull/2005">#2005</a>)</li>
+              <li>Export type and Export function no longer drop brackets from quoted names already in the export list (<a href="https://github.com/ignatov/intellij-erlang/pull/2025">#2025</a>)</li>
+              <li>External documentation for an Erlang/OTP type with parameters opens the entry for that type, not the arity-0 one (<a href="https://github.com/ignatov/intellij-erlang/pull/1962">#1962</a>)</li>
+              <li>Erlang Console run configurations start in PyCharm and other IDEs with the SDK set in Erlang External Tools (<a href="https://github.com/ignatov/intellij-erlang/pull/1971">#1971</a>)</li>
+              <li>Rename and Find Usages now work when started on an atom inside a type definition (<a href="https://github.com/ignatov/intellij-erlang/pull/2001">#2001</a>)</li>
+              <li>Parse transforms from rebar.config are now kept in the module after importing a rebar project (<a href="https://github.com/ignatov/intellij-erlang/pull/2006">#2006</a>)</li>
+              <li>Quick Documentation for OTP example modules shows their source docs instead of a broken link (<a href="https://github.com/ignatov/intellij-erlang/pull/2002">#2002</a>)</li>
+              <li>and 5 more changes: <a href="https://github.com/ignatov/intellij-erlang/releases/tag/v0.11.1317">full list</a></li>
             </ul>
         ]]>
     </change-notes>
