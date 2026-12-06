@@ -19,12 +19,20 @@ package org.intellij.erlang.editor;
 import com.intellij.openapi.command.WriteCommandAction;
 import com.intellij.openapi.projectRoots.Sdk;
 import com.intellij.psi.ElementManipulators;
+import com.intellij.psi.PsiDocumentManager;
+import com.intellij.psi.PsiFile;
+import com.intellij.psi.util.PsiTreeUtil;
 import com.intellij.testFramework.LightProjectDescriptor;
 import com.intellij.testFramework.fixtures.DefaultLightProjectDescriptor;
+import org.intellij.erlang.psi.ErlangExpression;
+import org.intellij.erlang.psi.ErlangFile;
+import org.intellij.erlang.psi.ErlangFunction;
 import org.intellij.erlang.psi.ErlangStringLiteral;
 import org.intellij.erlang.sdk.ErlangSdkRelease;
 import org.intellij.erlang.sdk.ErlangSdkType;
 import org.intellij.erlang.utils.ErlangLightPlatformCodeInsightFixtureTestCase;
+
+import java.util.List;
 
 public class ErlangStringManipulatorTest extends ErlangLightPlatformCodeInsightFixtureTestCase {
   @Override
@@ -100,6 +108,41 @@ public class ErlangStringManipulatorTest extends ErlangLightPlatformCodeInsightF
       ElementManipulators.handleContentChange(literal, "  xyz");
     });
     assertEquals("f() -> ~\"\"\"\n  xyz\n  \"\"\".", myFixture.getEditor().getDocument().getText());
+  }
+
+  public void testContentChangeWithTrailingBackslash() {
+    changeContent("f() -> \"a<caret>bc\".", "abc\\");
+    assertBodyIsOneValidStringLiteral();
+  }
+
+  public void testContentChangeWithQuoteKeepsAllText() {
+    changeContent("f() -> \"a<caret>bc\".", "say \"hi\"");
+    String text = myFixture.getEditor().getDocument().getText();
+    assertTrue(text, text.contains("hi"));
+    assertBodyIsOneValidStringLiteral();
+  }
+
+  public void testContentChangeWithTwoQuotedParts() {
+    changeContent("f() -> \"a<caret>bc\".", "a\" \"b");
+    assertBodyIsOneValidStringLiteral();
+  }
+
+  private void changeContent(String text, String newContent) {
+    ErlangStringLiteral literal = literalAtCaret(text);
+    WriteCommandAction.runWriteCommandAction(getProject(), () -> {
+      ElementManipulators.handleContentChange(literal, newContent);
+    });
+    PsiDocumentManager.getInstance(getProject()).commitAllDocuments();
+  }
+
+  private void assertBodyIsOneValidStringLiteral() {
+    PsiFile file = myFixture.getFile();
+    String text = file.getText();
+    assertFalse(text, PsiTreeUtil.hasErrorElements(file));
+    ErlangFunction function = ((ErlangFile)file).getFunctions().getFirst();
+    List<ErlangExpression> body = function.getFirstClause().getClauseBody().getExpressionList();
+    assertEquals(text, 1, body.size());
+    assertInstanceOf(body.getFirst(), ErlangStringLiteral.class);
   }
 
   private ErlangStringLiteral literalAtCaret(String text) {
