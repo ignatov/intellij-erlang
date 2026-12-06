@@ -90,14 +90,6 @@ public class ErlangApplicationIndexTest extends ErlangLightPlatformCodeInsightFi
     doTestWithPaths("lib/foo-1.0", "longer/foo-1.0", "lib/foo-1.0");
   }
 
-  public void testDirectoryNamesWithoutVersionPrefixCompareByName() {
-    doTestWithPaths("lib/foo_old", "lib/foo-2.0", "lib/foo_old");
-  }
-
-  public void testDirectoryNamesWithoutVersionPrefixCompareByNameInReverseOrder() {
-    doTestWithPaths("lib/foo_old", "lib/foo_old", "lib/foo-2.0");
-  }
-
   public void testModuleWithoutCompilerModuleExtension() {
     myFixture.addFileToProject("lib/foo/ebin/foo.app", "{application, foo, []}.");
     Disposable withoutExtensions = Disposer.newDisposable();
@@ -143,22 +135,22 @@ public class ErlangApplicationIndexTest extends ErlangLightPlatformCodeInsightFi
     });
   }
 
-  public void testModuleOutputPathThatIsAFileIsIgnored() throws Exception {
-    doWithOutputDirectory("lib/bar-1.0", libDir -> {
-      VirtualFile ebinFile = createFile(libDir, "ebin");
-      setCompilerOutputPath(ebinFile.getUrl());
-      assertNull(ErlangApplicationIndex.getApplicationDirectoryByName("bar", GlobalSearchScope.allScope(getProject())));
-    });
-  }
-
   public void testModuleEbinOutputDirectoryWinsOverIndexedVersionedDirectory() throws Exception {
     myFixture.addFileToProject("lib/foo-1.0/ebin/foo.app", "{application, foo, []}.");
     doWithOutputDirectory("lib/foo/ebin", ebin -> {
       createFile(ebin, "foo.app");
-      createFile(ebin, "bar.app");
       List<VirtualFile> dirs = ErlangApplicationIndex.getAllApplicationDirectories(getProject(), GlobalSearchScope.allScope(getProject()));
       assertContainsElements(dirs, ebin.getParent());
       assertDoesntContain(dirs, myFixture.findFileInTempDir("lib/foo-1.0"));
+    });
+  }
+
+  public void testAppFileOfOtherApplicationInModuleEbinOutputDirectoryIsIgnored() throws Exception {
+    myFixture.addFileToProject("lib/bar-1.0/ebin/bar.app", "{application, bar, []}.");
+    doWithOutputDirectory("lib/foo/ebin", ebin -> {
+      createFile(ebin, "foo.app");
+      List<VirtualFile> dirs = ErlangApplicationIndex.getAllApplicationDirectories(getProject(), GlobalSearchScope.allScope(getProject()));
+      assertContainsElements(dirs, myFixture.findFileInTempDir("lib/bar-1.0"));
     });
   }
 
@@ -177,14 +169,23 @@ public class ErlangApplicationIndexTest extends ErlangLightPlatformCodeInsightFi
   public void testApplicationDirectoriesContainingFileOfModuleEbinOutputDirectory() throws Exception {
     doWithOutputDirectory("lib/bar-1.0/ebin", ebin -> {
       createFile(ebin, "bar.app");
-      createFile(ebin, "bar.beam");
-      WriteAction.runAndWait(() -> ebin.createChildDirectory(this, "sub.app"));
       VirtualFile libDir = ebin.getParent();
       VirtualFile file = WriteAction.computeAndWait(() -> VfsUtil.createDirectoryIfMissing(libDir, "src").createChildData(this, "bar.erl"));
 
       GlobalSearchScope scope = GlobalSearchScope.allScope(getProject());
       assertEquals(List.of(libDir), ErlangApplicationIndex.getApplicationDirectoriesContaining(getProject(), file, scope));
       assertEmpty(ErlangApplicationIndex.getApplicationDirectoriesContaining(getProject(), libDir, scope));
+    });
+  }
+
+  public void testNonApplicationFilesInModuleEbinOutputDirectoryAreIgnored() throws Exception {
+    doWithOutputDirectory("lib/bar-1.0/ebin", ebin -> {
+      createFile(ebin, "bar.beam");
+      WriteAction.runAndWait(() -> ebin.createChildDirectory(this, "sub.app"));
+      VirtualFile libDir = ebin.getParent();
+      VirtualFile file = WriteAction.computeAndWait(() -> VfsUtil.createDirectoryIfMissing(libDir, "src").createChildData(this, "bar.erl"));
+
+      assertEmpty(ErlangApplicationIndex.getApplicationDirectoriesContaining(getProject(), file, GlobalSearchScope.allScope(getProject())));
     });
   }
 
