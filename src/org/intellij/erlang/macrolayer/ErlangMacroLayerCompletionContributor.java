@@ -482,8 +482,8 @@ public final class ErlangMacroLayerCompletionContributor extends CompletionContr
       if (real == null) real = p.copy.recordsMadeByMacros().get(String.valueOf(r.getName()));
     }
     else if (psi instanceof ErlangTypeDefinition d) {
-      real = p.real.getType(String.valueOf(d.getName()));
-      if (real == null) real = p.copy.typesMadeByMacros().get(String.valueOf(d.getName()));
+      real = p.real.getType(d.getName(), d.getArity());
+      if (real == null) real = p.copy.typesMadeByMacros().get(d.getName() + "/" + d.getArity());
     }
     return new RealTarget(element, real == null ? null : ErlangMacroLayer.exit(real, p.real));
   }

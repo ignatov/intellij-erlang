@@ -36,6 +36,7 @@ import org.jetbrains.annotations.TestOnly;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
 
@@ -287,34 +288,51 @@ public final class ErlangMacroLayer {
     @NotNull Map<String, PsiElement> recordsMadeByMacros() {
       Map<String, PsiElement> map = myRecordsMadeByMacros;
       if (map == null) {
-        map = madeByMacros(copyFile == null ? List.of() : copyFile.getRecords(),
-                           name -> realFile instanceof ErlangFile rf && rf.getRecord(name) != null);
+        map = madeByMacros(copyFile == null ? List.of() : copyFile.getRecords(), r -> String.valueOf(r.getName()),
+                           r -> realFile instanceof ErlangFile rf && rf.getRecord(String.valueOf(r.getName())) != null);
         myRecordsMadeByMacros = map;
       }
       return map;
     }
 
-    /** Local types whose definition exists only in an expansion, by name, with real targets. */
+    /** Local types whose definition exists only in an expansion, by name/arity, with real targets. */
     @NotNull Map<String, PsiElement> typesMadeByMacros() {
       Map<String, PsiElement> map = myTypesMadeByMacros;
       if (map == null) {
-        map = madeByMacros(copyFile == null ? List.of() : copyFile.getTypes(),
-                           name -> realFile instanceof ErlangFile rf && rf.getType(name) != null);
+        map = madeByMacros(copyFile == null ? List.of() : copyFile.getTypes(), d -> d.getName() + "/" + d.getArity(),
+                           d -> realFile instanceof ErlangFile rf && rf.getType(d.getName(), d.getArity()) != null);
         myTypesMadeByMacros = map;
       }
       return map;
     }
 
-    private @NotNull Map<String, PsiElement> madeByMacros(@NotNull List<? extends PsiNameIdentifierOwner> defs,
-                                                          @NotNull Predicate<String> masterSees) {
+    /**
+     * The local type made by the expansions that a reference {@code name(...)} with {@code arity} arguments means;
+     * with an uncertain or unknown arity, as the main resolve, any arity of that name.
+     */
+    @Nullable PsiElement typeMadeByMacros(@NotNull String name, int arity, boolean arityUncertain) {
+      Map<String, PsiElement> types = typesMadeByMacros();
+      if (arity >= 0) {
+        PsiElement type = types.get(name + "/" + arity);
+        if (type != null || !arityUncertain) return type;
+      }
+      for (Map.Entry<String, PsiElement> e : types.entrySet()) {
+        if (e.getKey().startsWith(name + "/") && e.getKey().indexOf('/', name.length() + 1) < 0) return e.getValue();
+      }
+      return null;
+    }
+
+    private <T extends PsiNameIdentifierOwner> @NotNull Map<String, PsiElement> madeByMacros(@NotNull List<? extends T> defs,
+                                                                                             @NotNull Function<T, String> key,
+                                                                                             @NotNull Predicate<T> masterSees) {
       Map<String, Integer> made = new HashMap<>();
-      for (PsiNameIdentifierOwner d : defs) made.merge(String.valueOf(d.getName()), 1, Integer::sum);
+      for (T d : defs) made.merge(key.apply(d), 1, Integer::sum);
       Map<String, PsiElement> map = new LinkedHashMap<>();
-      for (PsiNameIdentifierOwner d : defs) {
+      for (T d : defs) {
         ProgressManager.checkCanceled();
-        String name = String.valueOf(d.getName());
+        String name = key.apply(d);
         PsiElement id = d.getNameIdentifier();
-        if (id == null || made.get(name) > 1 || masterSees.test(name)) continue;
+        if (id == null || made.get(name) > 1 || masterSees.test(d)) continue;
         int at = id.getTextRange().getStartOffset();
         if (expansion.kindAt(at) == ErlangMacroExpander.SRC_VERBATIM || !isUsableTarget(at)) continue;
         PsiElement real = toReal(d);
