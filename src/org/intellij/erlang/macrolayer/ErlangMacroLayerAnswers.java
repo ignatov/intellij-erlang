@@ -237,7 +237,7 @@ final class ErlangMacroLayerAnswers {
     if (cached != null) return cached == NO_ANSWER ? null : (PsiElement)cached;
     PsiElement answer = null;
     if (ref instanceof ErlangRecordReferenceImpl rr) answer = ErlangMacroLayer.exit(copy.recordsMadeByMacros().get(rr.getCanonicalText()), file);
-    else if (ref instanceof ErlangTypeReferenceImpl tr) answer = ErlangMacroLayer.exit(copy.typesMadeByMacros().get(tr.getCanonicalText()), file);
+    else if (ref instanceof ErlangTypeReferenceImpl tr) answer = ErlangMacroLayer.exit(copy.typeMadeByMacros(tr.getCanonicalText(), tr.getArity(), tr.isArityUncertain()), file);
     else {
       // a field: resolve the verbatim copy of the reference (its record is made by a macro)
       PsiReference c = correspondingReference(copy, ref, 0, true);

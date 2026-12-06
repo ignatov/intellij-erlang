@@ -155,6 +155,25 @@ public class ErlType {
       }
 
       @Override
+      public void visitPrefixExpression(@NotNull ErlangPrefixExpression o) {
+        if (o.getBnot() != null) {
+          result.set(INTEGER_TYPE);
+        }
+        else if (o.getNot() != null) {
+          result.set(ATOM_TYPE);
+        }
+        else {
+          ErlType operandType = fromExpression(o.getExpression());
+          if (operandType.equals(INTEGER_TYPE) || operandType.equals(CHAR_TYPE)) {
+            result.set(INTEGER_TYPE);
+          }
+          else if (operandType.equals(FLOAT_TYPE)) {
+            result.set(FLOAT_TYPE);
+          }
+        }
+      }
+
+      @Override
       public void visitMultiplicativeExpression(@NotNull ErlangMultiplicativeExpression o) {
         var firstChild = o.getFirstChild();
         var operator = PsiTreeUtil.skipWhitespacesAndCommentsForward(firstChild);

@@ -51,6 +51,16 @@ public class ErlangTypeReferenceImpl extends ErlangQAtomBasedReferenceImpl {
     return myArity < 0 && myElement instanceof ErlangTypeRef;
   }
 
+  /** The number of arguments, or -1 without an argument list. */
+  public int getArity() {
+    return myArity;
+  }
+
+  /** Whether the arguments contain a macro use, so that the number of arguments is not known. */
+  public boolean isArityUncertain() {
+    return myArityUncertain;
+  }
+
   /**
    * Whether this local type reference, unresolved where it stands (a header), names {@code name/arity}:
    * a module that includes the header defines what it means.
