@@ -30,6 +30,7 @@ import com.intellij.refactoring.BaseRefactoringProcessor;
 import com.intellij.refactoring.rename.RenameProcessor;
 import com.intellij.testFramework.HeavyPlatformTestCase;
 import com.intellij.testFramework.PsiTestUtil;
+import com.intellij.util.IncorrectOperationException;
 import org.intellij.erlang.psi.ErlangFile;
 import org.intellij.erlang.psi.ErlangModule;
 import org.intellij.erlang.sdk.ErlangSdkRelease;
@@ -133,6 +134,18 @@ public class ErlangModuleRenameFailureTest extends HeavyPlatformTestCase {
     PsiDocumentManager.getInstance(getProject()).commitAllDocuments();
     assertEquals("b.erl", a.getName());
     assertEquals("-module(b).\n-export([f/0]).\nf() -> ok.\n", PsiManager.getInstance(getProject()).findFile(a).getText());
+  }
+
+  public void testSetNameToExistingFileFailsAndKeepsModule() throws Exception {
+    VirtualFile root = createSourceRoot();
+    VirtualFile a = createFile(root, "a.erl", "-module(a).\n-export([f/0]).\nf() -> ok.\n");
+    createFile(root, "b.erl", "-module(b).\n");
+    ErlangModule module = moduleOf(a);
+    assertThrows(IncorrectOperationException.class,
+                 () -> WriteCommandAction.runWriteCommandAction(getProject(), () -> { module.setName("b"); }));
+    PsiDocumentManager.getInstance(getProject()).commitAllDocuments();
+    assertEquals("a.erl", a.getName());
+    assertTrue(PsiManager.getInstance(getProject()).findFile(a).getText().startsWith("-module(a)."));
   }
 
   private VirtualFile createSourceRoot() {
