@@ -135,7 +135,8 @@ public class ErlTypeTest extends ErlangLightPlatformCodeInsightFixtureTestCase {
 
   public void testFromCharAndFloatArithmetic() {
     assertSame(ErlType.FLOAT_TYPE, typeOfBody("$a * 2.0"));
-    assertSame(ErlType.ANY_TYPE, typeOfBody("$a + 1.0"));
+    assertSame(ErlType.FLOAT_TYPE, typeOfBody("$a + 1.0"));
+    assertSame(ErlType.FLOAT_TYPE, typeOfBody("$a - 1.0"));
   }
 
   public void testFromSumOfSameTypes() {
