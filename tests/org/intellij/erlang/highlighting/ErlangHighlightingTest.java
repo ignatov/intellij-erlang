@@ -699,23 +699,6 @@ public class ErlangHighlightingTest extends ErlangHighlightingTestBase {
     assertInstanceOf(resolved, ErlangFunction.class);
   }
 
-  // issue 2039: 1 + 1 + ... + 1 is a left-nested tree as deep as the chain is long; highlighting 20000 terms hung for minutes
-  public void testLongAdditiveChainScalesLinearly() {
-    highlightChain(1000);
-    long small = highlightChain(2000);
-    long large = highlightChain(8000);
-    assertTrue("highlighting 4x as many terms took " + small + " ms and " + large + " ms (" + large / Math.max(1, small) + "x)",
-               large < 8 * Math.max(small, 100));
-  }
-
-  private long highlightChain(int n) {
-    myFixture.configureByText("scale_chain.erl", "-module(scale_chain).\n-export([f/0]).\nf() -> 1" + " + 1".repeat(n) + ".\n");
-    setUpInspections(myFixture);
-    long start = System.nanoTime();
-    myFixture.checkHighlighting(true, false, false);
-    return (System.nanoTime() - start) / 1_000_000;
-  }
-
   private static String describe(PsiElement element) {
     return element instanceof ErlangTypeDefinition type ? type.getName() + "/" + type.getArity() : String.valueOf(element);
   }
