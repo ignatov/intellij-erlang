@@ -128,6 +128,7 @@ public class ErlangParserTest extends ErlangParserTestBase {
   public void testSigils()                              { doTest(true);  }
   public void testVerbatimSigilBackslash()              { doTest(false); }
   public void testTripleQuotesMoreThanThree()           { doTest(false); }
+  public void testTripleQuotesWithQuotesInsideLine()    { doTest(false); }
   public void testOtp28Generators()                     { doTest(false); }
   public void testBasedFloats()                         { doTest(false); }
   public void testNominalTypes()                        { doTest(false); }
