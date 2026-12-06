@@ -209,7 +209,17 @@ public class ErlType {
         ErlType leftType = fromExpression(addExpr.getLeft());
         ErlType rightType = fromExpression(addExpr.getRight());
 
-        if (leftType.equals(rightType)) result.set(leftType);
+        if (leftType.equals(rightType)) {
+          result.set(leftType);
+          return;
+        }
+
+        if (addExpr.getOpPlus() == null && addExpr.getOpMinus() == null) return;
+
+        if (leftType.equals(FLOAT_TYPE) && isNumericOrUnknown(rightType) ||
+            rightType.equals(FLOAT_TYPE) && isNumericOrUnknown(leftType)) {
+          result.set(FLOAT_TYPE);
+        }
       }
 
       @Override
@@ -237,6 +247,11 @@ public class ErlType {
       }
     });
     return result.get();
+  }
+
+  private static boolean isNumericOrUnknown(@NotNull ErlType type) {
+    return type.equals(INTEGER_TYPE) || type.equals(FLOAT_TYPE) || type.equals(NUMBER_TYPE) ||
+           type.equals(CHAR_TYPE) || type.equals(ANY_TYPE);
   }
 
   /**
