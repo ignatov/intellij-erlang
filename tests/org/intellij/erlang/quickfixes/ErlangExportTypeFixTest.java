@@ -46,6 +46,7 @@ public class ErlangExportTypeFixTest extends ErlangQuickFixTestBase {
   public void testDelete()   { doTest("Remove type"); }
   public void testQuotedAtom()       { doTest("Export type"); }
   public void testQuotedAtomCommon() { doTest("Export type"); }
+  public void testQuotedAtomWithBracketsCommon() { doTest("Export type"); }
   public void testMacroNamed()       { doTest("Export type"); }
   public void testMacroNamedExportAbove() { doTest("Export type"); }
   public void testMacroNamedExportBelow() { doTest("Export type"); }
