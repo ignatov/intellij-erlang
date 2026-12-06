@@ -484,6 +484,8 @@ public final class ErlangMacroLayerCompletionContributor extends CompletionContr
     else if (psi instanceof ErlangTypeDefinition d) {
       real = p.real.getType(d.getName(), d.getArity());
       if (real == null) real = p.copy.typesMadeByMacros().get(d.getName() + "/" + d.getArity());
+      // a source type whose parameters come from a macro has another arity in the copy
+      if (real == null) real = p.real.getType(d.getName());
     }
     return new RealTarget(element, real == null ? null : ErlangMacroLayer.exit(real, p.real));
   }

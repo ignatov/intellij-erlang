@@ -239,6 +239,42 @@ public class ErlangMacroLayerCompletionTest extends ErlangLightPlatformCodeInsig
           WRITTEN + "f(X) -> X#mr{m<caret>}.\ng(_) -> ok.\n", "mf1", "mf2");
   }
 
+  /** The items offered at {@code <caret>} for a lookup string, in order, each as the text of its target's line (or null). */
+  private List<String> targets(String text, String lookup) {
+    complete(text);
+    myFixture.complete(CompletionType.BASIC);
+    LookupElement[] items = myFixture.getLookupElements();
+    assertNotNull(items);
+    String fileText = myFixture.getFile().getText();
+    List<String> r = new ArrayList<>();
+    for (LookupElement e : items) {
+      if (!e.getLookupString().equals(lookup)) continue;
+      PsiElement psi = e.getPsiElement();
+      if (psi == null) { r.add(null); continue; }
+      int at = psi.getTextRange().getStartOffset();
+      int start = fileText.lastIndexOf('\n', at - 1) + 1;
+      int end = fileText.indexOf('\n', at);
+      r.add(fileText.substring(start, end < 0 ? fileText.length() : end));
+    }
+    if (myFixture.getLookup() != null) myFixture.getLookup().hideLookup(true);
+    return r;
+  }
+
+  // Issue 2023 review: the parameters of a source type come from a macro, so the copy counts another arity
+  public void testSourceTypeWithMacroParametersKeepsItsTarget() {
+    List<String> got = targets("-module(m).\n-export_type([zq_t/2, zq_u/0]).\n-define(PAR, ()).\n-define(ARGS, A, B).\n" +
+                               "-type zq_t(?ARGS) :: {?ARGS}.\n-type zq_u() :: [].\n-spec f?PAR -> zq_<caret>.\nf() -> ok.\n", "zq_t");
+    assertEquals(List.of("-type zq_t(?ARGS) :: {?ARGS}."), got);
+  }
+
+  // Issue 2023: a type made by a macro beside a source type of the same name and another arity
+  public void testMadeTypeBesideSourceTypeOfOtherArity() {
+    List<String> got = targets("-module(m).\n-export_type([zq_t/0, zq_t/1]).\n-define(PAR, ()).\n-define(T(N), -type N() :: []).\n" +
+                               "?T(zq_t).\n-type zq_t(X) :: [X].\n-spec f?PAR -> zq_<caret>.\nf() -> ok.\n", "zq_t");
+    Collections.sort(got);
+    assertEquals(List.of("-type zq_t(X) :: [X].", "?T(zq_t)."), got);
+  }
+
   /** The names are kept on the file (strings only) for the auto-popup, which uses them when the copy is one edit old. */
   public void testMadeNamesAreKeptOnTheFile() {
     complete(MADE + "g(_) -> zqh<caret>.\nf(_) -> ok.\n");
