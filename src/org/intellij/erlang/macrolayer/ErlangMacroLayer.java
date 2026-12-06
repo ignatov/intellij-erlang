@@ -317,7 +317,7 @@ public final class ErlangMacroLayer {
         if (type != null || !arityUncertain) return type;
       }
       for (Map.Entry<String, PsiElement> e : types.entrySet()) {
-        if (e.getKey().startsWith(name + "/") && e.getKey().indexOf('/', name.length() + 1) < 0) return e.getValue();
+        if (name.equals(e.getKey().substring(0, e.getKey().lastIndexOf('/')))) return e.getValue();
       }
       return null;
     }
