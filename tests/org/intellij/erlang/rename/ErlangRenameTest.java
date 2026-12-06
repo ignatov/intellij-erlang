@@ -259,6 +259,13 @@ public class ErlangRenameTest extends ErlangLightPlatformCodeInsightFixtureTestC
     myFixture.checkResultByFile(getTestName(true) + "-after.erl");
   }
 
+  public void testFileRenameToReservedWordQuotesModuleName() {
+    myFixture.configureByText("a.erl", "-module(a).\n\nf() -> ok.\n");
+    myFixture.renameElement(myFixture.getFile(), "end.erl");
+    assertEquals("end.erl", myFixture.getFile().getName());
+    assertEquals("-module('end').\n\nf() -> ok.\n", myFixture.getFile().getText());
+  }
+
   public void testFileRenameToHrlHasNoIncorrectModuleName() {
     myFixture.configureByText("abc.erl", "-module(abc).\n\nf() -> ok.\n");
     myFixture.renameElement(myFixture.getFile(), "def.hrl");

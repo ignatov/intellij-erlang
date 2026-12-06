@@ -1247,9 +1247,12 @@ public class ErlangPsiImplUtil {
       try {
         String ext = FileUtilRt.getExtension(virtualFile.getName());
         virtualFile.rename(o, StringUtil.replace(newName, "'", "") + "." + ext);
-        renameQAtom(o.getQAtom(), newName);
       } catch (IOException e) {
         throw new IncorrectOperationException(e.getMessage(), (Throwable) e);
+      }
+      try {
+        renameQAtom(o.getQAtom(), RESERVED_WORDS.contains(newName) ? '\'' + newName + '\'' : newName);
+      } catch (Exception ignored) {
       }
     }
     return o;
