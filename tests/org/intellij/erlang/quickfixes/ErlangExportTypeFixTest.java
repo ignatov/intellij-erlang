@@ -44,7 +44,6 @@ public class ErlangExportTypeFixTest extends ErlangQuickFixTestBase {
   public void testDelete()   { doTest("Remove type"); }
   public void testQuotedAtom()       { doTest("Export type"); }
   public void testQuotedAtomCommon() { doTest("Export type"); }
-  // Expected to fail: ErlangExportTypeFix.processType strips every [ and ] from the existing entries (#2012)
   public void testQuotedAtomWithBracketsCommon() { doTest("Export type"); }
 
   public void testExportOfferedOnce() {
