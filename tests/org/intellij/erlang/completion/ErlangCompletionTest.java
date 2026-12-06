@@ -21,14 +21,20 @@ import com.intellij.codeInsight.completion.CompletionType;
 import com.intellij.codeInsight.lookup.Lookup;
 import com.intellij.codeInsight.lookup.LookupElement;
 import com.intellij.codeInsight.lookup.LookupElementPresentation;
+import com.intellij.execution.console.LanguageConsoleImpl;
 import com.intellij.openapi.command.WriteCommandAction;
 import com.intellij.openapi.projectRoots.Sdk;
+import com.intellij.openapi.util.Disposer;
+import com.intellij.openapi.vfs.VirtualFile;
 import com.intellij.psi.PsiFile;
 import com.intellij.testFramework.LightProjectDescriptor;
+import com.intellij.testFramework.PsiTestUtil;
 import com.intellij.testFramework.fixtures.DefaultLightProjectDescriptor;
 import com.intellij.util.ArrayUtilRt;
 import com.intellij.util.containers.ContainerUtil;
+import org.intellij.erlang.ErlangLanguage;
 import org.intellij.erlang.index.ErlangModuleIndex;
+import org.intellij.erlang.jps.model.ErlangIncludeSourceRootType;
 import org.intellij.erlang.macrolayer.ErlangMacroLayer;
 import org.intellij.erlang.psi.impl.ErlangPsiImplUtil;
 import org.intellij.erlang.sdk.ErlangSdkRelease;
@@ -1148,6 +1154,87 @@ public class ErlangCompletionTest extends ErlangCompletionTestBase {
                                "include-lib-empty/testapp/ebin/testapp.app",
                                "include-lib-empty/testapp/include/includefile.hrl");
     doTestVariantsInner(CompletionType.BASIC, 1, CheckType.INCLUDES, "testapp/");
+  }
+
+  public void testIncludeFromIncludeSourceRoot() {
+    addIncludeSourceRoot("myinc/header_in_root.hrl");
+    doTestInclude("-include(\"<caret>\").", "header_in_root.hrl", "myinc/");
+  }
+
+  public void testIncludeFromIncludeSourceRootCompletesFileName() {
+    addIncludeSourceRoot("myinc/header_in_root.hrl");
+    doCheckResult("-include(\"head<caret>\").", "-include(\"header_in_root.hrl<caret>\").");
+  }
+
+  private void addIncludeSourceRoot(@NotNull String headerPath) {
+    myFixture.addFileToProject(headerPath, "-define(X, 1).\n");
+    VirtualFile includeDir = myFixture.findFileInTempDir(headerPath.substring(0, headerPath.indexOf('/')));
+    PsiTestUtil.addSourceRoot(getModule(), includeDir, ErlangIncludeSourceRootType.INSTANCE);
+    Disposer.register(getTestRootDisposable(), () -> PsiTestUtil.removeSourceRoot(getModule(), includeDir));
+  }
+
+  public void testIncludeAbsolutePathOffersNoFiles() {
+    myFixture.addFileToProject("header.hrl", "-define(X, 1).\n");
+    doTestEquals("-include(\"/<caret>\").");
+  }
+
+  public void testIncludeLibAbsolutePathOffersNoFiles() {
+    myFixture.addFileToProject("header.hrl", "-define(X, 1).\n");
+    doTestEquals("-include_lib(\"/<caret>\").");
+  }
+
+  public void testIncludeLibVersionedApplicationDirectory() {
+    myFixture.addFileToProject("libs/myapp-1.0/ebin/myapp.app", "{application, myapp, []}.\n");
+    myFixture.addFileToProject("libs/myapp-1.0/include/myapp_records.hrl", "-record(r, {}).\n");
+    myFixture.addFileToProject("libs/mylib/ebin/mylib.app", "{application, mylib, []}.\n");
+    myFixture.configureByText("a.erl", "-include_lib(\"my<caret>\").");
+    LookupElement[] elements = myFixture.completeBasic();
+    assertNotNull(elements);
+    assertSameElements(ContainerUtil.map(elements, LookupElement::getLookupString), "myapp/", "mylib/");
+    LookupElementPresentation versioned = LookupElementPresentation.renderElement(ContainerUtil.find(elements, e -> e.getLookupString().equals("myapp/")));
+    assertEquals("myapp/", versioned.getItemText());
+    assertEquals("in myapp-1.0", versioned.getTypeText());
+    LookupElementPresentation unversioned = LookupElementPresentation.renderElement(ContainerUtil.find(elements, e -> e.getLookupString().equals("mylib/")));
+    assertEquals("mylib/", unversioned.getItemText());
+    assertEquals("in mylib", unversioned.getTypeText());
+  }
+
+  public void testIncludeLibVersionedApplicationDirectoryFile() {
+    myFixture.addFileToProject("libs/myapp-1.0/ebin/myapp.app", "{application, myapp, []}.\n");
+    myFixture.addFileToProject("libs/myapp-1.0/include/myapp_records.hrl", "-record(r, {}).\n");
+    doCheckResult("-include_lib(\"myapp/include/<caret>\").", "-include_lib(\"myapp/include/myapp_records.hrl<caret>\").");
+  }
+
+  public void testBinarySegmentSizeAfterIntegerOffersVariables() {
+    doTestInclude("foo(Size) -> <<1:<caret>>>.", "Size");
+  }
+
+  public void testConsoleModules() {
+    myFixture.configureByFiles("module-completion/fake_module.erl");
+    doTestConsole("fake_mod<caret>", "fake_module", "fake_module:bar", "fake_module:tar");
+  }
+
+  public void testConsoleModulesInMatch() {
+    myFixture.configureByFiles("module-completion/fake_module.erl");
+    doTestConsole("X = fake_mod<caret>", "fake_module", "fake_module:bar");
+  }
+
+  public void testConsoleRemoteFunctions() {
+    myFixture.configureByFiles("module-completion/fake_module.erl");
+    doTestConsole("fake_module:<caret>", "bar", "tar");
+  }
+
+  public void testNoModulesAtTopLevelOutsideConsole() {
+    myFixture.configureByFiles("module-completion/fake_module.erl");
+    doTestVariants("fake_mod<caret>", CompletionType.BASIC, 1, CheckType.EXCLUDES, "fake_module");
+  }
+
+  private void doTestConsole(@NotNull String text, String... variants) {
+    myFixture.configureByText("console.erl", text);
+    LanguageConsoleImpl console = new LanguageConsoleImpl(getProject(), "Erlang Console", ErlangLanguage.INSTANCE);
+    Disposer.register(getTestRootDisposable(), console);
+    myFixture.getFile().putUserData(ErlangPsiImplUtil.ERLANG_CONSOLE, console);
+    doTestVariantsInner(CompletionType.BASIC, 1, CheckType.INCLUDES, variants);
   }
 
   public void testSmartInteger() {
