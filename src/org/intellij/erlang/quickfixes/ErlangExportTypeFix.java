@@ -59,7 +59,7 @@ public class ErlangExportTypeFix extends ErlangQuickFixBase {
           ErlangExportTypes exportTypes = export.getExportTypes();
 
           if (exportTypes != null) {
-            String replace = exportTypes.getText().replace("[", "").replace("]", "");
+            String replace = getListEntriesText(exportTypes);
             String s = replace + (!StringUtil.isEmptyOrSpaces(replace) ? ", " : "") + exportText;
             PsiElement newExportFunctions = ErlangElementFactory.createExportTypeFromText(project, s);
 

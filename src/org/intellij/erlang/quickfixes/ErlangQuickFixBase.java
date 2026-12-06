@@ -17,7 +17,10 @@
 package org.intellij.erlang.quickfixes;
 
 import com.intellij.codeInspection.LocalQuickFix;
+import com.intellij.lang.ASTNode;
+import com.intellij.psi.PsiElement;
 import com.intellij.psi.util.PsiTreeUtil;
+import org.intellij.erlang.ErlangTypes;
 import org.intellij.erlang.psi.*;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
@@ -35,5 +38,16 @@ public abstract class ErlangQuickFixBase implements LocalQuickFix {
   @Override
   public String getName() {
     return getFamilyName();
+  }
+
+  @NotNull
+  static String getListEntriesText(@NotNull PsiElement list) {
+    ASTNode node = list.getNode();
+    String text = node.getText();
+    ASTNode first = node.getFirstChildNode();
+    ASTNode last = node.getLastChildNode();
+    int start = first != null && first.getElementType() == ErlangTypes.ERL_BRACKET_LEFT ? first.getTextLength() : 0;
+    int end = last != null && last != first && last.getElementType() == ErlangTypes.ERL_BRACKET_RIGHT ? text.length() - last.getTextLength() : text.length();
+    return text.substring(start, end);
   }
 }
