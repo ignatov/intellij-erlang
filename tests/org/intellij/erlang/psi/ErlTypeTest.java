@@ -108,8 +108,14 @@ public class ErlTypeTest extends ErlangLightPlatformCodeInsightFixtureTestCase {
     assertSame(ErlType.ANY_TYPE, typeOfBody("2 * a"));
   }
 
-  public void testFromIntegerDivisionIsUnknown() {
-    assertSame(ErlType.ANY_TYPE, typeOfBody("7 div 2"));
+  public void testFromIntegerDivision() {
+    assertSame(ErlType.INTEGER_TYPE, typeOfBody("7 div 2"));
+  }
+
+  public void testFromIntegerOperatorsWithUnknownOperand() {
+    assertSame(ErlType.INTEGER_TYPE, typeOfBody("X div 2", "X"));
+    assertSame(ErlType.INTEGER_TYPE, typeOfBody("X rem 2", "X"));
+    assertSame(ErlType.INTEGER_TYPE, typeOfBody("X band 3", "X"));
   }
 
   // issue 2020: $a * $b is the integer 9506, not a char()
@@ -137,7 +143,36 @@ public class ErlTypeTest extends ErlangLightPlatformCodeInsightFixtureTestCase {
   }
 
   public void testFromSumOfDifferentTypesIsUnknown() {
-    assertSame(ErlType.ANY_TYPE, typeOfBody("1 + 2.0"));
+    assertSame(ErlType.ANY_TYPE, typeOfBody("1 + a"));
+  }
+
+  public void testFromSumOfIntegerAndFloat() {
+    assertSame(ErlType.FLOAT_TYPE, typeOfBody("1 + 2.0"));
+    assertSame(ErlType.FLOAT_TYPE, typeOfBody("2.0 + 1"));
+  }
+
+  public void testFromDifferenceOfIntegerAndFloat() {
+    assertSame(ErlType.FLOAT_TYPE, typeOfBody("1 - 2.0"));
+  }
+
+  public void testFromSumOfIntegerAndFloatProduct() {
+    assertSame(ErlType.FLOAT_TYPE, typeOfBody("1 + 2 * 3.0"));
+  }
+
+  public void testFromSumOfUnknownAndFloat() {
+    assertSame(ErlType.FLOAT_TYPE, typeOfBody("X + 2.0", "X"));
+  }
+
+  public void testFromSumOfUnknownAndIntegerIsUnknown() {
+    assertSame(ErlType.ANY_TYPE, typeOfBody("X + 2", "X"));
+  }
+
+  public void testFromSumOfFloatAndAtomIsUnknown() {
+    assertSame(ErlType.ANY_TYPE, typeOfBody("2.0 + a"));
+  }
+
+  public void testFromBitwiseOrOfIntegerAndFloatIsUnknown() {
+    assertSame(ErlType.ANY_TYPE, typeOfBody("1 bor 2.0"));
   }
 
   public void testFromLiterals() {
