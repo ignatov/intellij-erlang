@@ -166,6 +166,11 @@ public class ErlType {
         if (operatorElementType == ErlangTypes.ERL_OP_AR_DIV) {
           result.set(FLOAT_TYPE);
         }
+        else if (operatorElementType == ErlangTypes.ERL_DIV ||
+                 operatorElementType == ErlangTypes.ERL_REM ||
+                 operatorElementType == ErlangTypes.ERL_BAND) {
+          result.set(INTEGER_TYPE);
+        }
         else if (operatorElementType == ErlangTypes.ERL_OP_AR_MUL) {
           var leftType = fromExpression(o.getLeft());
           var rightType = fromExpression(o.getRight());

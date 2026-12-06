@@ -104,8 +104,14 @@ public class ErlTypeTest extends ErlangLightPlatformCodeInsightFixtureTestCase {
     assertSame(ErlType.ANY_TYPE, typeOfBody("2 * a"));
   }
 
-  public void testFromIntegerDivisionIsUnknown() {
-    assertSame(ErlType.ANY_TYPE, typeOfBody("7 div 2"));
+  public void testFromIntegerDivision() {
+    assertSame(ErlType.INTEGER_TYPE, typeOfBody("7 div 2"));
+  }
+
+  public void testFromIntegerOperatorsWithUnknownOperand() {
+    assertSame(ErlType.INTEGER_TYPE, typeOfBody("X div 2", "X"));
+    assertSame(ErlType.INTEGER_TYPE, typeOfBody("X rem 2", "X"));
+    assertSame(ErlType.INTEGER_TYPE, typeOfBody("X band 3", "X"));
   }
 
   public void testFromSumOfSameTypes() {
