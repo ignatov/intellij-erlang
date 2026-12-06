@@ -169,7 +169,8 @@ public class ErlangStringManipulatorTest extends ErlangLightPlatformCodeInsightF
     ErlangStringLiteral literal = literalAtCaret("f() -> \"a<caret>\\^?\".");
     String value = decodedValue(literal);
     changeContent(literal, value + "x");
-    assertEquals("f() -> \"a\\dx\".", myFixture.getEditor().getDocument().getText());
+    assertEquals("f() -> \"a\\^?x\".", myFixture.getEditor().getDocument().getText());
+    assertEquals("a\u007fx", decodedValue(PsiTreeUtil.findChildOfType(myFixture.getFile(), ErlangStringLiteral.class)));
   }
 
   public void testContentChangeKeepsRawLineBreaksAndTabs() {
@@ -180,6 +181,24 @@ public class ErlangStringManipulatorTest extends ErlangLightPlatformCodeInsightF
   public void testContentChangeKeepsEscapedLineBreaksAndTabs() {
     changeContent("f() -> \"a\\n<caret>b\\t\".", "a\nb\tc");
     assertEquals("f() -> \"a\\nb\\tc\".", myFixture.getEditor().getDocument().getText());
+  }
+
+  public void testContentChangeKeepsEscapedCarriageReturnInMultiLineString() {
+    ErlangStringLiteral literal = literalAtCaret("f() -> \"GET / HTTP/1.1\\r\\n\nHost: x\\r\\n<caret>\".");
+    changeContent(literal, decodedValue(literal) + "x");
+    assertEquals("f() -> \"GET / HTTP/1.1\\r\\n\nHost: x\\r\\nx\".", myFixture.getEditor().getDocument().getText());
+  }
+
+  public void testContentChangeKeepsMixedLineBreaksAndTabs() {
+    ErlangStringLiteral literal = literalAtCaret("f() -> \"a\\nb\nc\\td\te<caret>\".");
+    changeContent(literal, decodedValue(literal) + "x");
+    assertEquals("f() -> \"a\\nb\nc\\td\tex\".", myFixture.getEditor().getDocument().getText());
+  }
+
+  public void testContentChangeAfterOctalEscapeKeepsValue() {
+    ErlangStringLiteral literal = literalAtCaret("f() -> \"a\\1<caret>\".");
+    changeContent(literal, decodedValue(literal) + "2");
+    assertEquals("a\u00012", decodedValue(PsiTreeUtil.findChildOfType(myFixture.getFile(), ErlangStringLiteral.class)));
   }
 
   public void testMalformedEscapeNotDecoded() {

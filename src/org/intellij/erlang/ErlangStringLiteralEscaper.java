@@ -150,11 +150,36 @@ public class ErlangStringLiteralEscaper extends LiteralTextEscaper<ErlangStringL
   }
 
   /**
-   * The text of a plain {@code "..."} string that holds {@code value}, without the quotes.
-   * Line breaks and tabs that {@code oldContent} holds unescaped stay unescaped, so the lines of a multi-line string are kept.
+   * The text of a plain {@code "..."} string that holds {@code value}, without the quotes, written over {@code oldContent}.
+   * The source of the unchanged start and end of the value is kept as it is; only the changed middle is escaped.
+   * In it, line breaks and tabs stay unescaped when {@code oldContent} holds them unescaped.
    */
   @NotNull
   public static String escapeStringCharacters(@NotNull String value, @NotNull String oldContent) {
+    StringBuilder oldValue = new StringBuilder();
+    int[] offsets = new int[oldContent.length() + 1];
+    if (parseStringCharacters(oldContent, oldValue, offsets)) {
+      int prefix = 0;
+      int max = Math.min(oldValue.length(), value.length());
+      while (prefix < max && oldValue.charAt(prefix) == value.charAt(prefix)) prefix++;
+      int suffix = 0;
+      while (suffix < max - prefix &&
+             oldValue.charAt(oldValue.length() - 1 - suffix) == value.charAt(value.length() - 1 - suffix)) {
+        suffix++;
+      }
+      String result = oldContent.substring(0, offsets[prefix]) +
+                      escape(value.substring(prefix, value.length() - suffix), oldContent) +
+                      oldContent.substring(offsets[oldValue.length() - suffix]);
+      StringBuilder decoded = new StringBuilder();
+      if (parseStringCharacters(result, decoded, new int[result.length() + 1]) && decoded.toString().equals(value)) {
+        return result;
+      }
+    }
+    return escape(value, oldContent);
+  }
+
+  @NotNull
+  private static String escape(@NotNull String value, @NotNull String oldContent) {
     boolean rawLineBreaks = oldContent.indexOf('\n') >= 0;
     boolean rawTabs = oldContent.indexOf('\t') >= 0;
     StringBuilder result = new StringBuilder(value.length());
@@ -168,7 +193,7 @@ public class ErlangStringLiteralEscaper extends LiteralTextEscaper<ErlangStringL
         case '\u001b' -> result.append("\\e");
         case '\f' -> result.append("\\f");
         case '\n' -> result.append(rawLineBreaks ? "\n" : "\\n");
-        case '\r' -> result.append(rawLineBreaks && i + 1 < value.length() && value.charAt(i + 1) == '\n' ? "\r" : "\\r");
+        case '\r' -> result.append("\\r");
         case '\t' -> result.append(rawTabs ? "\t" : "\\t");
         case '\u000b' -> result.append("\\v");
         default -> {
