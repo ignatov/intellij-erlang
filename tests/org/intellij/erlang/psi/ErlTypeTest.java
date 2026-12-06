@@ -116,6 +116,32 @@ public class ErlTypeTest extends ErlangLightPlatformCodeInsightFixtureTestCase {
     assertSame(ErlType.ANY_TYPE, typeOfBody("1 + 2.0"));
   }
 
+  public void testFromNegatedNumbers() {
+    assertSame(ErlType.INTEGER_TYPE, typeOfBody("-2"));
+    assertSame(ErlType.INTEGER_TYPE, typeOfBody("+2"));
+    assertSame(ErlType.FLOAT_TYPE, typeOfBody("-3.0"));
+    assertSame(ErlType.INTEGER_TYPE, typeOfBody("-$a"));
+  }
+
+  public void testFromProductWithNegatedOperand() {
+    assertSame(ErlType.INTEGER_TYPE, typeOfBody("-2 * 3"));
+    assertSame(ErlType.FLOAT_TYPE, typeOfBody("2 * -3.0"));
+  }
+
+  public void testFromSumWithNegatedOperand() {
+    assertSame(ErlType.INTEGER_TYPE, typeOfBody("-1 + 2"));
+  }
+
+  public void testFromNegatedNonNumberIsUnknown() {
+    assertSame(ErlType.ANY_TYPE, typeOfBody("-X", "X"));
+    assertSame(ErlType.ANY_TYPE, typeOfBody("-a"));
+  }
+
+  public void testFromBnotAndNot() {
+    assertSame(ErlType.INTEGER_TYPE, typeOfBody("bnot X", "X"));
+    assertSame(ErlType.ATOM_TYPE, typeOfBody("not X", "X"));
+  }
+
   public void testFromLiterals() {
     assertSame(ErlType.INTEGER_TYPE, typeOfBody("1"));
     assertSame(ErlType.FLOAT_TYPE, typeOfBody("1.5"));
