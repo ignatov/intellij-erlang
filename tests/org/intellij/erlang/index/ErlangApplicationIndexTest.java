@@ -16,11 +16,32 @@
 
 package org.intellij.erlang.index;
 
+import com.intellij.openapi.Disposable;
+import com.intellij.openapi.application.WriteAction;
+import com.intellij.openapi.extensions.ExtensionPointName;
+import com.intellij.openapi.roots.CompilerModuleExtension;
+import com.intellij.openapi.roots.ModuleRootManager;
+import com.intellij.openapi.roots.ModuleRootManagerEx;
+import com.intellij.openapi.roots.ModuleRootModificationUtil;
+import com.intellij.openapi.util.Disposer;
+import com.intellij.openapi.vfs.VfsUtil;
 import com.intellij.openapi.vfs.VirtualFile;
 import com.intellij.psi.search.GlobalSearchScope;
+import com.intellij.testFramework.ExtensionTestUtil;
+import com.intellij.util.ThrowableRunnable;
 import org.intellij.erlang.utils.ErlangLightPlatformCodeInsightFixtureTestCase;
 
+import java.io.IOException;
+import java.util.List;
+
 public class ErlangApplicationIndexTest extends ErlangLightPlatformCodeInsightFixtureTestCase {
+  /**
+   * The factories of module extensions; without them a module has no {@link CompilerModuleExtension},
+   * as in the IDEs without the Java plugin.
+   */
+  private static final ExtensionPointName<Object> MODULE_EXTENSION_BRIDGE_FACTORY_EP =
+    ExtensionPointName.create("com.intellij.workspaceModel.moduleExtensionBridgeFactory");
+
   public void testHighestVersionWins() {
     doTest("foo-1.10", "foo-1.9", "foo-1.10");
   }
@@ -55,6 +76,170 @@ public class ErlangApplicationIndexTest extends ErlangLightPlatformCodeInsightFi
 
   public void testNoVersionWins() {
     doTest("foo", "foo-1.9", "foo-1.10", "foo");
+  }
+
+  public void testSamePathLengthSmallerPathWins() {
+    doTestWithPaths("a/foo-1.0", "b/foo-1.0", "a/foo-1.0");
+  }
+
+  public void testSamePathLengthSmallerPathWinsInReverseOrder() {
+    doTestWithPaths("a/foo-1.0", "a/foo-1.0", "b/foo-1.0");
+  }
+
+  public void testShorterPathWins() {
+    doTestWithPaths("lib/foo-1.0", "longer/foo-1.0", "lib/foo-1.0");
+  }
+
+  public void testDirectoryNamesWithoutVersionPrefixCompareByName() {
+    doTestWithPaths("lib/foo_old", "lib/foo-2.0", "lib/foo_old");
+  }
+
+  public void testDirectoryNamesWithoutVersionPrefixCompareByNameInReverseOrder() {
+    doTestWithPaths("lib/foo_old", "lib/foo_old", "lib/foo-2.0");
+  }
+
+  public void testModuleWithoutCompilerModuleExtension() {
+    myFixture.addFileToProject("lib/foo/ebin/foo.app", "{application, foo, []}.");
+    Disposable withoutExtensions = Disposer.newDisposable();
+    try {
+      ExtensionTestUtil.maskExtensions(MODULE_EXTENSION_BRIDGE_FACTORY_EP, List.of(), withoutExtensions);
+      ModuleRootManagerEx.getInstanceEx(getModule()).dropCaches();
+      assertNull(ModuleRootManager.getInstance(getModule()).getModuleExtension(CompilerModuleExtension.class));
+      VirtualFile appDir = ErlangApplicationIndex.getApplicationDirectoryByName("foo", GlobalSearchScope.allScope(getProject()));
+      assertEquals(myFixture.findFileInTempDir("lib/foo"), appDir);
+    }
+    finally {
+      Disposer.dispose(withoutExtensions);
+      ModuleRootManagerEx.getInstanceEx(getModule()).dropCaches();
+    }
+  }
+
+  public void testScopeWithoutProject() {
+    myFixture.addFileToProject("lib/foo/ebin/foo.app", "{application, foo, []}.");
+    assertNotNull(ErlangApplicationIndex.getApplicationDirectoryByName("foo", GlobalSearchScope.allScope(getProject())));
+    assertNull(ErlangApplicationIndex.getApplicationDirectoryByName("foo", GlobalSearchScope.EMPTY_SCOPE));
+  }
+
+  public void testAppFileInModuleEbinOutputDirectory() throws Exception {
+    doWithOutputDirectory("lib/bar-1.0/ebin", ebin -> {
+      createFile(ebin, "bar.app");
+      VirtualFile appDir = ErlangApplicationIndex.getApplicationDirectoryByName("bar", GlobalSearchScope.allScope(getProject()));
+      assertEquals(ebin.getParent(), appDir);
+      assertNull(ErlangApplicationIndex.getApplicationDirectoryByName("baz", GlobalSearchScope.allScope(getProject())));
+    });
+  }
+
+  public void testAppDirectoryInModuleEbinOutputDirectoryIsIgnored() throws Exception {
+    doWithOutputDirectory("lib/bar-1.0/ebin", ebin -> {
+      WriteAction.runAndWait(() -> ebin.createChildDirectory(this, "bar.app"));
+      assertNull(ErlangApplicationIndex.getApplicationDirectoryByName("bar", GlobalSearchScope.allScope(getProject())));
+    });
+  }
+
+  public void testModuleOutputDirectoryNotNamedEbinIsIgnored() throws Exception {
+    doWithOutputDirectory("lib/bar-1.0/out", out -> {
+      createFile(out, "bar.app");
+      assertNull(ErlangApplicationIndex.getApplicationDirectoryByName("bar", GlobalSearchScope.allScope(getProject())));
+    });
+  }
+
+  public void testModuleOutputPathThatIsAFileIsIgnored() throws Exception {
+    doWithOutputDirectory("lib/bar-1.0", libDir -> {
+      VirtualFile ebinFile = createFile(libDir, "ebin");
+      setCompilerOutputPath(ebinFile.getUrl());
+      assertNull(ErlangApplicationIndex.getApplicationDirectoryByName("bar", GlobalSearchScope.allScope(getProject())));
+    });
+  }
+
+  public void testModuleEbinOutputDirectoryWinsOverIndexedVersionedDirectory() throws Exception {
+    myFixture.addFileToProject("lib/foo-1.0/ebin/foo.app", "{application, foo, []}.");
+    doWithOutputDirectory("lib/foo/ebin", ebin -> {
+      createFile(ebin, "foo.app");
+      createFile(ebin, "bar.app");
+      List<VirtualFile> dirs = ErlangApplicationIndex.getAllApplicationDirectories(getProject(), GlobalSearchScope.allScope(getProject()));
+      assertContainsElements(dirs, ebin.getParent());
+      assertDoesntContain(dirs, myFixture.findFileInTempDir("lib/foo-1.0"));
+    });
+  }
+
+  public void testApplicationDirectoriesContainingIndexedFile() {
+    myFixture.addFileToProject("lib/foo/ebin/foo.app", "{application, foo, []}.");
+    myFixture.addFileToProject("_build/default/lib/foo/ebin/foo.app", "{application, foo, []}.");
+    VirtualFile file = myFixture.addFileToProject("lib/foo/src/foo.erl", "-module(foo).").getVirtualFile();
+    VirtualFile other = myFixture.addFileToProject("other/bar.erl", "-module(bar).").getVirtualFile();
+
+    GlobalSearchScope scope = GlobalSearchScope.allScope(getProject());
+    assertEquals(List.of(myFixture.findFileInTempDir("lib/foo")),
+                 ErlangApplicationIndex.getApplicationDirectoriesContaining(getProject(), file, scope));
+    assertEmpty(ErlangApplicationIndex.getApplicationDirectoriesContaining(getProject(), other, scope));
+  }
+
+  public void testApplicationDirectoriesContainingFileOfModuleEbinOutputDirectory() throws Exception {
+    doWithOutputDirectory("lib/bar-1.0/ebin", ebin -> {
+      createFile(ebin, "bar.app");
+      createFile(ebin, "bar.beam");
+      WriteAction.runAndWait(() -> ebin.createChildDirectory(this, "sub.app"));
+      VirtualFile libDir = ebin.getParent();
+      VirtualFile file = WriteAction.computeAndWait(() -> VfsUtil.createDirectoryIfMissing(libDir, "src").createChildData(this, "bar.erl"));
+
+      GlobalSearchScope scope = GlobalSearchScope.allScope(getProject());
+      assertEquals(List.of(libDir), ErlangApplicationIndex.getApplicationDirectoriesContaining(getProject(), file, scope));
+      assertEmpty(ErlangApplicationIndex.getApplicationDirectoriesContaining(getProject(), libDir, scope));
+    });
+  }
+
+  private void doTestWithPaths(String expectedPath, String... paths) {
+    for (String path : paths) {
+      myFixture.addFileToProject(path + "/ebin/foo.app", "{application, foo, []}.");
+    }
+    VirtualFile appDir = ErlangApplicationIndex.getApplicationDirectoryByName("foo", GlobalSearchScope.allScope(getProject()));
+    assertEquals(myFixture.findFileInTempDir(expectedPath), appDir);
+  }
+
+  /**
+   * Creates the directory outside the content roots of the project, so the index does not see it,
+   * and makes it the compiler output directory of the module.
+   */
+  private void doWithOutputDirectory(String relativePath, ThrowableConsumer<VirtualFile> test) throws Exception {
+    VirtualFile tempRoot = myFixture.getTempDirFixture().getFile("").getParent();
+    String rootName = "out" + getTestName(false);
+    VirtualFile outputDir = WriteAction.computeAndWait(() -> VfsUtil.createDirectoryIfMissing(tempRoot, rootName + "/" + relativePath));
+    CompilerModuleExtension extension = CompilerModuleExtension.getInstance(getModule());
+    assertNotNull(extension);
+    boolean inherited = extension.isCompilerOutputPathInherited();
+    String outputUrl = extension.getCompilerOutputUrl();
+    try {
+      setCompilerOutputPath(outputDir.getUrl());
+      test.consume(outputDir);
+    }
+    finally {
+      ModuleRootModificationUtil.updateModel(getModule(), model -> {
+        CompilerModuleExtension modelExtension = model.getModuleExtension(CompilerModuleExtension.class);
+        modelExtension.setCompilerOutputPath(outputUrl);
+        modelExtension.inheritCompilerOutputPath(inherited);
+      });
+      WriteAction.runAndWait((ThrowableRunnable<IOException>)() -> {
+        VirtualFile root = tempRoot.findChild(rootName);
+        if (root != null) root.delete(this);
+      });
+    }
+  }
+
+  private void setCompilerOutputPath(String url) {
+    ModuleRootModificationUtil.updateModel(getModule(), model -> {
+      CompilerModuleExtension modelExtension = model.getModuleExtension(CompilerModuleExtension.class);
+      modelExtension.inheritCompilerOutputPath(false);
+      modelExtension.setCompilerOutputPath(url);
+    });
+    assertEquals(url, ModuleRootManager.getInstance(getModule()).getModuleExtension(CompilerModuleExtension.class).getCompilerOutputUrl());
+  }
+
+  private VirtualFile createFile(VirtualFile dir, String name) throws IOException {
+    return WriteAction.computeAndWait(() -> dir.createChildData(this, name));
+  }
+
+  private interface ThrowableConsumer<T> {
+    void consume(T t) throws Exception;
   }
 
   private void doTest(String expectedDirName, String... dirNames) {
