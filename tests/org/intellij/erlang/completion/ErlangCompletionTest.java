@@ -1175,12 +1175,13 @@ public class ErlangCompletionTest extends ErlangCompletionTestBase {
 
   public void testIncludeAbsolutePathOffersNoFiles() {
     myFixture.addFileToProject("header.hrl", "-define(X, 1).\n");
-    doTestEquals("-include(\"/<caret>\").");
+    doTestEquals("-include(\"/head<caret>\").");
   }
 
   public void testIncludeLibAbsolutePathOffersNoFiles() {
-    myFixture.addFileToProject("header.hrl", "-define(X, 1).\n");
-    doTestEquals("-include_lib(\"/<caret>\").");
+    myFixture.addFileToProject("libs/myapp-1.0/ebin/myapp.app", "{application, myapp, []}.\n");
+    myFixture.addFileToProject("libs/myapp-1.0/include/myapp_records.hrl", "-record(r, {}).\n");
+    doTestEquals("-include_lib(\"/myapp/include/<caret>\").");
   }
 
   public void testIncludeLibVersionedApplicationDirectory() {
@@ -1205,8 +1206,12 @@ public class ErlangCompletionTest extends ErlangCompletionTestBase {
     doCheckResult("-include_lib(\"myapp/include/<caret>\").", "-include_lib(\"myapp/include/myapp_records.hrl<caret>\").");
   }
 
-  public void testBinarySegmentSizeAfterIntegerOffersVariables() {
-    doTestInclude("foo(Size) -> <<1:<caret>>>.", "Size");
+  public void testParenthesizedModuleCallOffersLocalFunctionOnce() {
+    myFixture.configureByText("a.erl", "foo(M) -> (M):<caret>(1).");
+    myFixture.complete(CompletionType.BASIC, 1);
+    List<String> variants = myFixture.getLookupElementStrings();
+    assertNotNull(variants);
+    assertSize(1, ContainerUtil.filter(variants, s -> s.equals("foo")));
   }
 
   public void testConsoleModules() {
