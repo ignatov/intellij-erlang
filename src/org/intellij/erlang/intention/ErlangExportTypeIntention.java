@@ -44,6 +44,7 @@ public class ErlangExportTypeIntention extends ErlangBaseNamedElementIntention {
     ErlangTypeDefinition type = findType(file, offset);
     return type != null &&
            !ErlangPsiImplUtil.getExportedTypeSignatures((ErlangFile) file).contains(ErlangPsiImplUtil.getExportTypeSignature(type)) &&
+           ErlangExportTypeFix.canBeExported((ErlangFile) file, type) &&
            !isOfferedByUnusedTypeInspection((ErlangFile) file, type, offset);
   }
 
