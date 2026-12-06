@@ -1368,9 +1368,35 @@ public class ErlangCompletionTest extends ErlangCompletionTestBase {
         -spec foo(integer()) -> ok.
         foo(_I) -> ok.
         bar() ->
+            N = 1,
             B = $a * $b,
             foo(<caret>).""",
-      CheckType.INCLUDES, "B"
+      CheckType.INCLUDES, "B", "N"
+    );
+  }
+
+  public void testSmartIntegerArgumentOffersChar() {
+    doSmartTest(
+      """
+        -spec foo(integer()) -> ok.
+        foo(_I) -> ok.
+        bar() ->
+            N = 1,
+            C = $a,
+            foo(<caret>).""",
+      CheckType.INCLUDES, "C", "N"
+    );
+  }
+
+  public void testSmartCharArgumentDoesNotOfferInteger() {
+    doSmartTest(
+      """
+        -spec foo(char()) -> ok.
+        foo(_C) -> ok.
+        bar() ->
+            I = 1,
+            foo(<caret>).""",
+      CheckType.EXCLUDES, "I"
     );
   }
 

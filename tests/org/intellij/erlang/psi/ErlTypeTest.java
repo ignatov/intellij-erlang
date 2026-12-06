@@ -74,6 +74,10 @@ public class ErlTypeTest extends ErlangLightPlatformCodeInsightFixtureTestCase {
     assertFalse(ErlType.ATOM_TYPE.isSubtypeOf(ErlType.TUPLE_TYPE));
     assertFalse(ErlType.INTEGER_TYPE.isSubtypeOf(ErlType.FLOAT_TYPE));
     assertFalse(ErlType.STRING_TYPE.isSubtypeOf(ErlType.ATOM_TYPE));
+    assertTrue(ErlType.CHAR_TYPE.isSubtypeOf(ErlType.INTEGER_TYPE));
+    assertTrue(ErlType.CHAR_TYPE.isSubtypeOf(ErlType.NUMBER_TYPE));
+    assertFalse(ErlType.INTEGER_TYPE.isSubtypeOf(ErlType.CHAR_TYPE));
+    assertFalse(ErlType.CHAR_TYPE.isSubtypeOf(ErlType.FLOAT_TYPE));
   }
 
   public void testFromNullExpression() {
@@ -111,6 +115,21 @@ public class ErlTypeTest extends ErlangLightPlatformCodeInsightFixtureTestCase {
   // issue 2020: $a * $b is the integer 9506, not a char()
   public void testFromProductOfCharsIsInteger() {
     assertSame(ErlType.INTEGER_TYPE, typeOfBody("$a * $b"));
+  }
+
+  public void testFromSumAndDifferenceOfCharsIsInteger() {
+    assertSame(ErlType.INTEGER_TYPE, typeOfBody("$a + $b"));
+    assertSame(ErlType.INTEGER_TYPE, typeOfBody("$b - $a"));
+  }
+
+  public void testFromCharAndIntegerArithmeticIsInteger() {
+    assertSame(ErlType.INTEGER_TYPE, typeOfBody("$a + 1"));
+    assertSame(ErlType.INTEGER_TYPE, typeOfBody("2 * $a"));
+  }
+
+  public void testFromCharAndFloatArithmetic() {
+    assertSame(ErlType.FLOAT_TYPE, typeOfBody("$a * 2.0"));
+    assertSame(ErlType.ANY_TYPE, typeOfBody("$a + 1.0"));
   }
 
   public void testFromSumOfSameTypes() {

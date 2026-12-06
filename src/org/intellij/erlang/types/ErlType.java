@@ -167,8 +167,8 @@ public class ErlType {
           result.set(FLOAT_TYPE);
         }
         else if (operatorElementType == ErlangTypes.ERL_OP_AR_MUL) {
-          var leftType = fromExpression(o.getLeft());
-          var rightType = fromExpression(o.getRight());
+          var leftType = arithmeticOperandType(fromExpression(o.getLeft()));
+          var rightType = arithmeticOperandType(fromExpression(o.getRight()));
 
           if (leftType.equals(rightType)) {
             result.set(leftType);
@@ -206,8 +206,8 @@ public class ErlType {
 
       @Override
       public void visitAdditiveExpression(@NotNull ErlangAdditiveExpression addExpr) {
-        ErlType leftType = fromExpression(addExpr.getLeft());
-        ErlType rightType = fromExpression(addExpr.getRight());
+        ErlType leftType = arithmeticOperandType(fromExpression(addExpr.getLeft()));
+        ErlType rightType = arithmeticOperandType(fromExpression(addExpr.getRight()));
 
         if (leftType.equals(rightType)) result.set(leftType);
       }
@@ -240,6 +240,13 @@ public class ErlType {
   }
 
   /**
+   * A char is an integer, and arithmetic on chars can leave the char() range, so it gives integer().
+   */
+  private static ErlType arithmeticOperandType(ErlType type) {
+    return type.kind == Kind.CHAR ? INTEGER_TYPE : type;
+  }
+
+  /**
    * Create ErlType from a string representation ("integer" becomes INTEGER_TYPE), type params are ignored.
    *
    * @param text The string representation of the type
@@ -266,7 +273,8 @@ public class ErlType {
   public boolean isSubtypeOf(ErlType other) {
     if (this.equals(other)) return true;
     if (other.kind == Kind.ANY) return true;
-    if ((kind == Kind.FLOAT || kind == Kind.INTEGER) && other.kind == Kind.NUMBER) return true;
+    if ((kind == Kind.FLOAT || kind == Kind.INTEGER || kind == Kind.CHAR) && other.kind == Kind.NUMBER) return true;
+    if (kind == Kind.CHAR && other.kind == Kind.INTEGER) return true;
     if (kind == Kind.STRING && other.kind == Kind.LIST) return true;
     if (kind == Kind.NIL && other.kind == Kind.LIST) return true;
 
