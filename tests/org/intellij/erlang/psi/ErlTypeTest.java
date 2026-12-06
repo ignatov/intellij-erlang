@@ -119,7 +119,36 @@ public class ErlTypeTest extends ErlangLightPlatformCodeInsightFixtureTestCase {
   }
 
   public void testFromSumOfDifferentTypesIsUnknown() {
-    assertSame(ErlType.ANY_TYPE, typeOfBody("1 + 2.0"));
+    assertSame(ErlType.ANY_TYPE, typeOfBody("1 + a"));
+  }
+
+  public void testFromSumOfIntegerAndFloat() {
+    assertSame(ErlType.FLOAT_TYPE, typeOfBody("1 + 2.0"));
+    assertSame(ErlType.FLOAT_TYPE, typeOfBody("2.0 + 1"));
+  }
+
+  public void testFromDifferenceOfIntegerAndFloat() {
+    assertSame(ErlType.FLOAT_TYPE, typeOfBody("1 - 2.0"));
+  }
+
+  public void testFromSumOfIntegerAndFloatProduct() {
+    assertSame(ErlType.FLOAT_TYPE, typeOfBody("1 + 2 * 3.0"));
+  }
+
+  public void testFromSumOfUnknownAndFloat() {
+    assertSame(ErlType.FLOAT_TYPE, typeOfBody("X + 2.0", "X"));
+  }
+
+  public void testFromSumOfUnknownAndIntegerIsUnknown() {
+    assertSame(ErlType.ANY_TYPE, typeOfBody("X + 2", "X"));
+  }
+
+  public void testFromSumOfFloatAndAtomIsUnknown() {
+    assertSame(ErlType.ANY_TYPE, typeOfBody("2.0 + a"));
+  }
+
+  public void testFromBitwiseOrOfIntegerAndFloatIsUnknown() {
+    assertSame(ErlType.ANY_TYPE, typeOfBody("1 bor 2.0"));
   }
 
   public void testFromLiterals() {
