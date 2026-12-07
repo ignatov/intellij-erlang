@@ -23,6 +23,7 @@ import com.intellij.psi.PsiComment;
 import com.intellij.psi.PsiElement;
 import com.intellij.psi.PsiWhiteSpace;
 import com.intellij.psi.util.PsiTreeUtil;
+import org.intellij.erlang.ErlangParserDefinition;
 import org.intellij.erlang.psi.ErlangFunction;
 import org.intellij.erlang.psi.ErlangSpecification;
 import org.intellij.erlang.statistics.ErlangUsageCounters;
@@ -67,7 +68,7 @@ public class ErlangRemoveFunctionFix extends ErlangQuickFixBase {
         if (StringUtil.countNewLines(prev.getText()) > 1) break;
         prev = prev.getPrevSibling();
       }
-      if (prev instanceof PsiComment comment && startsLine(comment)) {
+      if (prev instanceof PsiComment comment && startsLine(comment) && !isEscriptHeader(comment)) {
         result.add(comment);
       }
       else if (prev == null || prev != specAttribute) {
@@ -76,6 +77,14 @@ public class ErlangRemoveFunctionFix extends ErlangQuickFixBase {
       current = prev;
     }
     return result;
+  }
+
+  // The #! line of an escript and its %%! line of emulator arguments.
+  private static boolean isEscriptHeader(@NotNull PsiComment comment) {
+    if (comment.getTokenType() == ErlangParserDefinition.ERL_SHEBANG) return true;
+    if (!comment.getText().startsWith("%%!") || PsiTreeUtil.skipWhitespacesAndCommentsBackward(comment) != null) return false;
+    PsiElement first = comment.getContainingFile().getFirstChild();
+    return first instanceof PsiComment firstComment && firstComment.getTokenType() == ErlangParserDefinition.ERL_SHEBANG;
   }
 
   private static boolean startsLine(@NotNull PsiComment comment) {
