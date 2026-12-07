@@ -40,6 +40,18 @@ public class ErlangMacroRedefinitionTest extends ErlangLightPlatformCodeInsightF
     doTest("-module(r).\n-export([f/0]).\n-define(S, 1).\n-define(S(), 1).\n-define(S(X), X).\nf() -> {?S, ?S(), ?S(1)}.\n");
   }
 
+  public void testPredefinedFeatureEnabled() {
+    // erlc 27: r.erl:3:9: redefining macro 'FEATURE_ENABLED'
+    doTest("-module(r).\n-export([f/0]).\n-define(<error descr=\"Redefining macro 'FEATURE_ENABLED'\">FEATURE_ENABLED</error>(A), {A}).\n" +
+           "f() -> ?FEATURE_ENABLED(x).\n");
+  }
+
+  public void testPredefinedFeatureAvailable() {
+    // erlc 27: r.erl:3:9: redefining macro 'FEATURE_AVAILABLE'
+    doTest("-module(r).\n-export([f/0]).\n-define(<error descr=\"Redefining macro 'FEATURE_AVAILABLE'\">FEATURE_AVAILABLE</error>(A), {A}).\n" +
+           "f() -> ?FEATURE_AVAILABLE(x).\n");
+  }
+
   public void testUndefBetween() {
     doTest("-module(r).\n-export([f/0]).\n-define(S, 1).\n-undef(S).\n-define(S, 2).\nf() -> ?S.\n");
   }
