@@ -30,6 +30,8 @@ import org.intellij.erlang.psi.ErlangIncludeLib;
 import org.intellij.erlang.psi.ErlangMacrosDefinition;
 import org.intellij.erlang.psi.ErlangMacrosName;
 import org.intellij.erlang.psi.ErlangMaxExpression;
+import org.intellij.erlang.sdk.ErlangSdkRelease;
+import org.intellij.erlang.sdk.ErlangSdkType;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
@@ -754,17 +756,23 @@ public final class ErlangMacroResolve {
   /**
    * Epp's "redefining macro": a second definition of the same name and arity. Only where it is certain: both
    * definitions in this file, outside any conditional, with no {@code -undef} of the name (at any depth) and no
-   * include between them (a header may undefine it).
+   * include between them (a header may undefine it). In a module, epp's predefined {@code FEATURE_ENABLED(F)} and
+   * {@code FEATURE_AVAILABLE(F)} (OTP 25 and newer, or an unknown release) count as definitions before the first form;
+   * in a header the modules that include it are unknown.
    */
   public static boolean isRedefinition(@NotNull ErlangMacrosDefinition d) {
     if (!(d.getContainingFile() instanceof ErlangFile file)) return false;
     return CachedValuesManager.getCachedValue(file, () -> CachedValueProvider.Result.create(
-      computeRedefinitions(file), file)).contains(d);
+      computeRedefinitions(file), file, ProjectRootManager.getInstance(file.getProject()))).contains(d);
   }
 
   private static @NotNull Set<ErlangMacrosDefinition> computeRedefinitions(@NotNull ErlangFile file) {
     Set<ErlangMacrosDefinition> r = new HashSet<>();
     Map<String, Set<Integer>> seen = new HashMap<>();
+    if (file.getFileType() != ErlangFileType.HEADER && hasFeatureMacros(file)) {
+      seen.put("FEATURE_ENABLED", new HashSet<>(Set.of(1)));
+      seen.put("FEATURE_AVAILABLE", new HashSet<>(Set.of(1)));
+    }
     int depth = 0;
     for (PsiElement c = file.getFirstChild(); c != null; c = c.getNextSibling()) {
       if (c instanceof ErlangMacrosDefinition d) {
@@ -798,6 +806,12 @@ public final class ErlangMacroResolve {
       }
     }
     return r;
+  }
+
+  /** Epp predefines the feature macros: the SDK release is OTP 25 or newer, or unknown. */
+  private static boolean hasFeatureMacros(@NotNull PsiElement element) {
+    ErlangSdkRelease release = ErlangSdkType.getSdkRelease(element);
+    return release == null || release.isNewerOrEqualTo(ErlangSdkRelease.V_25_0);
   }
 
   /** Number of parameters, or {@link #NO_ARGUMENTS} without a parameter list. */
