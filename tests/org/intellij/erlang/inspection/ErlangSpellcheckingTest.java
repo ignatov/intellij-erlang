@@ -47,6 +47,14 @@ public class ErlangSpellcheckingTest extends ErlangLightPlatformCodeInsightFixtu
     assertTrue(texts.toString(), ContainerUtil.exists(texts, t -> t.equals("Fix typo")));
   }
 
+  public void testQuotedAtomTypoHasNoRenameFix() {
+    myFixture.configureByText("a.erl", "-module(a).\n-export([foo/0]).\nfoo() -> 'asd<caret>asd'.");
+    myFixture.doHighlighting();
+    List<String> texts = ContainerUtil.map(myFixture.getAvailableIntentions(), IntentionAction::getText);
+    assertFalse(texts.toString(), ContainerUtil.exists(texts, t -> t.startsWith("Typo: Rename to")));
+    assertTrue(texts.toString(), ContainerUtil.exists(texts, t -> t.equals("Fix typo")));
+  }
+
   public void testFunctionNameTypoHasRenameFix() {
     myFixture.configureByText("a.erl", "-module(a).\n-export([foor/0]).\nfo<caret>or() -> ok.");
     myFixture.doHighlighting();
