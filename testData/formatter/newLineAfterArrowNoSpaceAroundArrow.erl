@@ -2,4 +2,5 @@
 -export([f/1]).
 
 f(1) -> one;
-f(_) -> other.
+f(_) -> two,
+  other.

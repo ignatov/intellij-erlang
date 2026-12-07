@@ -655,7 +655,7 @@ public class ErlangFormattingTest extends ErlangLightPlatformCodeInsightFixtureT
   }
 
   public void testNewLineAfterArrowNoSpaceAroundArrow() throws Exception {
-    getErlangSettings().NEW_LINE_AFTER_ARROW = ErlangCodeStyleSettings.NewLineAfterArrow.FORCE;
+    getErlangSettings().NEW_LINE_AFTER_ARROW = ErlangCodeStyleSettings.NewLineAfterArrow.FORCE_EXCEPT_ONE_LINE_CLAUSES;
     getErlangSettings().SPACE_AROUND_ARROW = false;
     doTest();
   }
