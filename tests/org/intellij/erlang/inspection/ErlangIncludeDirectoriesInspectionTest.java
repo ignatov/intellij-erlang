@@ -3,7 +3,9 @@ package org.intellij.erlang.inspection;
 import com.intellij.codeInsight.daemon.HighlightDisplayKey;
 import com.intellij.codeInsight.intention.IntentionAction;
 import com.intellij.openapi.module.Module;
+import com.intellij.openapi.vfs.VirtualFile;
 import com.intellij.profile.codeInspection.InspectionProjectProfileManager;
+import com.intellij.testFramework.PsiTestUtil;
 import com.intellij.util.containers.ContainerUtil;
 import org.intellij.erlang.module.ErlangModuleType;
 import org.intellij.erlang.roots.ErlangIncludeDirectoryUtil;
@@ -43,6 +45,22 @@ public class ErlangIncludeDirectoriesInspectionTest extends ErlangLightPlatformC
 
       assertEmpty("the preview of Mark folders must not mark include directories",
                   ErlangIncludeDirectoryUtil.getIncludeDirectories(module));
+    }
+    finally {
+      module.setModuleType(oldType);
+    }
+  }
+
+  public void testMarkFoldersMarksIncludeDirectory() {
+    Module module = getModule();
+    String oldType = module.getModuleTypeName();
+    module.setModuleType(ErlangModuleType.getInstance().getId());
+    try {
+      myFixture.launchAction(findFix("Mark folders"));
+
+      VirtualFile include = myFixture.findFileInTempDir("include");
+      assertSameElements(ErlangIncludeDirectoryUtil.getIncludeDirectories(module), include);
+      PsiTestUtil.removeSourceRoot(module, include);
     }
     finally {
       module.setModuleType(oldType);
