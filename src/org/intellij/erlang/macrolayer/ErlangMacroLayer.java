@@ -25,6 +25,7 @@ import org.intellij.erlang.parser.macro.ErlangMacroExpander.Form;
 import org.intellij.erlang.parser.macro.ErlangMacroExpander.FormStatus;
 import org.intellij.erlang.psi.*;
 import org.intellij.erlang.psi.impl.ErlangPsiImplUtil;
+import org.intellij.erlang.psi.impl.ErlangVariableReferenceImpl;
 import org.intellij.erlang.macrolayer.ErlangMacroLayerCopies.CopyHolder;
 import org.intellij.erlang.macrolayer.ErlangMacroLayerTables.IncludeTracker;
 import org.intellij.erlang.macrolayer.ErlangMacroLayerTables.TableCache;
@@ -1229,14 +1230,17 @@ public final class ErlangMacroLayer {
    * now (the caller then refuses the rename with a message). The uses of a name made by a macro resolve to the name's
    * leaf ({@code made} in {@code ?MK(made).}, {@code mr} in {@code -define(R, -record(mr, {mf})).}), and the uses of a
    * free variable of a header macro body to an {@link ErlangMacroLayerHeaderTarget}; started at the token itself, the
-   * rename would take the atom or the variable of the token and edit only that token. Every other element is given
-   * back as it is.
+   * rename would take the atom or the variable of the token and edit only that token. A variable that only a macro
+   * binds ({@code I} in the guard of {@code ?match(I when is_integer(I), E)}) is renamed from the binding that the
+   * up-to-date copy gives it (#2060). Every other element is given back as it is.
    */
   public static @Nullable PsiElement renameTargetOfMacroToken(@NotNull PsiElement element) {
     if (!isEnabled()) return element;
     if (element instanceof ErlangQVar v) {
       PsiElement h = headerBodyVariableTarget(v);
-      return h != null ? h : element;
+      if (h != null) return h;
+      PsiElement b = bindingByMacro(v);
+      return b != null ? b : element;
     }
     if (!(element instanceof ErlangQAtom q) || q.getAtom() == null) return element;
     PsiElement leaf = q.getAtom().getAtomName(); // inside the quotes of a quoted atom (#1820)
@@ -1251,6 +1255,22 @@ public final class ErlangMacroLayer {
       return null;
     }
     return copy.madeNameKinds().containsKey(leaf.getTextRange()) ? leaf : element;
+  }
+
+  /**
+   * The variable of the real file that binds a use only a macro binds, when the copy of the file is built and up to
+   * date (never builds); else null. Without the copy the rename keeps the use, and its conflicts refuse it.
+   */
+  private static @Nullable ErlangQVar bindingByMacro(@NotNull ErlangQVar v) {
+    if (PsiTreeUtil.getParentOfType(v, ErlangMacrosBody.class) != null) return null;
+    ErlangFile file = layerFile(v);
+    if (file == null || cachedCopy(file) == null || !(v.getReference() instanceof ErlangVariableReferenceImpl ref)) return null;
+    ResolveResult[] answers = ref.resolveOnlyThroughMacroLayer();
+    for (ResolveResult r : answers) if (r.getElement() == v || v.isEquivalentTo(r.getElement())) return null;
+    for (ResolveResult r : answers) {
+      if (r.getElement() instanceof ErlangQVar q && q.isValid() && q.getContainingFile() == v.getContainingFile()) return q;
+    }
+    return null;
   }
 
   /**
