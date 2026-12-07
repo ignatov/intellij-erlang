@@ -633,7 +633,7 @@ public final class ErlangMacroResolve {
                                                    : ErlangPsiImplUtil.getDirectlyIncludedFiles(includeLib, file);
         for (ErlangFile h : headers) {
           if (surelyUndefines(h, name, new HashSet<>(seen))) undef = true;
-          else if (undefines(h, name, seen)) r = UNDEF_MAYBE;
+          else if (undefines(h, name, new HashSet<>(seen))) r = UNDEF_MAYBE;
         }
       }
       else if (c instanceof ErlangAttribute attribute) {

@@ -223,6 +223,30 @@ public class Erlang25HighlightingTest extends ErlangHighlightingTestBase {
     myFixture.checkHighlighting(true, false, false);
   }
 
+  // issue 2047: a header first reached through a conditional include and then included directly still undefines the name
+  public void testUnresolvedMacrosFeatureUndefInHeaderIncludedAgainAfterConditionalInclude() {
+    ErlangMacroLayer.setModeForTests(ErlangMacroLayer.Mode.LAYER, getTestRootDisposable());
+    enableUnresolvedMacroInspection();
+    myFixture.addFileToProject("c.hrl", "-undef(FEATURE_ENABLED).\n");
+    myFixture.addFileToProject("u.hrl", "-ifdef(X).\n-include(\"c.hrl\").\n-endif.\n");
+    myFixture.configureByText("a.erl", "-module(a).\n-export([f/0]).\n-include(\"u.hrl\").\n-include(\"c.hrl\").\nf() -> " +
+                                       "<error descr=\"Unresolved macros '?FEATURE_ENABLED'\">?FEATURE_ENABLED</error>(maybe_expr).\n");
+    myFixture.checkHighlighting(true, false, false);
+  }
+
+  // issue 2047
+  public void testUnresolvedMacrosFeatureOwnDefineUndefInHeaderIncludedAgainAfterConditionalInclude() {
+    ErlangMacroLayer.setModeForTests(ErlangMacroLayer.Mode.LAYER, getTestRootDisposable());
+    enableUnresolvedMacroInspection();
+    myFixture.addFileToProject("c.hrl", "-undef(FEATURE_ENABLED).\n");
+    myFixture.addFileToProject("u.hrl", "-ifdef(X).\n-include(\"c.hrl\").\n-endif.\n");
+    myFixture.configureByText("a.erl", "-module(a).\n-export([f/0]).\n-include(\"u.hrl\").\n-include(\"c.hrl\").\n" +
+                                       "-define(FEATURE_ENABLED(A, B), {A, B}).\nf() -> " +
+                                       "<error descr=\"Argument mismatch for macro '?FEATURE_ENABLED': no definition takes 1 argument\">" +
+                                       "?FEATURE_ENABLED</error>(maybe_expr).\n");
+    myFixture.checkHighlighting(true, false, false);
+  }
+
   // issue 1565
   public void testUnresolvedMacrosFeatureOwnDefineUndefInIncludeLib() {
     ErlangMacroLayer.setModeForTests(ErlangMacroLayer.Mode.LAYER, getTestRootDisposable());
