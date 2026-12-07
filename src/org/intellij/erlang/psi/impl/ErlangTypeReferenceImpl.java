@@ -126,9 +126,11 @@ public class ErlangTypeReferenceImpl extends ErlangQAtomBasedReferenceImpl {
   /**
    * The module that a macro qualifier, as {@code ?MOD} in {@code ?MOD:t()}, names when every {@code -define} of the
    * macro in force there has no parameters and is the same single atom, as {@code -define(MOD, other).}; else null.
+   * A macro call, as {@code ?MOD(x)} in {@code ?MOD(x):t()}, names no module.
    */
   @Nullable
   private static ErlangFile getMacroModuleFile(@NotNull ErlangModuleRef moduleRef) {
+    if (PsiTreeUtil.getChildOfType(moduleRef, ErlangArgumentList.class) != null) return null;
     ErlangMacros macros = moduleRef.getQAtom().getMacros();
     ErlangMacrosName macroName = macros != null ? macros.getMacrosName() : null;
     if (macroName == null || !(moduleRef.getContainingFile() instanceof ErlangFile file)) return null;

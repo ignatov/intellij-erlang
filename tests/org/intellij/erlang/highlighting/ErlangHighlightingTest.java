@@ -17,6 +17,7 @@
 package org.intellij.erlang.highlighting;
 
 import com.intellij.psi.PsiElement;
+import com.intellij.psi.PsiFile;
 import com.intellij.psi.PsiReference;
 import com.intellij.psi.util.PsiTreeUtil;
 import com.intellij.usageView.UsageInfo;
@@ -591,6 +592,42 @@ public class ErlangHighlightingTest extends ErlangHighlightingTestBase {
       resolved.add(r.getParent().getText() + "=" + (target == null ? null : target.getContainingFile().getName()));
     }
     assertEquals(List.of("?BRANCH:t()=null", "?PARAM:t()=null", "?EXPR:t()=null", "?UNDEFINED:t()=null", "?QUOTED:t()=other.erl"), resolved);
+  }
+
+  // issue 2046: ?MOD(third):t() is not the type t of the module of -define(MOD, other)
+  public void testMacroCallQualifiedTypeIsNotTypeOfParameterlessMacroModule() {
+    doTestMacroCallQualifiedTypeIsNotTypeOfParameterlessMacroModule();
+  }
+
+  public void testMacroCallQualifiedTypeIsNotTypeOfParameterlessMacroModuleWithoutMacroLayer() {
+    ErlangMacroLayer.setModeForTests(ErlangMacroLayer.Mode.OFF, getTestRootDisposable());
+    doTestMacroCallQualifiedTypeIsNotTypeOfParameterlessMacroModule();
+  }
+
+  private void doTestMacroCallQualifiedTypeIsNotTypeOfParameterlessMacroModule() {
+    myFixture.addFileToProject("third.erl", "-module(third).\n-export_type([t/0]).\n-type t() :: atom().\n");
+    myFixture.addFileToProject("own.erl", """
+      -module(own).
+      -export_type([u/0, v/0]).
+      -define(MOD, other).
+      -define(MOD(X), X).
+      -type u() :: ?MOD(third):t().
+      -type v() :: ?MOD:t().""");
+    myFixture.configureByText("other.erl", "-module(other).\n-export_type([t/0]).\n-type <caret>t() :: atom().\n");
+    List<String> usages = new ArrayList<>();
+    for (UsageInfo u : myFixture.findUsages(myFixture.getElementAtCaret())) {
+      usages.add(u.getFile().getName() + ":" + u.getElement().getParent().getText());
+    }
+    usages.sort(null);
+    assertEquals(List.of("other.erl:[t/0]", "own.erl:?MOD:t()"), usages);
+    PsiFile own = myFixture.getPsiManager().findFile(myFixture.findFileInTempDir("own.erl"));
+    for (ErlangTypeRef r : PsiTreeUtil.findChildrenOfType(own, ErlangTypeRef.class)) {
+      if (!r.getParent().getText().equals("?MOD(third):t()")) continue;
+      PsiElement target = r.getReference().resolve();
+      assertFalse(target != null && "other.erl".equals(target.getContainingFile().getName()));
+      return;
+    }
+    fail("no ?MOD(third):t()");
   }
 
   // issue 2042: ?MOD(1):t() is a remote type, not a use of the local type t
