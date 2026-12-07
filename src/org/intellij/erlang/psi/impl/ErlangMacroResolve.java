@@ -651,10 +651,23 @@ public final class ErlangMacroResolve {
     return r;
   }
 
-  /** A use of the macro follows the top-level element of its file, outside every -define body and conditional. */
+  /**
+   * A use of the macro, or of a macro of the file whose body uses it (directly or through further bodies), follows the
+   * top-level element of its file, outside every -define body and conditional.
+   */
   private static boolean isUsedAfter(@NotNull PsiElement element, @Nullable ErlangMacrosDefinition macro) {
     String name = macro != null ? macro.getName() : null;
-    if (name == null) return false;
+    if (name == null || !(element.getContainingFile() instanceof ErlangFile file)) return false;
+    Set<String> names = new HashSet<>();
+    names.add(name);
+    for (boolean added = true; added; ) {
+      added = false;
+      for (ErlangMacrosDefinition d : file.getMacroses()) {
+        ProgressManager.checkCanceled();
+        String n = d.getName();
+        if (n != null && !names.contains(n) && usesAny(d, names)) added = names.add(n);
+      }
+    }
     int depth = 0;
     for (PsiElement c = element.getNextSibling(); c != null; c = c.getNextSibling()) {
       ProgressManager.checkCanceled();
@@ -664,11 +677,15 @@ public final class ErlangMacroResolve {
         if ("if".equals(a) || "ifdef".equals(a) || "ifndef".equals(a)) depth++;
         else if ("endif".equals(a)) depth = Math.max(0, depth - 1);
       }
-      if (depth > 0 || c instanceof ErlangMacrosDefinition) continue;
-      for (ErlangMacros m : PsiTreeUtil.findChildrenOfType(c, ErlangMacros.class)) {
-        ErlangMacrosName n = m.getMacrosName();
-        if (n != null && name.equals(StringUtil.unquoteString(n.getText(), '\''))) return true;
-      }
+      if (depth == 0 && !(c instanceof ErlangMacrosDefinition) && usesAny(c, names)) return true;
+    }
+    return false;
+  }
+
+  private static boolean usesAny(@NotNull PsiElement element, @NotNull Set<String> names) {
+    for (ErlangMacros m : PsiTreeUtil.findChildrenOfType(element, ErlangMacros.class)) {
+      ErlangMacrosName n = m.getMacrosName();
+      if (n != null && names.contains(StringUtil.unquoteString(n.getText(), '\''))) return true;
     }
     return false;
   }
