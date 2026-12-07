@@ -19,6 +19,7 @@ package org.intellij.erlang.quickfixes;
 import com.intellij.codeInsight.daemon.impl.HighlightInfo;
 import com.intellij.codeInsight.intention.IntentionAction;
 import com.intellij.lang.annotation.HighlightSeverity;
+import com.intellij.openapi.util.text.StringUtil;
 import com.intellij.util.containers.ContainerUtil;
 import org.intellij.erlang.inspection.ErlangIncorrectModuleNameInspection;
 
@@ -54,17 +55,21 @@ public class ErlangIncorrectModuleNameFixTest extends ErlangQuickFixTestBase {
     assertContainsElements(familyNames, "Rename module", "Rename containing file");
   }
 
-  public void testRenameModulePreview() { doPreviewTest("Rename module"); }
+  public void testRenameModulePreview() {
+    assertEquals("-module(renameModule).\n\nf() -> ok.", StringUtil.trim(doPreviewTest("Rename module")));
+  }
+
   public void testRenameFilePreview() { doPreviewTest("Rename file"); }
 
-  private void doPreviewTest(String fixName) {
+  private String doPreviewTest(String fixName) {
     myFixture.configureByFile("renameModule.erl");
     String textBefore = myFixture.getEditor().getDocument().getText();
     IntentionAction action = ContainerUtil.getFirstItem(myFixture.filterAvailableIntentions(fixName));
     assertNotNull(action);
-    myFixture.getIntentionPreviewText(action);
+    String previewText = myFixture.getIntentionPreviewText(action);
     assertEquals("renameModule.erl", myFixture.getFile().getName());
     assertEquals(textBefore, myFixture.getEditor().getDocument().getText());
+    return previewText;
   }
 
   public void testNoProblemWithoutModuleName() {

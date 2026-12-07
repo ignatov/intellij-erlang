@@ -16,6 +16,7 @@
 
 package org.intellij.erlang.inspection;
 
+import com.intellij.codeInsight.intention.preview.IntentionPreviewInfo;
 import com.intellij.codeInspection.LocalInspectionToolSession;
 import com.intellij.codeInspection.LocalQuickFix;
 import com.intellij.codeInspection.ProblemDescriptor;
@@ -32,6 +33,7 @@ import org.intellij.erlang.psi.ErlangCompositeElement;
 import org.intellij.erlang.psi.ErlangModule;
 import org.intellij.erlang.psi.ErlangVisitor;
 import org.intellij.erlang.psi.impl.ErlangElementFactory;
+import org.intellij.erlang.psi.impl.ErlangPsiImplUtil;
 import org.intellij.erlang.statistics.ErlangUsageCounters;
 import org.jetbrains.annotations.NotNull;
 
@@ -86,7 +88,7 @@ public class ErlangIncorrectModuleNameInspection extends ErlangInspectionBase {
       ErlangUsageCounters.countQuickFix(project, getClass());
       ErlangModule module = PsiTreeUtil.getParentOfType(problemDescriptor.getPsiElement(), ErlangModule.class);
       if (module == null) return;
-      WriteAction.run(() -> module.setName(sanitize(project)));
+      ErlangPsiImplUtil.renameQAtom(module.getQAtom(), sanitize(project));
     }
 
     @NotNull
@@ -122,14 +124,27 @@ public class ErlangIncorrectModuleNameInspection extends ErlangInspectionBase {
       try {
         WriteAction.run(() -> {
           VirtualFile virtualFile = module.getContainingFile().getVirtualFile();
-          String extension = FileUtilRt.getExtension(module.getContainingFile().getName());
           if (virtualFile != null) {
-            virtualFile.rename(problemDescriptor, StringUtil.replace(module.getName(), "'", "") + "." + extension);
+            virtualFile.rename(problemDescriptor, newFileName(module));
           }
         });
       }
       catch (IOException ignored) {
       }
+    }
+
+    @Override
+    public @NotNull IntentionPreviewInfo generatePreview(@NotNull Project project,
+                                                         @NotNull ProblemDescriptor previewDescriptor) {
+      ErlangModule module = PsiTreeUtil.getParentOfType(previewDescriptor.getPsiElement(), ErlangModule.class);
+      if (module == null) return IntentionPreviewInfo.EMPTY;
+      return IntentionPreviewInfo.rename(module.getContainingFile().getOriginalFile(), newFileName(module));
+    }
+
+    @NotNull
+    private static String newFileName(@NotNull ErlangModule module) {
+      String extension = FileUtilRt.getExtension(module.getContainingFile().getName());
+      return StringUtil.replace(module.getName(), "'", "") + "." + extension;
     }
   }
 }
