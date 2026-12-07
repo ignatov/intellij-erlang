@@ -56,6 +56,7 @@ public class ErlangBehaviourInspectionsTest extends ErlangLightPlatformCodeInsig
   public void testParenthesizedCallbackIsCreated()         { doCallbacksFixTest("testCreatedParens.erl", "bParens.erl"); }
   public void testTupleOptionalCallbacks()                 { doHighlightingTest("testTupleOptional.erl", "bTuple.erl"); }
   public void testOptionalCallbacksWithDigitSeparators()  { doHighlightingTest("testSeparatorsOptional.erl", "bSeparators.erl"); }
+  public void testQuotedCallbackImplemented()             { doHighlightingTest("testQuotedImplemented.erl", "bQuoted.erl"); }
 
   public void testRemoveDuplicate() {
     myFixture.configureByFiles("testRemoveDuplicate.erl", "b1.erl", "b2.erl");
