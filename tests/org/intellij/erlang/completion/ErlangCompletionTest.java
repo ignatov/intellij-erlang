@@ -572,6 +572,27 @@ public class ErlangCompletionTest extends ErlangCompletionTestBase {
     doTestVariantsInner(CompletionType.BASIC, 1, CheckType.EQUALS, "t", "t2");
   }
 
+  // issue 2043
+  public void testModuleQualifiedTypesOfQuotedModuleMacro() {
+    myFixture.configureByText("own.erl", """
+      -module(own).
+      -type priv() :: integer().
+      -type priv_list() :: [priv()].
+      -spec f() -> ?'MODULE':<caret>.""");
+    doTestVariantsInner(CompletionType.BASIC, 1, CheckType.EQUALS, "priv", "priv_list");
+  }
+
+  // issue 2043
+  public void testQuotedModuleMacroQualifiedFunctions() {
+    myFixture.configureByText("own.erl", """
+      -module(own).
+      -export([all/0, exported_fn/0]).
+      exported_fn() -> ok.
+      priv_fn() -> ok.
+      all() -> ?'MODULE':<caret>.""");
+    doTestVariantsInner(CompletionType.BASIC, 1, CheckType.EQUALS, "all", "exported_fn", "module_info", "module_info");
+  }
+
   public void testModuleMacroQualifiedFunctions() {
     doTestModuleMacroQualifiedFunctions();
   }

@@ -39,14 +39,13 @@
     <change-notes>
         <![CDATA[
             <ul>
-              <li>New | Erlang File gives valid OTP modules and app files when the name is typed with its extension (<a href="https://github.com/ignatov/intellij-erlang/pull/2005">#2005</a>)</li>
-              <li>Export type and Export function no longer drop brackets from quoted names already in the export list (<a href="https://github.com/ignatov/intellij-erlang/pull/2025">#2025</a>)</li>
-              <li>External documentation for an Erlang/OTP type with parameters opens the entry for that type, not the arity-0 one (<a href="https://github.com/ignatov/intellij-erlang/pull/1962">#1962</a>)</li>
-              <li>Erlang Console run configurations start in PyCharm and other IDEs with the SDK set in Erlang External Tools (<a href="https://github.com/ignatov/intellij-erlang/pull/1971">#1971</a>)</li>
-              <li>Rename and Find Usages now work when started on an atom inside a type definition (<a href="https://github.com/ignatov/intellij-erlang/pull/2001">#2001</a>)</li>
-              <li>Parse transforms from rebar.config are now kept in the module after importing a rebar project (<a href="https://github.com/ignatov/intellij-erlang/pull/2006">#2006</a>)</li>
-              <li>Quick Documentation for OTP example modules shows their source docs instead of a broken link (<a href="https://github.com/ignatov/intellij-erlang/pull/2002">#2002</a>)</li>
-              <li>and 5 more changes: <a href="https://github.com/ignatov/intellij-erlang/releases/tag/v0.11.1317">full list</a></li>
+              <li>Smart completion offers character values and arithmetic on them for integer arguments (<a href="https://github.com/ignatov/intellij-erlang/issues/2020">#2020</a>)</li>
+              <li>Smart completion and Generate Spec now treat negated numbers such as -2 and -3.0 as integers and floats (<a href="https://github.com/ignatov/intellij-erlang/pull/2030">#2030</a>)</li>
+              <li>Highlighting a very long chain of operators such as 1 + 1 + ... + 1 no longer hangs (<a href="https://github.com/ignatov/intellij-erlang/pull/2040">#2040</a>)</li>
+              <li>Go to Declaration no longer jumps to a type made by a macro when the use has a different number of arguments (<a href="https://github.com/ignatov/intellij-erlang/pull/2031">#2031</a>)</li>
+              <li>Smart completion now offers variables bound to sums like 1 + 2.0 where a float is expected (<a href="https://github.com/ignatov/intellij-erlang/pull/2028">#2028</a>)</li>
+              <li>Smart completion and Generate function spec now treat results of div, rem and band as integers (<a href="https://github.com/ignatov/intellij-erlang/pull/2027">#2027</a>)</li>
+              <li>"Export type" on a type named by a macro now puts -export_type below the macro's -define (<a href="https://github.com/ignatov/intellij-erlang/pull/2026">#2026</a>)</li>
             </ul>
         ]]>
     </change-notes>
