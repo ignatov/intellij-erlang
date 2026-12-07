@@ -488,6 +488,25 @@ public class ErlangHighlightingTest extends ErlangHighlightingTestBase {
     assertEquals("priv", ((ErlangTypeDefinition) resolved).getName());
   }
 
+  // issue 2043: erlc compiles ?'MODULE':t() as a use of the local type t, as ?MODULE:t()
+  public void testQuotedModuleMacroQualifiedType() {
+    myFixture.enableInspections(ErlangUnusedTypeInspection.class);
+    myFixture.configureByText("c.erl", """
+      -module(c).
+      -export_type([u/0]).
+      -type t() :: integer().
+      -type u() :: ?'MODULE':t().""");
+    myFixture.checkHighlighting();
+    ErlangTypeRef ref = null;
+    for (ErlangTypeRef r : PsiTreeUtil.findChildrenOfType(myFixture.getFile(), ErlangTypeRef.class)) {
+      if (r.getParent().getText().equals("?'MODULE':t()")) ref = r;
+    }
+    assertNotNull(ref);
+    PsiElement resolved = ref.getReference().resolve();
+    assertInstanceOf(resolved, ErlangTypeDefinition.class);
+    assertEquals("t", ((ErlangTypeDefinition) resolved).getName());
+  }
+
   // issue 1561: ?MOD:t() is not a use of the local type t
   public void testOtherMacroQualifiedTypeIsNotUseOfLocalType() {
     doTestOtherMacroQualifiedTypeIsNotUseOfLocalType();
