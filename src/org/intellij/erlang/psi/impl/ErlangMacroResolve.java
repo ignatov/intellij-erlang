@@ -564,7 +564,7 @@ public final class ErlangMacroResolve {
     // epp's predefined ?FEATURE_ENABLED(F) and ?FEATURE_AVAILABLE(F) stay next to own definitions of other arities,
     // until an -undef of the name
     if (arity == 1 && ("FEATURE_ENABLED".equals(name) || "FEATURE_AVAILABLE".equals(name)) &&
-        undefBefore(file, name, nameLeaf, false) != UNDEF_SURE) {
+        undefBefore(file, name, nameLeaf) != UNDEF_SURE) {
       return null;
     }
     List<ErlangMacrosDefinition> candidates = candidates(file, name);
@@ -599,13 +599,13 @@ public final class ErlangMacroResolve {
   /**
    * Epp's "undefined macro" at a use of a predefined feature macro that no -define resolves: an {@code -undef} of the
    * name comes before it outside every conditional, both of the module and, for an {@code -undef} in a header, of every
-   * file along the include chain ({@link #undefBefore} with {@code surely}). For a use outside -define bodies, and only
+   * file along the include chain ({@link #undefBefore}). For a use outside -define bodies, and only
    * where it is certain, as {@link #argumentMismatch}; in a header the modules that include it are unknown.
    */
   public static boolean isFeatureMacroUndefined(@NotNull PsiElement nameLeaf, @NotNull String name) {
     if (!(nameLeaf.getContainingFile() instanceof ErlangFile file) || file.getFileType() == ErlangFileType.HEADER) return false;
     if (PsiTreeUtil.getParentOfType(nameLeaf, ErlangMacrosDefinition.class) != null || !allIncludesResolve(file)) return false;
-    return undefBefore(file, name, nameLeaf, true) == UNDEF_SURE && !isInConditional(nameLeaf) && !isTestedByConditional(file, name);
+    return undefBefore(file, name, nameLeaf) == UNDEF_SURE && !isInConditional(nameLeaf) && !isTestedByConditional(file, name);
   }
 
   private static final int UNDEF_NONE = 0, UNDEF_SURE = 1, UNDEF_MAYBE = 2;
@@ -614,10 +614,10 @@ public final class ErlangMacroResolve {
    * Whether an {@code -undef} of the name, in the file or in a header it includes (directly or not), comes before the use
    * (anywhere in the file for a use inside a {@code -define} body): {@link #UNDEF_SURE} when one of them is outside
    * every conditional of the file, {@link #UNDEF_MAYBE} when all of them are inside conditionals, else
-   * {@link #UNDEF_NONE}. With {@code surely}, an {@code -undef} in a header counts only when it is outside every
+   * {@link #UNDEF_NONE}. An {@code -undef} in a header is outside the conditionals only when it is outside every
    * conditional of the header and is reached only through includes outside every conditional of their files.
    */
-  private static int undefBefore(@NotNull ErlangFile file, @NotNull String name, @NotNull PsiElement use, boolean surely) {
+  private static int undefBefore(@NotNull ErlangFile file, @NotNull String name, @NotNull PsiElement use) {
     int at = PsiTreeUtil.getParentOfType(use, ErlangMacrosDefinition.class) != null ? Integer.MAX_VALUE
                                                                                    : use.getTextRange().getStartOffset();
     int depth = 0, r = UNDEF_NONE;
@@ -631,7 +631,10 @@ public final class ErlangMacroResolve {
       if (include != null || includeLib != null) {
         List<ErlangFile> headers = include != null ? ErlangPsiImplUtil.getDirectlyIncludedFiles(include, file)
                                                    : ErlangPsiImplUtil.getDirectlyIncludedFiles(includeLib, file);
-        for (ErlangFile h : headers) undef |= surely ? surelyUndefines(h, name, seen) : undefines(h, name, seen);
+        for (ErlangFile h : headers) {
+          if (surelyUndefines(h, name, new HashSet<>(seen))) undef = true;
+          else if (undefines(h, name, seen)) r = UNDEF_MAYBE;
+        }
       }
       else if (c instanceof ErlangAttribute attribute) {
         ErlangAtomAttribute atom = attribute.getAtomAttribute();
