@@ -640,6 +640,33 @@ public class ErlangFormattingTest extends ErlangLightPlatformCodeInsightFixtureT
 
   public void testTrailingCommaBeforeDot() throws Exception { doTest(); }
 
+  public void testCallArgumentsChopDownIfLong() throws Exception {
+    getCommonSettings().RIGHT_MARGIN = 40;
+    getCommonSettings().CALL_PARAMETERS_WRAP = CommonCodeStyleSettings.WRAP_ON_EVERY_ITEM;
+    doTest();
+  }
+
+  public void testComprehensionsAligned() throws Exception { alignBlocks(); doTest(); }
+
+  public void testFunctionClausesAlignedNewLineAfterArrow() throws Exception {
+    getErlangSettings().ALIGN_FUNCTION_CLAUSES = true;
+    getErlangSettings().NEW_LINE_AFTER_ARROW = ErlangCodeStyleSettings.NewLineAfterArrow.FORCE;
+    doTest();
+  }
+
+  public void testNewLineAfterArrowNoSpaceAroundArrow() throws Exception {
+    getErlangSettings().NEW_LINE_AFTER_ARROW = ErlangCodeStyleSettings.NewLineAfterArrow.FORCE;
+    getErlangSettings().SPACE_AROUND_ARROW = false;
+    doTest();
+  }
+
+  public void testCommaFirstFunctionParametersNotAligned() throws Exception {
+    getErlangSettings().NEW_LINE_BEFORE_COMMA = true;
+    getCommonSettings().METHOD_PARAMETERS_WRAP = CommonCodeStyleSettings.WRAP_ALWAYS;
+    getCommonSettings().SPACE_AFTER_COMMA = false;
+    doTest();
+  }
+
   private void setUpFunctionParametersWrapIfLong() {
     CommonCodeStyleSettings settings = getCommonSettings();
     settings.RIGHT_MARGIN = 40;
