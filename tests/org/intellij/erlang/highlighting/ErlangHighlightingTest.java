@@ -529,6 +529,28 @@ public class ErlangHighlightingTest extends ErlangHighlightingTestBase {
     myFixture.checkHighlighting();
   }
 
+  // issue 2042: ?MOD(1):t() is a remote type, not a use of the local type t
+  public void testArgumentMacroQualifiedTypeIsNotUseOfLocalType() {
+    doTestArgumentMacroQualifiedTypeIsNotUseOfLocalType();
+  }
+
+  public void testArgumentMacroQualifiedTypeIsNotUseOfLocalTypeWithoutMacroLayer() {
+    ErlangMacroLayer.setModeForTests(ErlangMacroLayer.Mode.OFF, getTestRootDisposable());
+    doTestArgumentMacroQualifiedTypeIsNotUseOfLocalType();
+  }
+
+  private void doTestArgumentMacroQualifiedTypeIsNotUseOfLocalType() {
+    myFixture.enableInspections(ErlangUnusedTypeInspection.class);
+    myFixture.addFileToProject("other.erl", "-module(other).\n-export_type([t/0]).\n-type t() :: atom().\n");
+    myFixture.configureByText("own.erl", """
+      -module(own).
+      -export_type([u/0]).
+      -define(MOD(X), other).
+      -type <warning descr="Unused type 't'">t</warning>() :: integer().
+      -type u() :: ?MOD(1):t().""");
+    myFixture.checkHighlighting();
+  }
+
   // issue 1554: a bare atom in a type is not a use of the type with the same name
   public void testAtomInTypeIsNotUseOfType() {
     myFixture.enableInspections(ErlangUnusedTypeInspection.class);
