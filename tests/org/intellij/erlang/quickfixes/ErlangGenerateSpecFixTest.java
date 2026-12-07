@@ -53,6 +53,8 @@ public class ErlangGenerateSpecFixTest extends ErlangQuickFixTestBase {
   public void testRecordArgument() { doGenerateSpecTest(); }
   public void testMacroRecordArgument() { doGenerateSpecTest(); }
   public void testMacroArgumentsInLaterClause() { doGenerateSpecTest(); }
+  public void testEmptyClauseBody() { doGenerateSpecTest(); }
+  public void testClauseWithoutBody() { doGenerateSpecTest(); }
 
   public void testNoActionIfSpecExists() { doNoActionIfSpecExistsTest(); }
   public void testNoActionIfSpecExistsMacroName() { doNoActionIfSpecExistsTest(); }
