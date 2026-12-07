@@ -552,6 +552,26 @@ public class ErlangCompletionTest extends ErlangCompletionTestBase {
     doTestVariantsInner(CompletionType.BASIC, 1, CheckType.EQUALS, "priv", "priv_list");
   }
 
+  // issue 2046: ?MOD: with -define(MOD, other) offers the exported types of other
+  public void testOtherMacroQualifiedTypes() {
+    doTestOtherMacroQualifiedTypes();
+  }
+
+  public void testOtherMacroQualifiedTypesWithoutMacroLayer() {
+    ErlangMacroLayer.setModeForTests(ErlangMacroLayer.Mode.OFF, getTestRootDisposable());
+    doTestOtherMacroQualifiedTypes();
+  }
+
+  private void doTestOtherMacroQualifiedTypes() {
+    myFixture.addFileToProject("other.erl", "-module(other).\n-export_type([t/0, t2/0]).\n-type t() :: atom().\n-type t2() :: t().\n-type hidden() :: t().\n");
+    myFixture.configureByText("own.erl", """
+      -module(own).
+      -define(MOD, other).
+      -type priv() :: integer().
+      -spec f() -> ?MOD:<caret>.""");
+    doTestVariantsInner(CompletionType.BASIC, 1, CheckType.EQUALS, "t", "t2");
+  }
+
   public void testModuleMacroQualifiedFunctions() {
     doTestModuleMacroQualifiedFunctions();
   }

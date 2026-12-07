@@ -27,6 +27,7 @@ import org.intellij.erlang.index.ErlangModuleIndex;
 import org.intellij.erlang.psi.ErlangModule;
 import org.intellij.erlang.psi.ErlangQAtom;
 import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
 
 import java.util.List;
 
@@ -37,16 +38,22 @@ public class ErlangModuleReferenceImpl extends ErlangQAtomBasedReferenceImpl {
 
   @Override
   public PsiElement resolveInner() {
+    return resolveModule(myElement, myReferenceName);
+  }
+
+  /** The module with this name that a module reference at the context resolves to. */
+  @Nullable
+  static ErlangModule resolveModule(@NotNull PsiElement context, @NotNull String name) {
     // the index order, the one the function of a remote call resolves by, so that dup and f of dup:f() pick one copy
-    Project project = myElement.getProject();
-    Module module = ModuleUtilCore.findModuleForPsiElement(myElement);
+    Project project = context.getProject();
+    Module module = ModuleUtilCore.findModuleForPsiElement(context);
     if (module != null) {
-      List<ErlangModule> modules = ErlangModuleIndex.getModulesByName(project, myReferenceName, module.getModuleWithDependenciesAndLibrariesScope(true));
+      List<ErlangModule> modules = ErlangModuleIndex.getModulesByName(project, name, module.getModuleWithDependenciesAndLibrariesScope(true));
       if (!modules.isEmpty()) return modules.get(0);
     }
     // rebar3 compiles each app of an umbrella with all of them on the code path,
     // also those that are no dependency of the IDE module, like an app missing from the applications list (#762)
-    return ContainerUtil.getFirstItem(ErlangModuleIndex.getModulesByName(project, myReferenceName, new ProjectAndLibrariesScope(project)));
+    return ContainerUtil.getFirstItem(ErlangModuleIndex.getModulesByName(project, name, new ProjectAndLibrariesScope(project)));
   }
 
   @NotNull

@@ -19,6 +19,7 @@ package org.intellij.erlang.highlighting;
 import com.intellij.psi.PsiElement;
 import com.intellij.psi.PsiReference;
 import com.intellij.psi.util.PsiTreeUtil;
+import com.intellij.usageView.UsageInfo;
 import org.intellij.erlang.ErlangFileType;
 import org.intellij.erlang.inspection.ErlangIllegalGuardInspection;
 import org.intellij.erlang.inspection.ErlangIllegalPatternInspection;
@@ -527,6 +528,50 @@ public class ErlangHighlightingTest extends ErlangHighlightingTestBase {
     PsiElement resolved = ref.getReference().resolve();
     assertInstanceOf(resolved, ErlangTypeDefinition.class);
     assertEquals("other.erl", resolved.getContainingFile().getName());
+  }
+
+  // issue 2046: find usages of the type t of other finds ?MOD:t()
+  public void testOtherMacroQualifiedTypeIsUsageOfOtherModuleTypeWithoutMacroLayer() {
+    ErlangMacroLayer.setModeForTests(ErlangMacroLayer.Mode.OFF, getTestRootDisposable());
+    myFixture.addFileToProject("own.erl", """
+      -module(own).
+      -export_type([u/0]).
+      -define(MOD, other).
+      -type u() :: ?MOD:t().""");
+    myFixture.configureByText("other.erl", "-module(other).\n-export_type([t/0]).\n-type <caret>t() :: atom().\n");
+    List<String> usages = new ArrayList<>();
+    for (UsageInfo u : myFixture.findUsages(myFixture.getElementAtCaret())) {
+      usages.add(u.getFile().getName() + ":" + u.getElement().getParent().getText());
+    }
+    usages.sort(null);
+    assertEquals(List.of("other.erl:[t/0]", "own.erl:?MOD:t()"), usages);
+  }
+
+  // issue 2046: a macro qualifier that is not one plain atom names no module
+  public void testOtherMacroQualifiedTypeUnresolvedForOtherMacrosWithoutMacroLayer() {
+    ErlangMacroLayer.setModeForTests(ErlangMacroLayer.Mode.OFF, getTestRootDisposable());
+    myFixture.addFileToProject("other.erl", "-module(other).\n-export_type([t/0]).\n-type t() :: atom().\n");
+    myFixture.addFileToProject("another.erl", "-module(another).\n-export_type([t/0]).\n-type t() :: atom().\n");
+    myFixture.configureByText("own.erl", """
+      -module(own).
+      -export_type([u/0]).
+      -ifdef(X).
+      -define(BRANCH, other).
+      -else.
+      -define(BRANCH, another).
+      -endif.
+      -define(PARAM(), other).
+      -define(EXPR, other:t).
+      -define(QUOTED, 'other').
+      -type t() :: integer().
+      -type u() :: {?BRANCH:t(), ?PARAM:t(), ?EXPR:t(), ?UNDEFINED:t(), ?QUOTED:t()}.""");
+    List<String> resolved = new ArrayList<>();
+    for (ErlangTypeRef r : PsiTreeUtil.findChildrenOfType(myFixture.getFile(), ErlangTypeRef.class)) {
+      if (!r.getParent().getText().startsWith("?")) continue;
+      PsiElement target = r.getReference().resolve();
+      resolved.add(r.getParent().getText() + "=" + (target == null ? null : target.getContainingFile().getName()));
+    }
+    assertEquals(List.of("?BRANCH:t()=null", "?PARAM:t()=null", "?EXPR:t()=null", "?UNDEFINED:t()=null", "?QUOTED:t()=other.erl"), resolved);
   }
 
   // issue 1554: a bare atom in a type is not a use of the type with the same name
