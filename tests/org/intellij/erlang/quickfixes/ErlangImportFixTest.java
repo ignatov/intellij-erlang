@@ -64,6 +64,7 @@ public class ErlangImportFixTest extends ErlangQuickFixTestBase {
   public void testNoImport2()           { doTest(); }
   public void testAlreadyImported1()    { doTest(); }
   public void testAlreadyImported2()    { doTest(); }
+  public void testDuplicateInOneAttribute() { doTest(); }
   public void testImportAutoimported() {
     myFixture.configureByText("incl.erl",
                               """
