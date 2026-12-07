@@ -152,6 +152,9 @@ public class ErlangFunctionFixesTest extends ErlangQuickFixTestBase {
   public void testDeleteWithComment() { doTest("Remove function"); }
   public void testDeleteWithCommentBlock() { doTest("Remove function"); }
   public void testDeleteEscriptHeader() { doTest("Remove function"); }
+  public void testDeleteEscriptCodingLine() { doTest("Remove function"); }
+  public void testDeleteEscriptModeLine() { doTest("Remove function"); }
+  public void testDeleteCodingLine() { doTest("Remove function"); }
 
   public void testDeleteWithCommentLeavesNoDocForNextFunction() {
     myFixture.configureByFile("deleteWithComment.erl");

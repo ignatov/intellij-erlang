@@ -32,8 +32,11 @@ import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.regex.Pattern;
 
 public class ErlangRemoveFunctionFix extends ErlangQuickFixBase {
+  private static final Pattern ENCODING = Pattern.compile("coding\\s*[:=]\\s*[-a-zA-Z0-9_]+");
+
   @NotNull
   @Override
   public String getFamilyName() {
@@ -68,7 +71,7 @@ public class ErlangRemoveFunctionFix extends ErlangQuickFixBase {
         if (StringUtil.countNewLines(prev.getText()) > 1) break;
         prev = prev.getPrevSibling();
       }
-      if (prev instanceof PsiComment comment && startsLine(comment) && !isEscriptHeader(comment)) {
+      if (prev instanceof PsiComment comment && startsLine(comment) && !isFileHeader(comment)) {
         result.add(comment);
       }
       else if (prev == null || prev != specAttribute) {
@@ -79,12 +82,17 @@ public class ErlangRemoveFunctionFix extends ErlangQuickFixBase {
     return result;
   }
 
-  // The #! line of an escript and its %%! line of emulator arguments.
-  private static boolean isEscriptHeader(@NotNull PsiComment comment) {
+  // The #! line of an escript, its second line and its %%! line of emulator arguments,
+  // and an encoding comment on line 1 or 2 as epp:read_encoding reads it.
+  private static boolean isFileHeader(@NotNull PsiComment comment) {
     if (comment.getTokenType() == ErlangParserDefinition.ERL_SHEBANG) return true;
-    if (!comment.getText().startsWith("%%!") || PsiTreeUtil.skipWhitespacesAndCommentsBackward(comment) != null) return false;
     PsiElement first = comment.getContainingFile().getFirstChild();
-    return first instanceof PsiComment firstComment && firstComment.getTokenType() == ErlangParserDefinition.ERL_SHEBANG;
+    boolean escript = first instanceof PsiComment firstComment && firstComment.getTokenType() == ErlangParserDefinition.ERL_SHEBANG;
+    if (escript && comment.getText().startsWith("%%!") && PsiTreeUtil.skipWhitespacesAndCommentsBackward(comment) == null) {
+      return true;
+    }
+    int line = StringUtil.countNewLines(comment.getContainingFile().getViewProvider().getContents().subSequence(0, comment.getTextOffset()));
+    return line == 1 && escript || line <= 1 && ENCODING.matcher(comment.getText()).find();
   }
 
   private static boolean startsLine(@NotNull PsiComment comment) {
