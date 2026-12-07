@@ -16,6 +16,11 @@
 
 package org.intellij.erlang.quickfixes;
 
+import com.intellij.codeInspection.InspectionManager;
+import com.intellij.codeInspection.ProblemHighlightType;
+import com.intellij.openapi.command.WriteCommandAction;
+import com.intellij.openapi.fileEditor.FileEditorManager;
+
 public class ErlangGenerateSpecFixTest extends ErlangQuickFixTestBase {
   @Override
   protected String getTestDataPath() {
@@ -45,6 +50,9 @@ public class ErlangGenerateSpecFixTest extends ErlangQuickFixTestBase {
   public void testProductOfChars() { doGenerateSpecTest(); }
   public void testReturnCharThenInteger() { doGenerateSpecTest(); }
   public void testNegatedNumbers() { doGenerateSpecTest(); }
+  public void testRecordArgument() { doGenerateSpecTest(); }
+  public void testMacroRecordArgument() { doGenerateSpecTest(); }
+  public void testMacroArgumentsInLaterClause() { doGenerateSpecTest(); }
 
   public void testNoActionIfSpecExists() { doNoActionIfSpecExistsTest(); }
   public void testNoActionIfSpecExistsMacroName() { doNoActionIfSpecExistsTest(); }
@@ -55,5 +63,42 @@ public class ErlangGenerateSpecFixTest extends ErlangQuickFixTestBase {
     myFixture.configureByFile(testName + ".erl");
     assertNoIntentionsAvailable(ErlangGenerateSpecFix.NAME,
                                 "Generate spec fix should not be available if spec already exists.");
+  }
+
+  public void testFamilyName() {
+    ErlangGenerateSpecFix fix = new ErlangGenerateSpecFix();
+    assertEquals(ErlangGenerateSpecFix.NAME, fix.getFamilyName());
+    assertEquals(ErlangGenerateSpecFix.NAME, fix.getName());
+  }
+
+  public void testApplyFixOnFunction() {
+    myFixture.configureByFile(getTestName(true) + ".erl");
+    applyFixAtCaret();
+    myFixture.checkResultByFile(getTestName(true) + "-after.erl");
+  }
+
+  public void testApplyFixOutsideFunction() {
+    myFixture.configureByFile(getTestName(true) + ".erl");
+    String before = myFixture.getEditor().getDocument().getText();
+    applyFixAtCaret();
+    assertEquals(before, myFixture.getEditor().getDocument().getText());
+  }
+
+  public void testApplyFixWithoutEditor() {
+    myFixture.configureByFile(getTestName(true) + ".erl");
+    String before = myFixture.getEditor().getDocument().getText();
+    FileEditorManager.getInstance(getProject()).closeFile(myFixture.getFile().getVirtualFile());
+    assertNull(FileEditorManager.getInstance(getProject()).getSelectedTextEditor());
+    applyFixAtCaret();
+    assertEquals(before, myFixture.getEditor().getDocument().getText());
+  }
+
+  private void applyFixAtCaret() {
+    var element = myFixture.getFile().findElementAt(myFixture.getCaretOffset());
+    assertNotNull(element);
+    var fix = new ErlangGenerateSpecFix();
+    var descriptor = InspectionManager.getInstance(getProject())
+      .createProblemDescriptor(element, fix.getName(), fix, ProblemHighlightType.GENERIC_ERROR_OR_WARNING, true);
+    WriteCommandAction.runWriteCommandAction(getProject(), () -> fix.applyFix(getProject(), descriptor));
   }
 }
