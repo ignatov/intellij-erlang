@@ -224,7 +224,8 @@ type_definition ::= '-' ('type'|'opaque'|'nominal') <<attribute_tail type_body>>
 }
 private type_body ::= q_atom argument_definition_list '::' top_type {pin=1}
 
-private type_ref_with_module ::= [module_ref ':'] type_ref
+private type_ref_with_module ::= [(macro_call_module_ref | module_ref) ':'] type_ref
+macro_call_module_ref ::= &'?' q_atom argument_list {elementType=module_ref} // ?M(1):t()
 
 type_ref ::= q_atom {
   methods = [getReference]
@@ -314,7 +315,7 @@ record_like_type ::= '{' top_type_list? '}'
 private parenthesized_type ::= !('(' int_type ')' ('..' | int_type_op)) '(' top_type ')' {pin=2}
 
 int_type ::= int_type_operand (int_type_op int_type_operand)*
-private int_type_operand ::= int_type_prefix_op* (integer | macros !':' argument_list? | char | '(' int_type ')')
+private int_type_operand ::= int_type_prefix_op* (integer | macros argument_list? !':' | char | '(' int_type ')')
 private int_type_prefix_op ::= '+' | '-' | bnot
 private int_type_op ::= '+' | '-' | '*' | div | rem | band | bor | bxor | bsl | bsr
 fun_type_100_t ::= '(' ('...' | top_type_list?) ')' top_type_clause {extends=type pin(".*")=1}

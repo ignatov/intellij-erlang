@@ -488,6 +488,25 @@ public class ErlangHighlightingTest extends ErlangHighlightingTestBase {
     assertEquals("priv", ((ErlangTypeDefinition) resolved).getName());
   }
 
+  // issue 2043: erlc compiles ?'MODULE':t() as a use of the local type t, as ?MODULE:t()
+  public void testQuotedModuleMacroQualifiedType() {
+    myFixture.enableInspections(ErlangUnusedTypeInspection.class);
+    myFixture.configureByText("c.erl", """
+      -module(c).
+      -export_type([u/0]).
+      -type t() :: integer().
+      -type u() :: ?'MODULE':t().""");
+    myFixture.checkHighlighting();
+    ErlangTypeRef ref = null;
+    for (ErlangTypeRef r : PsiTreeUtil.findChildrenOfType(myFixture.getFile(), ErlangTypeRef.class)) {
+      if (r.getParent().getText().equals("?'MODULE':t()")) ref = r;
+    }
+    assertNotNull(ref);
+    PsiElement resolved = ref.getReference().resolve();
+    assertInstanceOf(resolved, ErlangTypeDefinition.class);
+    assertEquals("t", ((ErlangTypeDefinition) resolved).getName());
+  }
+
   // issue 1561: ?MOD:t() is not a use of the local type t
   public void testOtherMacroQualifiedTypeIsNotUseOfLocalType() {
     doTestOtherMacroQualifiedTypeIsNotUseOfLocalType();
@@ -507,6 +526,28 @@ public class ErlangHighlightingTest extends ErlangHighlightingTestBase {
       -define(MOD, other).
       -type <warning descr="Unused type 't'">t</warning>() :: integer().
       -type u() :: ?MOD:t().""");
+    myFixture.checkHighlighting();
+  }
+
+  // issue 2042: ?MOD(1):t() is a remote type, not a use of the local type t
+  public void testArgumentMacroQualifiedTypeIsNotUseOfLocalType() {
+    doTestArgumentMacroQualifiedTypeIsNotUseOfLocalType();
+  }
+
+  public void testArgumentMacroQualifiedTypeIsNotUseOfLocalTypeWithoutMacroLayer() {
+    ErlangMacroLayer.setModeForTests(ErlangMacroLayer.Mode.OFF, getTestRootDisposable());
+    doTestArgumentMacroQualifiedTypeIsNotUseOfLocalType();
+  }
+
+  private void doTestArgumentMacroQualifiedTypeIsNotUseOfLocalType() {
+    myFixture.enableInspections(ErlangUnusedTypeInspection.class);
+    myFixture.addFileToProject("other.erl", "-module(other).\n-export_type([t/0]).\n-type t() :: atom().\n");
+    myFixture.configureByText("own.erl", """
+      -module(own).
+      -export_type([u/0]).
+      -define(MOD(X), other).
+      -type <warning descr="Unused type 't'">t</warning>() :: integer().
+      -type u() :: ?MOD(1):t().""");
     myFixture.checkHighlighting();
   }
 
