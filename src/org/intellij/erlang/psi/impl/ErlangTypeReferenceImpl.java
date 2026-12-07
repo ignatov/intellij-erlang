@@ -16,6 +16,7 @@
 
 package org.intellij.erlang.psi.impl;
 
+import com.intellij.openapi.util.text.StringUtil;
 import com.intellij.psi.PsiElement;
 import com.intellij.psi.PsiFile;
 import com.intellij.psi.util.PsiTreeUtil;
@@ -94,7 +95,9 @@ public class ErlangTypeReferenceImpl extends ErlangQAtomBasedReferenceImpl {
 
   @Nullable
   private PsiFile getPsiFile() {
-    if (myModuleRef != null && myModuleRef.getQAtom().getMacros() != null && !ErlangPsiImplUtil.isModule(myModuleRef)) return null;
+    if (myModuleRef != null && myModuleRef.getQAtom().getMacros() != null && !ErlangPsiImplUtil.isModule(myModuleRef)) {
+      return getMacroModuleFile(myModuleRef);
+    }
     PsiElement resolve = myModuleRef != null ? myModuleRef.getReference().resolve() : null;
     PsiFile moduleRefContainingFile = resolve != null ? resolve.getContainingFile() : null;
     return moduleRefContainingFile != null ? moduleRefContainingFile : myElement.getContainingFile();
@@ -106,13 +109,43 @@ public class ErlangTypeReferenceImpl extends ErlangQAtomBasedReferenceImpl {
     ErlangExportTypeAttribute exportTypeAttribute = PsiTreeUtil.getParentOfType(myQAtom, ErlangExportTypeAttribute.class);
     ErlangFile moduleFile = null;
     if (myModuleRef != null && !ErlangPsiImplUtil.isModule(myModuleRef)) {
-      PsiElement resolve = myModuleRef.getReference().resolve();
-      moduleFile = resolve != null ? ObjectUtils.tryCast(resolve.getContainingFile(), ErlangFile.class) : null;
+      if (myModuleRef.getQAtom().getMacros() != null) {
+        moduleFile = getMacroModuleFile(myModuleRef);
+      }
+      else {
+        PsiElement resolve = myModuleRef.getReference().resolve();
+        moduleFile = resolve != null ? ObjectUtils.tryCast(resolve.getContainingFile(), ErlangFile.class) : null;
+      }
       if (moduleFile == null) return ArrayUtil.EMPTY_OBJECT_ARRAY;
     }
     PsiFile psiFile = moduleFile != null ? moduleFile : myElement.getContainingFile();
     boolean exportedOnly = moduleFile != null && !isSameModule(moduleFile);
     return ArrayUtil.toObjectArray(ErlangPsiImplUtil.getTypeLookupElements(psiFile, myModuleRef == null && exportTypeAttribute == null, exportTypeAttribute != null, exportedOnly));
+  }
+
+  /**
+   * The module that a macro qualifier, as {@code ?MOD} in {@code ?MOD:t()}, names when every {@code -define} of the
+   * macro in force there has no parameters and is the same single atom, as {@code -define(MOD, other).}; else null.
+   * A macro call, as {@code ?MOD(x)} in {@code ?MOD(x):t()}, names no module.
+   */
+  @Nullable
+  private static ErlangFile getMacroModuleFile(@NotNull ErlangModuleRef moduleRef) {
+    if (PsiTreeUtil.getChildOfType(moduleRef, ErlangArgumentList.class) != null) return null;
+    ErlangMacros macros = moduleRef.getQAtom().getMacros();
+    ErlangMacrosName macroName = macros != null ? macros.getMacrosName() : null;
+    if (macroName == null || !(moduleRef.getContainingFile() instanceof ErlangFile file)) return null;
+    String moduleName = null;
+    String name = StringUtil.unquoteString(macroName.getText(), '\'');
+    for (ErlangMacrosDefinition d : ErlangMacroResolve.resolveAll(file, name, ErlangMacroResolve.NO_ARGUMENTS, moduleRef)) {
+      ErlangMacrosBody body = d.getArgumentDefinitionList() == null ? d.getMacrosBody() : null;
+      String atom = body != null ? body.getText().trim() : "";
+      if (!atom.matches("[a-z][A-Za-z0-9_@]*|'[^']+'")) return null;
+      String bodyModuleName = StringUtil.unquoteString(atom, '\'');
+      if (moduleName != null && !moduleName.equals(bodyModuleName)) return null;
+      moduleName = bodyModuleName;
+    }
+    ErlangModule module = moduleName != null ? ErlangModuleReferenceImpl.resolveModule(moduleRef, moduleName) : null;
+    return module != null ? ObjectUtils.tryCast(module.getContainingFile(), ErlangFile.class) : null;
   }
 
   private boolean isSameModule(@NotNull ErlangFile moduleFile) {

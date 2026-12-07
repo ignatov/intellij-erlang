@@ -552,6 +552,47 @@ public class ErlangCompletionTest extends ErlangCompletionTestBase {
     doTestVariantsInner(CompletionType.BASIC, 1, CheckType.EQUALS, "priv", "priv_list");
   }
 
+  // issue 2046: ?MOD: with -define(MOD, other) offers the exported types of other
+  public void testOtherMacroQualifiedTypes() {
+    doTestOtherMacroQualifiedTypes();
+  }
+
+  public void testOtherMacroQualifiedTypesWithoutMacroLayer() {
+    ErlangMacroLayer.setModeForTests(ErlangMacroLayer.Mode.OFF, getTestRootDisposable());
+    doTestOtherMacroQualifiedTypes();
+  }
+
+  private void doTestOtherMacroQualifiedTypes() {
+    myFixture.addFileToProject("other.erl", "-module(other).\n-export_type([t/0, t2/0]).\n-type t() :: atom().\n-type t2() :: t().\n-type hidden() :: t().\n");
+    myFixture.configureByText("own.erl", """
+      -module(own).
+      -define(MOD, other).
+      -type priv() :: integer().
+      -spec f() -> ?MOD:<caret>.""");
+    doTestVariantsInner(CompletionType.BASIC, 1, CheckType.EQUALS, "t", "t2");
+  }
+
+  // issue 2046: ?MOD(third): offers nothing of the module of -define(MOD, other)
+  public void testMacroCallQualifiedTypes() {
+    doTestMacroCallQualifiedTypes("t", "t3");
+  }
+
+  public void testMacroCallQualifiedTypesWithoutMacroLayer() {
+    ErlangMacroLayer.setModeForTests(ErlangMacroLayer.Mode.OFF, getTestRootDisposable());
+    doTestMacroCallQualifiedTypes();
+  }
+
+  private void doTestMacroCallQualifiedTypes(String... expected) {
+    myFixture.addFileToProject("other.erl", "-module(other).\n-export_type([t/0, t2/0]).\n-type t() :: atom().\n-type t2() :: t().\n");
+    myFixture.addFileToProject("third.erl", "-module(third).\n-export_type([t/0, t3/0]).\n-type t() :: atom().\n-type t3() :: t().\n");
+    myFixture.configureByText("own.erl", """
+      -module(own).
+      -define(MOD, other).
+      -define(MOD(X), X).
+      -spec f() -> ?MOD(third):<caret>.""");
+    doTestVariantsInner(CompletionType.BASIC, 1, CheckType.EQUALS, expected);
+  }
+
   // issue 2043
   public void testModuleQualifiedTypesOfQuotedModuleMacro() {
     myFixture.configureByText("own.erl", """
