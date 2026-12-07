@@ -31,7 +31,7 @@ public abstract class ErlangQuickFixBase implements LocalQuickFix {
     for (PsiElement child = file.getFirstChild(); child != null; child = child.getNextSibling()) {
       if (child instanceof ErlangRecordDefinition || child instanceof ErlangFunction ||
           child instanceof ErlangTypeDefinition || child instanceof ErlangMacrosDefinition ||
-          isSpecOrCallback(child)) {
+          isSpecOrCallback(file, child)) {
         return (ErlangCompositeElement) child;
       }
     }
@@ -39,9 +39,10 @@ public abstract class ErlangQuickFixBase implements LocalQuickFix {
   }
 
   // a -spec or a -callback is nested in an attribute, which is the child of the file
-  private static boolean isSpecOrCallback(@NotNull PsiElement element) {
+  private static boolean isSpecOrCallback(@NotNull ErlangFile file, @NotNull PsiElement element) {
     return element instanceof ErlangAttribute attribute &&
-           (attribute.getSpecification() != null || attribute.getCallbackSpec() != null);
+           (attribute.getSpecification() != null || attribute.getCallbackSpec() != null) &&
+           !ErlangExportFunctionFix.isInConditionalBlock(file, attribute.getTextRange().getStartOffset());
   }
 
   @NotNull
