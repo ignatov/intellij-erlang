@@ -33,6 +33,7 @@ import com.intellij.psi.PsiElement;
 import com.intellij.psi.PsiFile;
 import com.intellij.psi.util.PsiTreeUtil;
 import com.intellij.util.containers.ContainerUtil;
+import org.intellij.erlang.documentation.ErlangDocumentationProvider;
 import org.intellij.erlang.inspection.ErlangAmbiguousCallOfAutoImportedFunctionInspection;
 import org.intellij.erlang.inspection.ErlangDuplicateFunctionExportInspection;
 import org.intellij.erlang.inspection.ErlangUnusedFunctionInspection;
@@ -148,6 +149,21 @@ public class ErlangFunctionFixesTest extends ErlangQuickFixTestBase {
   public void testDeleteSpec2() { doTest("Remove function"); }
   public void testDeleteSpec3() { doTest("Remove function"); }
   public void testDeleteSpecMacroName() { doTest("Remove function"); }
+  public void testDeleteWithComment() { doTest("Remove function"); }
+  public void testDeleteWithCommentBlock() { doTest("Remove function"); }
+  public void testDeleteEscriptHeader() { doTest("Remove function"); }
+  public void testDeleteEscriptCodingLine() { doTest("Remove function"); }
+  public void testDeleteEscriptModeLine() { doTest("Remove function"); }
+  public void testDeleteCodingLine() { doTest("Remove function"); }
+
+  public void testDeleteWithCommentLeavesNoDocForNextFunction() {
+    myFixture.configureByFile("deleteWithComment.erl");
+    launchIntention("Remove function");
+    ErlangFunction next = ((ErlangFile) myFixture.getFile()).getFunction("next", 0);
+    assertNotNull(next);
+    String doc = new ErlangDocumentationProvider().generateDoc(next, null);
+    assertFalse(String.valueOf(doc), doc != null && doc.contains("Old helper"));
+  }
 
   public void testOneDuplicateExport1() { doTest("Remove duplicate export"); }
   public void testOneDuplicateExport2() { doTest("Remove duplicate export"); }
