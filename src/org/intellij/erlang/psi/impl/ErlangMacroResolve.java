@@ -27,6 +27,7 @@ import org.intellij.erlang.psi.ErlangFile;
 import org.intellij.erlang.psi.ErlangFunction;
 import org.intellij.erlang.psi.ErlangInclude;
 import org.intellij.erlang.psi.ErlangIncludeLib;
+import org.intellij.erlang.psi.ErlangMacros;
 import org.intellij.erlang.psi.ErlangMacrosDefinition;
 import org.intellij.erlang.psi.ErlangMacrosName;
 import org.intellij.erlang.psi.ErlangMaxExpression;
@@ -614,12 +615,13 @@ public final class ErlangMacroResolve {
    * Whether an {@code -undef} of the name, in the file or in a header it includes (directly or not), comes before the use:
    * {@link #UNDEF_SURE} when one of them is outside every conditional of the file, {@link #UNDEF_MAYBE} when all of them
    * are inside conditionals, else {@link #UNDEF_NONE}. For a use inside a {@code -define} body, which epp checks where
-   * the macro is expanded, an {@code -undef} after the body gives {@link #UNDEF_MAYBE}: it may come before an expansion
-   * or after all of them. With {@code surely}, an {@code -undef} in a header counts only when it is outside every
+   * the macro is expanded, an {@code -undef} after the body counts as before the use only when a use of that macro
+   * outside -define bodies and conditionals follows it ({@link #isUsedAfter}); else it gives {@link #UNDEF_MAYBE}. With {@code surely}, an {@code -undef} in a header counts only when it is outside every
    * conditional of the header and is reached only through includes outside every conditional of their files.
    */
   private static int undefBefore(@NotNull ErlangFile file, @NotNull String name, @NotNull PsiElement use, boolean surely) {
-    boolean inBody = PsiTreeUtil.getParentOfType(use, ErlangMacrosDefinition.class) != null;
+    ErlangMacrosDefinition body = PsiTreeUtil.getParentOfType(use, ErlangMacrosDefinition.class);
+    boolean inBody = body != null;
     int at = use.getTextRange().getStartOffset();
     int depth = 0, r = UNDEF_NONE;
     Set<ErlangFile> seen = new HashSet<>();
@@ -642,11 +644,33 @@ public final class ErlangMacroResolve {
         else if ("undef".equals(a)) undef = isUndefOf(atom, name);
       }
       if (undef) {
-        if (depth == 0 && c.getTextRange().getStartOffset() < at) return UNDEF_SURE;
+        if (depth == 0 && (c.getTextRange().getStartOffset() < at || isUsedAfter(c, body))) return UNDEF_SURE;
         r = UNDEF_MAYBE;
       }
     }
     return r;
+  }
+
+  /** A use of the macro follows the top-level element of its file, outside every -define body and conditional. */
+  private static boolean isUsedAfter(@NotNull PsiElement element, @Nullable ErlangMacrosDefinition macro) {
+    String name = macro != null ? macro.getName() : null;
+    if (name == null) return false;
+    int depth = 0;
+    for (PsiElement c = element.getNextSibling(); c != null; c = c.getNextSibling()) {
+      ProgressManager.checkCanceled();
+      if (c instanceof ErlangAttribute attribute) {
+        ErlangAtomAttribute atom = attribute.getAtomAttribute();
+        String a = attribute.getIfAtomAttribute() != null ? "if" : atom != null ? atom.getName() : null;
+        if ("if".equals(a) || "ifdef".equals(a) || "ifndef".equals(a)) depth++;
+        else if ("endif".equals(a)) depth = Math.max(0, depth - 1);
+      }
+      if (depth > 0 || c instanceof ErlangMacrosDefinition) continue;
+      for (ErlangMacros m : PsiTreeUtil.findChildrenOfType(c, ErlangMacros.class)) {
+        ErlangMacrosName n = m.getMacrosName();
+        if (n != null && name.equals(StringUtil.unquoteString(n.getText(), '\''))) return true;
+      }
+    }
+    return false;
   }
 
   /** The header, or a header it includes, has an {@code -undef} of the name. */

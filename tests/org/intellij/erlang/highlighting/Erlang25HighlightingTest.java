@@ -228,6 +228,20 @@ public class Erlang25HighlightingTest extends ErlangHighlightingTestBase {
     doTest();
   }
 
+  // issue 2050: the body is expanded after the -undef, where the predefined ?FEATURE_ENABLED(F) is gone
+  public void testUnresolvedMacrosFeatureOwnDefineInDefineBodyUndefThenUse() {
+    ErlangMacroLayer.setModeForTests(ErlangMacroLayer.Mode.LAYER, getTestRootDisposable());
+    enableUnresolvedMacroInspection();
+    doTest();
+  }
+
+  // issue 2050: the body is expanded before and after the -undef, where the predefined ?FEATURE_ENABLED(F) is gone
+  public void testUnresolvedMacrosFeatureOwnDefineInDefineBodyUseUndefUse() {
+    ErlangMacroLayer.setModeForTests(ErlangMacroLayer.Mode.LAYER, getTestRootDisposable());
+    enableUnresolvedMacroInspection();
+    doTest();
+  }
+
   // issue 1564
   public void testUnresolvedMacrosFeatureOwnDefineOneArgument() {
     ErlangMacroLayer.setModeForTests(ErlangMacroLayer.Mode.LAYER, getTestRootDisposable());
