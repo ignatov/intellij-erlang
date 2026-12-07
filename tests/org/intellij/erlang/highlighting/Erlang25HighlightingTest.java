@@ -18,14 +18,21 @@ package org.intellij.erlang.highlighting;
 
 import com.intellij.openapi.projectRoots.Sdk;
 import com.intellij.psi.PsiFile;
+import com.intellij.psi.PsiPolyVariantReference;
+import com.intellij.psi.PsiReference;
 import com.intellij.psi.util.PsiTreeUtil;
 import com.intellij.testFramework.LightProjectDescriptor;
 import com.intellij.testFramework.fixtures.DefaultLightProjectDescriptor;
+import com.intellij.usageView.UsageInfo;
 import org.intellij.erlang.inspection.ErlangIllegalGuardInspection;
 import org.intellij.erlang.inspection.ErlangIllegalPatternInspection;
 import org.intellij.erlang.macrolayer.ErlangMacroLayer;
+import org.intellij.erlang.psi.ErlangMacrosDefinition;
 import org.intellij.erlang.sdk.ErlangSdkRelease;
 import org.intellij.erlang.sdk.ErlangSdkType;
+
+import java.util.ArrayList;
+import java.util.List;
 
 public class Erlang25HighlightingTest extends ErlangHighlightingTestBase {
   @Override
@@ -225,6 +232,28 @@ public class Erlang25HighlightingTest extends ErlangHighlightingTestBase {
     ErlangMacroLayer.setModeForTests(ErlangMacroLayer.Mode.OFF, getTestRootDisposable());
     enableUnresolvedMacroInspection();
     doTest("UnresolvedMacrosFeatureOwnDefineOneArgument.erl");
+  }
+
+  // issue 2051: erlc expands ?FEATURE_ENABLED(maybe_expr) with the predefined macro, not with the own FEATURE_ENABLED(A, B)
+  public void testFeatureEnabledOneArgumentGoesToNoOwnDefinitionOfOtherArity() {
+    PsiFile file = myFixture.configureByFile("UnresolvedMacrosFeatureOwnDefineOneArgument.erl");
+    PsiReference ref = file.findReferenceAt(file.getText().indexOf("?FEATURE_ENABLED(maybe_expr)") + 2);
+    assertInstanceOf(ref, PsiPolyVariantReference.class);
+    assertEquals(0, ((PsiPolyVariantReference)ref).multiResolve(false).length);
+    assertNull(ref.resolve());
+  }
+
+  // issue 2051: find usages of the own FEATURE_ENABLED(A, B) finds the two-argument use only
+  public void testFeatureEnabledOneArgumentIsNoUsageOfOwnDefinitionOfOtherArity() {
+    PsiFile file = myFixture.configureByFile("UnresolvedMacrosFeatureOwnDefineOneArgument.erl");
+    ErlangMacrosDefinition definition = PsiTreeUtil.findChildOfType(file, ErlangMacrosDefinition.class);
+    assertNotNull(definition);
+    List<String> usages = new ArrayList<>();
+    for (UsageInfo u : myFixture.findUsages(definition)) {
+      int start = u.getSegment().getStartOffset();
+      usages.add(file.getText().substring(start, file.getText().indexOf(')', start) + 1));
+    }
+    assertEquals(List.of("FEATURE_ENABLED(a, b)"), usages);
   }
 
   public void testUnresolvedMacrosFeatureHeaderDefine() {
