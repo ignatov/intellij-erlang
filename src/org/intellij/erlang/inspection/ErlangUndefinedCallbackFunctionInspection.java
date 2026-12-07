@@ -23,6 +23,7 @@ import com.intellij.codeInspection.util.IntentionFamilyName;
 import com.intellij.codeInspection.util.IntentionName;
 import com.intellij.openapi.editor.Document;
 import com.intellij.openapi.project.Project;
+import com.intellij.openapi.util.text.StringUtil;
 import com.intellij.psi.*;
 import com.intellij.psi.codeStyle.CodeStyleManager;
 import com.intellij.util.ObjectUtils;
@@ -60,7 +61,7 @@ public class ErlangUndefinedCallbackFunctionInspection extends ErlangInspectionB
 
         String name = ErlangPsiImplUtil.getCallbackSpecName(spec);
         int arity = ErlangPsiImplUtil.getCallbackSpecArity(spec);
-        ErlangFunction function = name != null ? file.getFunction(name, arity) : null;
+        ErlangFunction function = name != null ? file.getFunction(unquote(name), arity) : null;
         if (function == null || !function.isExported()) {
           undefinedCallbacks.add(spec);
         }
@@ -77,6 +78,11 @@ public class ErlangUndefinedCallbackFunctionInspection extends ErlangInspectionB
       registerProblem(problemsHolder, behaviourRef, message,
                       new CreateAndExportFunctionsFix(undefinedCallbacks, file.getProject()));
     }
+  }
+
+  @NotNull
+  private static String unquote(@NotNull String callbackName) {
+    return StringUtil.unquoteString(callbackName, '\'');
   }
 
   private static class CreateAndExportFunctionsFix implements LocalQuickFix {
@@ -120,7 +126,7 @@ public class ErlangUndefinedCallbackFunctionInspection extends ErlangInspectionB
         assert spec != null;
         String name = ErlangPsiImplUtil.getCallbackSpecName(spec);
         int arity = ErlangPsiImplUtil.getCallbackSpecArity(spec);
-        if (name == null || file.getFunction(name, arity) != null) continue;
+        if (name == null || file.getFunction(unquote(name), arity) != null) continue;
 
         PsiElement lastChild = file.getLastChild();
         int textOffset = lastChild == null ? 0 : lastChild.getTextRange().getEndOffset();
@@ -138,7 +144,7 @@ public class ErlangUndefinedCallbackFunctionInspection extends ErlangInspectionB
         assert spec != null;
         String name = ErlangPsiImplUtil.getCallbackSpecName(spec);
         int arity = ErlangPsiImplUtil.getCallbackSpecArity(spec);
-        ErlangFunction function = name != null ? file.getFunction(name, arity) : null;
+        ErlangFunction function = name != null ? file.getFunction(unquote(name), arity) : null;
         if (function != null && !function.isExported()) {
           new ErlangExportFunctionFix(function).invoke(project, file, null, function, null);
         }
