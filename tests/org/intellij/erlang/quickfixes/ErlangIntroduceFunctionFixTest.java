@@ -55,10 +55,15 @@ public class ErlangIntroduceFunctionFixTest extends ErlangQuickFixTestBase {
   public void testReservedWordSpec()    { doTest("Create Function 'end'/0"); }
   public void testReservedWordFunExpression() { doTest("Create Function 'maybe'/0"); }
 
-  public void testApplyFixWithoutEditorExport() { doApplyFixWithoutEditorTest(new ErlangUnresolvedExportFunctionInspection()); }
-  public void testApplyFixWithoutEditorCall()   { doApplyFixWithoutEditorTest(new ErlangUnresolvedFunctionInspection()); }
+  public void testApplyFixWithoutEditorExport() {
+    doApplyFixWithoutEditorTest(new ErlangUnresolvedExportFunctionInspection(), "lll(_Arg0, _Arg1, _Arg2, _Arg3, _Arg4, _Arg5) ->");
+  }
 
-  private void doApplyFixWithoutEditorTest(LocalInspectionTool inspection) {
+  public void testApplyFixWithoutEditorCall() {
+    doApplyFixWithoutEditorTest(new ErlangUnresolvedFunctionInspection(), "lll(N, Aaaa, Ooo, Tuple, List, Init2) ->");
+  }
+
+  private void doApplyFixWithoutEditorTest(LocalInspectionTool inspection, String expectedHeader) {
     String testName = getTestName(true);
     myFixture.configureByFile(testName + ".erl");
     List<ProblemDescriptor> problems = ProgressManager.getInstance().runProcess(
@@ -74,7 +79,7 @@ public class ErlangIntroduceFunctionFixTest extends ErlangQuickFixTestBase {
     assertInstanceOf(fix, ErlangCreateFunctionQuickFix.class);
     WriteCommandAction.runWriteCommandAction(getProject(), () -> fix.applyFix(getProject(), descriptor));
     assertTrue(myFixture.getFile().getText(),
-               myFixture.getFile().getText().contains("lll(_Arg0, _Arg1, _Arg2, _Arg3, _Arg4, _Arg5) ->"));
+               myFixture.getFile().getText().contains(expectedHeader + "\n  " + ErlangCreateFunctionQuickFix.FUNCTION_BODY_DEFAULT_TEXT));
     assertEquals("Create Function lll/6", fix.getName());
   }
 }

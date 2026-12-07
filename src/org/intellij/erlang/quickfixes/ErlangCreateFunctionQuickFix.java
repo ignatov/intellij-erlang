@@ -23,9 +23,12 @@ import com.intellij.codeInsight.template.impl.ConstantNode;
 import com.intellij.codeInspection.LocalQuickFix;
 import com.intellij.codeInspection.ProblemDescriptor;
 import com.intellij.codeInspection.util.IntentionFamilyName;
+import com.intellij.openapi.editor.Document;
 import com.intellij.openapi.editor.Editor;
 import com.intellij.openapi.project.Project;
+import com.intellij.psi.PsiDocumentManager;
 import com.intellij.psi.PsiFile;
+import com.intellij.psi.codeStyle.CodeStyleManager;
 import com.intellij.util.IncorrectOperationException;
 import org.jetbrains.annotations.Nls;
 import org.jetbrains.annotations.NotNull;
@@ -52,6 +55,23 @@ public class ErlangCreateFunctionQuickFix implements IntentionAction, LocalQuick
 
   @Override
   public void applyFix(@NotNull Project project, @NotNull ProblemDescriptor problemDescriptor) {
+    PsiFile file = problemDescriptor.getPsiElement().getContainingFile();
+    PsiDocumentManager documentManager = PsiDocumentManager.getInstance(project);
+    Document document = file == null ? null : documentManager.getDocument(file);
+    if (document == null) return;
+    ErlangUsageCounters.countQuickFix(project, getClass());
+    String text = "\n\n" + myFunctionText.getName() + "(" + String.join(", ", myFunctionText.getArguments()) + ") ->\n" +
+                  FUNCTION_BODY_DEFAULT_TEXT;
+    documentManager.doPostponedOperationsAndUnblockDocument(document);
+    int textOffset = document.getTextLength();
+    document.insertString(textOffset, text);
+    documentManager.commitDocument(document);
+    CodeStyleManager.getInstance(project).reformatText(file, textOffset, textOffset + text.length());
+  }
+
+  @Override
+  public @NotNull String getName() {
+    return myFixMessage;
   }
 
   @Nls
