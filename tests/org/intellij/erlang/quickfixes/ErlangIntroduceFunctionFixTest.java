@@ -23,6 +23,7 @@ import com.intellij.codeInspection.QuickFix;
 import com.intellij.openapi.command.WriteCommandAction;
 import com.intellij.openapi.progress.EmptyProgressIndicator;
 import com.intellij.openapi.progress.ProgressManager;
+import com.intellij.openapi.util.text.StringUtil;
 import org.intellij.erlang.inspection.ErlangUnresolvedExportFunctionInspection;
 import org.intellij.erlang.inspection.ErlangUnresolvedFunctionInspection;
 
@@ -61,6 +62,23 @@ public class ErlangIntroduceFunctionFixTest extends ErlangQuickFixTestBase {
 
   public void testApplyFixWithoutEditorCall() {
     doApplyFixWithoutEditorTest(new ErlangUnresolvedFunctionInspection(), "lll(N, Aaaa, Ooo, Tuple, List, Init2) ->");
+  }
+
+  public void testApplyFixWithoutEditorTwoCalls() {
+    myFixture.configureByFile(getTestName(true) + ".erl");
+    List<ProblemDescriptor> problems = ProgressManager.getInstance().runProcess(
+      () -> new ErlangUnresolvedFunctionInspection().processFile(myFixture.getFile(), InspectionManager.getInstance(getProject())),
+      new EmptyProgressIndicator());
+    assertSize(2, problems);
+    WriteCommandAction.runWriteCommandAction(getProject(), () -> {
+      for (ProblemDescriptor descriptor : problems) {
+        @SuppressWarnings("unchecked")
+        QuickFix<ProblemDescriptor> fix = (QuickFix<ProblemDescriptor>) descriptor.getFixes()[0];
+        fix.applyFix(getProject(), descriptor);
+      }
+    });
+    String text = myFixture.getFile().getText();
+    assertEquals(text, 1, StringUtil.getOccurrenceCount(text, "h() ->"));
   }
 
   private void doApplyFixWithoutEditorTest(LocalInspectionTool inspection, String expectedHeader) {

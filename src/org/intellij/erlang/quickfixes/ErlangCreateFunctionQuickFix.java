@@ -30,8 +30,10 @@ import com.intellij.psi.PsiDocumentManager;
 import com.intellij.psi.PsiFile;
 import com.intellij.psi.codeStyle.CodeStyleManager;
 import com.intellij.util.IncorrectOperationException;
+import com.intellij.util.containers.ContainerUtil;
 import org.jetbrains.annotations.Nls;
 import org.jetbrains.annotations.NotNull;
+import org.intellij.erlang.psi.ErlangFile;
 import org.intellij.erlang.psi.impl.ErlangPsiImplUtil;
 import org.intellij.erlang.statistics.ErlangUsageCounters;
 
@@ -59,10 +61,16 @@ public class ErlangCreateFunctionQuickFix implements IntentionAction, LocalQuick
     PsiDocumentManager documentManager = PsiDocumentManager.getInstance(project);
     Document document = file == null ? null : documentManager.getDocument(file);
     if (document == null) return;
-    ErlangUsageCounters.countQuickFix(project, getClass());
-    String text = "\n\n" + myFunctionText.getName() + "(" + String.join(", ", myFunctionText.getArguments()) + ") ->\n" +
-                  FUNCTION_BODY_DEFAULT_TEXT;
+    String name = myFunctionText.getName();
+    List<String> arguments = myFunctionText.getArguments();
     documentManager.doPostponedOperationsAndUnblockDocument(document);
+    documentManager.commitDocument(document);
+    if (file instanceof ErlangFile erlangFile && ContainerUtil.exists(erlangFile.getFunctions(), f ->
+      f.getArity() == arguments.size() && name.equals(ErlangPsiImplUtil.toFunctionNameText(f.getName())))) {
+      return;
+    }
+    ErlangUsageCounters.countQuickFix(project, getClass());
+    String text = "\n\n" + name + "(" + String.join(", ", arguments) + ") ->\n" + FUNCTION_BODY_DEFAULT_TEXT;
     int textOffset = document.getTextLength();
     document.insertString(textOffset, text);
     documentManager.commitDocument(document);
