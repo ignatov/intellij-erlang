@@ -54,6 +54,19 @@ public class ErlangIncorrectModuleNameFixTest extends ErlangQuickFixTestBase {
     assertContainsElements(familyNames, "Rename module", "Rename containing file");
   }
 
+  public void testRenameModulePreview() { doPreviewTest("Rename module"); }
+  public void testRenameFilePreview() { doPreviewTest("Rename file"); }
+
+  private void doPreviewTest(String fixName) {
+    myFixture.configureByFile("renameModule.erl");
+    String textBefore = myFixture.getEditor().getDocument().getText();
+    IntentionAction action = ContainerUtil.getFirstItem(myFixture.filterAvailableIntentions(fixName));
+    assertNotNull(action);
+    myFixture.getIntentionPreviewText(action);
+    assertEquals("renameModule.erl", myFixture.getFile().getName());
+    assertEquals(textBefore, myFixture.getEditor().getDocument().getText());
+  }
+
   public void testNoProblemWithoutModuleName() {
     myFixture.configureByText("abc.erl", "-module().\n\nf() -> ok.\n");
     List<HighlightInfo> infos = myFixture.doHighlighting(HighlightSeverity.WARNING);
