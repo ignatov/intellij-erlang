@@ -45,4 +45,11 @@ public class Erlang18HighlightingTest extends ErlangHighlightingTestBase {
     enableUnresolvedMacroInspection();
     doTest();
   }
+
+  // issue 2053: OTP 24 and older have no predefined FEATURE_ENABLED(F), so an own 1-arity -define is no redefinition
+  public void testUnresolvedMacrosFeatureOwnDefineOneArityBefore25() {
+    ErlangMacroLayer.setModeForTests(ErlangMacroLayer.Mode.LAYER, getTestRootDisposable());
+    enableUnresolvedMacroInspection();
+    doTest();
+  }
 }
