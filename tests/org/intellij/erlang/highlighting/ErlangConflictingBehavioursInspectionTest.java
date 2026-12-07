@@ -39,6 +39,7 @@ public class ErlangConflictingBehavioursInspectionTest extends ErlangLightPlatfo
   public void testDuplicateBehaviourListedOnce()         { doTest("conflictingDuplicate.erl", "b1.erl", "b3.erl"); }
   public void testUnresolvedBehaviourSkipped()           { doTest("conflictingUnresolved.erl", "b1.erl", "b3.erl"); }
   public void testFileWithoutModuleAttribute()           { doTest("conflictingNoModule.erl", "b1.erl", "b3.erl"); }
+  public void testSharedOptionalCallbackNotExported()  { doTest("conflictingOptional.erl", "bOpt1.erl", "bOpt2.erl"); }
 
   private void doTest(String... files) {
     myFixture.configureByFiles(files);
