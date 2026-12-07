@@ -43,9 +43,10 @@ public abstract class ErlangRemoveFunctionFromImportFixBase extends ErlangQuickF
   @Override
   public void applyFix(@NotNull Project project, @NotNull ProblemDescriptor descriptor) {
     ErlangUsageCounters.countQuickFix(project, getClass());
-    String fullName = getSignature(descriptor.getPsiElement());
+    PsiElement element = descriptor.getPsiElement();
+    String fullName = getSignature(element);
     if (fullName != null) {
-      removeFunctionFromImport(getAttributesForProcessing(descriptor.getPsiElement()), fullName);
+      removeFunctionFromImport(getAttributesForProcessing(element), fullName, element);
     }
   }
 
@@ -55,8 +56,15 @@ public abstract class ErlangRemoveFunctionFromImportFixBase extends ErlangQuickF
   @NotNull
   protected abstract Collection<? extends ErlangAttribute> getAttributesForProcessing(@NotNull PsiElement descriptorElement);
 
-  private static void removeFunctionFromImport(@NotNull Collection<? extends ErlangAttribute> attributes,
-                                               @Nullable String name) {
+  protected boolean shouldRemove(@NotNull ErlangImportFunction function,
+                                 @NotNull String name,
+                                 @NotNull PsiElement descriptorElement) {
+    return ErlangPsiImplUtil.createFunctionPresentation(function).equals(name);
+  }
+
+  private void removeFunctionFromImport(@NotNull Collection<? extends ErlangAttribute> attributes,
+                                        @Nullable String name,
+                                        @NotNull PsiElement descriptorElement) {
     for (ErlangAttribute attribute : attributes) {
       ErlangImportDirective importDirective = attribute.getImportDirective();
       ErlangImportFunctions fns = importDirective != null && importDirective.getModuleRef() != null ? importDirective.getImportFunctions() : null;
@@ -64,8 +72,7 @@ public abstract class ErlangRemoveFunctionFromImportFixBase extends ErlangQuickF
       if (name == null || functions.isEmpty()) continue;
 
       for (int i = 0; i < functions.size(); ++i) {
-        String presentation = ErlangPsiImplUtil.createFunctionPresentation(functions.get(i));
-        if (presentation.equals(name)) {
+        if (shouldRemove(functions.get(i), name, descriptorElement)) {
           cutFunction(functions.get(i), i == functions.size() - 1);
         }
       }
@@ -120,6 +127,15 @@ public abstract class ErlangRemoveFunctionFromImportFixBase extends ErlangQuickF
     @Override
     protected Collection<? extends ErlangAttribute> getAttributesForProcessing(@NotNull PsiElement descriptorElement) {
       return ContainerUtil.createMaybeSingletonList(PsiTreeUtil.getParentOfType(descriptorElement, ErlangAttribute.class));
+    }
+  }
+
+  public static class ErlangRemoveDuplicateFromImportFix extends ErlangRemoveFunctionFromImportFix {
+    @Override
+    protected boolean shouldRemove(@NotNull ErlangImportFunction function,
+                                   @NotNull String name,
+                                   @NotNull PsiElement descriptorElement) {
+      return function == PsiTreeUtil.getParentOfType(descriptorElement, ErlangImportFunction.class, false);
     }
   }
 }

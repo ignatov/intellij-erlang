@@ -47,6 +47,7 @@ public class ErlangFunctionAlreadyImportedInspection extends ErlangInspectionBas
                                              @NotNull ProblemsHolder problemsHolder) {
     Set<String> justImported = new HashSet<>();
     LocalQuickFix fix = new ErlangRemoveFunctionFromImportFixBase.ErlangRemoveFunctionFromImportFix();
+    LocalQuickFix duplicateFix = new ErlangRemoveFunctionFromImportFixBase.ErlangRemoveDuplicateFromImportFix();
     ProblemHighlightType severity = ProblemHighlightType.GENERIC_ERROR_OR_WARNING;
     for (ErlangImportFunction f : importFunctions.getImportFunctionList()) {
       String functionPresentation = ErlangPsiImplUtil.createFunctionPresentation(f);
@@ -56,7 +57,8 @@ public class ErlangFunctionAlreadyImportedInspection extends ErlangInspectionBas
       }
       if (justImported.contains(functionPresentation)) {
         String text = "Duplicate import of function '" + functionPresentation + "'";
-        problemsHolder.registerProblem(f, text, ProblemHighlightType.WEAK_WARNING, fix);
+        LocalQuickFix[] fixes = alreadyImported.containsKey(functionPresentation) ? LocalQuickFix.EMPTY_ARRAY : new LocalQuickFix[]{duplicateFix};
+        problemsHolder.registerProblem(f, text, ProblemHighlightType.WEAK_WARNING, fixes);
       }
       justImported.add(functionPresentation);
     }
