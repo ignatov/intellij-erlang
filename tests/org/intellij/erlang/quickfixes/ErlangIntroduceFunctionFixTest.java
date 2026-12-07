@@ -16,8 +16,18 @@
 
 package org.intellij.erlang.quickfixes;
 
+import com.intellij.codeInspection.InspectionManager;
+import com.intellij.codeInspection.LocalInspectionTool;
+import com.intellij.codeInspection.ProblemDescriptor;
+import com.intellij.codeInspection.QuickFix;
+import com.intellij.openapi.command.WriteCommandAction;
+import com.intellij.openapi.progress.EmptyProgressIndicator;
+import com.intellij.openapi.progress.ProgressManager;
+import com.intellij.openapi.util.text.StringUtil;
 import org.intellij.erlang.inspection.ErlangUnresolvedExportFunctionInspection;
 import org.intellij.erlang.inspection.ErlangUnresolvedFunctionInspection;
+
+import java.util.List;
 
 public class ErlangIntroduceFunctionFixTest extends ErlangQuickFixTestBase {
   @SuppressWarnings("unchecked")
@@ -45,4 +55,49 @@ public class ErlangIntroduceFunctionFixTest extends ErlangQuickFixTestBase {
   public void testReservedWordCall()    { doTest("Create Function 'case'/0"); }
   public void testReservedWordSpec()    { doTest("Create Function 'end'/0"); }
   public void testReservedWordFunExpression() { doTest("Create Function 'maybe'/0"); }
+
+  public void testApplyFixWithoutEditorExport() {
+    doApplyFixWithoutEditorTest(new ErlangUnresolvedExportFunctionInspection(), "lll(_Arg0, _Arg1, _Arg2, _Arg3, _Arg4, _Arg5) ->");
+  }
+
+  public void testApplyFixWithoutEditorCall() {
+    doApplyFixWithoutEditorTest(new ErlangUnresolvedFunctionInspection(), "lll(N, Aaaa, Ooo, Tuple, List, Init2) ->");
+  }
+
+  public void testApplyFixWithoutEditorTwoCalls() {
+    myFixture.configureByFile(getTestName(true) + ".erl");
+    List<ProblemDescriptor> problems = ProgressManager.getInstance().runProcess(
+      () -> new ErlangUnresolvedFunctionInspection().processFile(myFixture.getFile(), InspectionManager.getInstance(getProject())),
+      new EmptyProgressIndicator());
+    assertSize(2, problems);
+    WriteCommandAction.runWriteCommandAction(getProject(), () -> {
+      for (ProblemDescriptor descriptor : problems) {
+        @SuppressWarnings("unchecked")
+        QuickFix<ProblemDescriptor> fix = (QuickFix<ProblemDescriptor>) descriptor.getFixes()[0];
+        fix.applyFix(getProject(), descriptor);
+      }
+    });
+    String text = myFixture.getFile().getText();
+    assertEquals(text, 1, StringUtil.getOccurrenceCount(text, "h() ->"));
+  }
+
+  private void doApplyFixWithoutEditorTest(LocalInspectionTool inspection, String expectedHeader) {
+    String testName = getTestName(true);
+    myFixture.configureByFile(testName + ".erl");
+    List<ProblemDescriptor> problems = ProgressManager.getInstance().runProcess(
+      () -> inspection.processFile(myFixture.getFile(), InspectionManager.getInstance(getProject())),
+      new EmptyProgressIndicator());
+    assertSize(1, problems);
+    ProblemDescriptor descriptor = problems.get(0);
+    QuickFix<?>[] fixes = descriptor.getFixes();
+    assertNotNull(fixes);
+    assertSize(1, fixes);
+    @SuppressWarnings("unchecked")
+    QuickFix<ProblemDescriptor> fix = (QuickFix<ProblemDescriptor>) fixes[0];
+    assertInstanceOf(fix, ErlangCreateFunctionQuickFix.class);
+    WriteCommandAction.runWriteCommandAction(getProject(), () -> fix.applyFix(getProject(), descriptor));
+    assertTrue(myFixture.getFile().getText(),
+               myFixture.getFile().getText().contains(expectedHeader + "\n  " + ErlangCreateFunctionQuickFix.FUNCTION_BODY_DEFAULT_TEXT));
+    assertEquals("Create Function lll/6", fix.getName());
+  }
 }
