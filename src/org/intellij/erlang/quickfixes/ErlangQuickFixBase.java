@@ -19,7 +19,6 @@ package org.intellij.erlang.quickfixes;
 import com.intellij.codeInspection.LocalQuickFix;
 import com.intellij.lang.ASTNode;
 import com.intellij.psi.PsiElement;
-import com.intellij.psi.util.PsiTreeUtil;
 import org.intellij.erlang.ErlangTypes;
 import org.intellij.erlang.psi.*;
 import org.jetbrains.annotations.NotNull;
@@ -28,10 +27,22 @@ import org.jetbrains.annotations.Nullable;
 public abstract class ErlangQuickFixBase implements LocalQuickFix {
   @Nullable
   static ErlangCompositeElement getAnchorElement(@Nullable ErlangFile file) {
-    return PsiTreeUtil.getChildOfAnyType(
-      file,
-      ErlangRecordDefinition.class, ErlangFunction.class, ErlangSpecification.class,
-      ErlangTypeDefinition.class, ErlangMacrosDefinition.class);
+    if (file == null) return null;
+    for (PsiElement child = file.getFirstChild(); child != null; child = child.getNextSibling()) {
+      if (child instanceof ErlangRecordDefinition || child instanceof ErlangFunction ||
+          child instanceof ErlangTypeDefinition || child instanceof ErlangMacrosDefinition ||
+          isSpecOrCallback(file, child)) {
+        return (ErlangCompositeElement) child;
+      }
+    }
+    return null;
+  }
+
+  // a -spec or a -callback is nested in an attribute, which is the child of the file
+  private static boolean isSpecOrCallback(@NotNull ErlangFile file, @NotNull PsiElement element) {
+    return element instanceof ErlangAttribute attribute &&
+           (attribute.getSpecification() != null || attribute.getCallbackSpec() != null) &&
+           !ErlangExportFunctionFix.isInConditionalBlock(file, attribute.getTextRange().getStartOffset());
   }
 
   @NotNull

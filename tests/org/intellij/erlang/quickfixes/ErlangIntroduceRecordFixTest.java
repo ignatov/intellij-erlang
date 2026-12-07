@@ -42,4 +42,8 @@ public class ErlangIntroduceRecordFixTest extends ErlangQuickFixTestBase {
   public void testAloneMacro()               { doIntroduceRecordTest(); }
   public void testReservedWordName()         { doIntroduceRecordTest(); }
   public void testVariableName()             { doIntroduceRecordTest(); }
+  public void testUsedInSpecOfFirstFunction() { doIntroduceRecordTest(); }
+  public void testUsedInBodyOfFunctionWithSpec() { doIntroduceRecordTest(); }
+  public void testUsedInCallback()           { doIntroduceRecordTest(); }
+  public void testSpecInConditionalBlock()   { doIntroduceRecordTest(); }
 }

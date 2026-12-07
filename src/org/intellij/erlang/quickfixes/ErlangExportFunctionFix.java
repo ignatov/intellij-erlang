@@ -344,7 +344,7 @@ public class ErlangExportFunctionFix extends LocalQuickFixAndIntentionActionOnPs
     return first != null ? first.getTextRange().getStartOffset() : Integer.MAX_VALUE;
   }
 
-  private static boolean isInConditionalBlock(@NotNull ErlangFile file, int offset) {
+  static boolean isInConditionalBlock(@NotNull ErlangFile file, int offset) {
     var depth = 0;
     for (ErlangAttribute attribute : file.getAttributes()) {
       if (attribute.getTextRange().getStartOffset() >= offset) break;
