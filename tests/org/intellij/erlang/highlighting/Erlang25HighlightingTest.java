@@ -280,6 +280,55 @@ public class Erlang25HighlightingTest extends ErlangHighlightingTestBase {
     doTest();
   }
 
+  // issue 2050: the -undef comes after every expansion of the body, so the predefined ?FEATURE_ENABLED(F) is still there
+  public void testUnresolvedMacrosFeatureOwnDefineInDefineBodyUndefAfter() {
+    ErlangMacroLayer.setModeForTests(ErlangMacroLayer.Mode.LAYER, getTestRootDisposable());
+    enableUnresolvedMacroInspection();
+    doTest();
+  }
+
+  // issue 2050: the -undef comes before every expansion of the body, so the predefined ?FEATURE_ENABLED(F) is gone
+  public void testUnresolvedMacrosFeatureOwnDefineInDefineBodyUndefBefore() {
+    ErlangMacroLayer.setModeForTests(ErlangMacroLayer.Mode.LAYER, getTestRootDisposable());
+    enableUnresolvedMacroInspection();
+    doTest();
+  }
+
+  // issue 2050: the body is expanded after the -undef, where the predefined ?FEATURE_ENABLED(F) is gone
+  public void testUnresolvedMacrosFeatureOwnDefineInDefineBodyUndefThenUse() {
+    ErlangMacroLayer.setModeForTests(ErlangMacroLayer.Mode.LAYER, getTestRootDisposable());
+    enableUnresolvedMacroInspection();
+    doTest();
+  }
+
+  // issue 2050: the body is expanded before and after the -undef, where the predefined ?FEATURE_ENABLED(F) is gone
+  public void testUnresolvedMacrosFeatureOwnDefineInDefineBodyUseUndefUse() {
+    ErlangMacroLayer.setModeForTests(ErlangMacroLayer.Mode.LAYER, getTestRootDisposable());
+    enableUnresolvedMacroInspection();
+    doTest();
+  }
+
+  // issue 2050: the body is expanded after the -undef through another macro, where the predefined ?FEATURE_ENABLED(F) is gone
+  public void testUnresolvedMacrosFeatureOwnDefineInDefineBodyUseThroughMacro() {
+    ErlangMacroLayer.setModeForTests(ErlangMacroLayer.Mode.LAYER, getTestRootDisposable());
+    enableUnresolvedMacroInspection();
+    doTest();
+  }
+
+  // issue 2050: a macro that uses the body is never used after the -undef
+  public void testUnresolvedMacrosFeatureOwnDefineInDefineBodyUnusedMacro() {
+    ErlangMacroLayer.setModeForTests(ErlangMacroLayer.Mode.LAYER, getTestRootDisposable());
+    enableUnresolvedMacroInspection();
+    doTest();
+  }
+
+  // issue 2050: the only expansion after the -undef is in a conditional, so the error is not certain
+  public void testUnresolvedMacrosFeatureOwnDefineInDefineBodyUseInConditional() {
+    ErlangMacroLayer.setModeForTests(ErlangMacroLayer.Mode.LAYER, getTestRootDisposable());
+    enableUnresolvedMacroInspection();
+    doTest();
+  }
+
   // issue 1564
   public void testUnresolvedMacrosFeatureOwnDefineOneArgument() {
     ErlangMacroLayer.setModeForTests(ErlangMacroLayer.Mode.LAYER, getTestRootDisposable());
