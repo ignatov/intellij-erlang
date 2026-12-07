@@ -510,6 +510,25 @@ public class ErlangHighlightingTest extends ErlangHighlightingTestBase {
     myFixture.checkHighlighting();
   }
 
+  // issue 2046: with -define(MOD, other), ?MOD:t() is the type t of other, also without the macro layer
+  public void testOtherMacroQualifiedTypeResolvesToOtherModuleWithoutMacroLayer() {
+    ErlangMacroLayer.setModeForTests(ErlangMacroLayer.Mode.OFF, getTestRootDisposable());
+    myFixture.addFileToProject("other.erl", "-module(other).\n-export_type([t/0]).\n-type t() :: atom().\n");
+    myFixture.configureByText("own.erl", """
+      -module(own).
+      -export_type([u/0]).
+      -define(MOD, other).
+      -type u() :: ?MOD:t().""");
+    ErlangTypeRef ref = null;
+    for (ErlangTypeRef r : PsiTreeUtil.findChildrenOfType(myFixture.getFile(), ErlangTypeRef.class)) {
+      if (r.getParent().getText().equals("?MOD:t()")) ref = r;
+    }
+    assertNotNull(ref);
+    PsiElement resolved = ref.getReference().resolve();
+    assertInstanceOf(resolved, ErlangTypeDefinition.class);
+    assertEquals("other.erl", resolved.getContainingFile().getName());
+  }
+
   // issue 1554: a bare atom in a type is not a use of the type with the same name
   public void testAtomInTypeIsNotUseOfType() {
     myFixture.enableInspections(ErlangUnusedTypeInspection.class);
