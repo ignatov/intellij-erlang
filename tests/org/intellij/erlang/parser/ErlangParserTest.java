@@ -361,6 +361,18 @@ public class ErlangParserTest extends ErlangParserTestBase {
     assertEmpty("Parsed with a syntax error", rejected);
   }
 
+  // #2042: erlc accepts a macro with arguments as the module of a remote type.
+  public void testArgumentMacroQualifiedType() {
+    String[] types = {"?M(1):t()", "?M(1):t(integer())", "?Z():t()"};
+    List<String> rejected = new ArrayList<>();
+    for (String type : types) {
+      PsiFile file = parseText("-module(t).\n-define(M(X), t).\n-define(Z(), t).\n-type t() :: ok.\n-type t(X) :: X.\n" +
+                               "-type a() :: " + type + ".\n");
+      if (PsiTreeUtil.hasErrorElements(file)) rejected.add(type);
+    }
+    assertEmpty("Parsed with a syntax error", rejected);
+  }
+
   public void testEmptyParenthesesAsCallArgument() {
     assertHasSyntaxError("-module(t).\nf() -> g(()).\n");
   }

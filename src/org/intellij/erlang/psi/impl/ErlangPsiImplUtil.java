@@ -493,8 +493,14 @@ public class ErlangPsiImplUtil {
   }
 
   static boolean isModule(@Nullable ErlangModuleRef moduleReference) {
-    if (moduleReference == null) return false;
-    return moduleReference.getQAtom().getText().equals("?MODULE");
+    return moduleReference != null && isModuleMacro(moduleReference.getQAtom());
+  }
+
+  /** {@code ?MODULE} or its quoted spelling {@code ?'MODULE'}, which epp also expands to the module name. */
+  private static boolean isModuleMacro(@NotNull ErlangQAtom atom) {
+    ErlangMacros macros = atom.getMacros();
+    ErlangMacrosName name = macros != null ? macros.getMacrosName() : null;
+    return name != null && "MODULE".equals(StringUtil.unquoteString(name.getText(), '\''));
   }
 
   @NotNull
@@ -1067,7 +1073,7 @@ public class ErlangPsiImplUtil {
   /** The module that the qualifier of {@code module:} names: {@code ?MODULE} is the module of its own file. */
   @NotNull
   public static String getQualifierModuleName(@NotNull ErlangQAtom moduleAtom) {
-    if (moduleAtom.getMacros() != null && moduleAtom.getText().equals("?MODULE")) {
+    if (isModuleMacro(moduleAtom)) {
       ErlangModule module = moduleAtom.getContainingFile() instanceof ErlangFile file ? file.getModule() : null;
       if (module != null) return module.getName();
     }
