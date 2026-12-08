@@ -1279,6 +1279,41 @@ public class ErlangCompletionTest extends ErlangCompletionTestBase {
                 CheckType.EQUALS, "B4", "B3", "g");
   }
 
+  // issue 2112: a variable bound to a macro use has the type of the macro's value
+  public void testSmartAtomMacroUse() {
+    doSmartTest("""
+                  -define(TIMEOUT, 5000).
+                  -define(SERVER, ?MODULE).
+                  -define(MODE, normal).
+                  -spec g(A :: atom()) -> integer().
+                  g(A) -> 1.
+                  foo() ->
+                      O = ok,
+                      M = ?MODULE,
+                      S = ?SERVER,
+                      N = ?MODE,
+                      T = ?TIMEOUT,
+                      g(<caret>);""",
+                CheckType.EQUALS, "O", "M", "S", "N");
+  }
+
+  public void testSmartAtomMacroDefinedInBothBranches() {
+    doSmartTest("""
+                  -ifdef(debug).
+                  -define(LEVEL, debug).
+                  -else.
+                  -define(LEVEL, info).
+                  -endif.
+                  -spec g(A :: atom()) -> integer().
+                  g(A) -> 1.
+                  foo() ->
+                      O = ok,
+                      P = pp,
+                      L = ?LEVEL,
+                      g(<caret>);""",
+                CheckType.EQUALS, "O", "P", "L");
+  }
+
   public void testSmartIntegerConstrainedWithWhen() {
     doSmartTest("""
                   -spec g(A) -> integer() when A :: integer().

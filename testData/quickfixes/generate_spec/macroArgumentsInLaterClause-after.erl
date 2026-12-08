@@ -1,5 +1,5 @@
 -define(TWO, a, b).
 
--spec foo(atom(), atom()) -> atom().
+-spec foo(any(), atom()) -> atom().
 foo(x, y) -> ok;
 foo(?TWO) -> error.
