@@ -16,28 +16,48 @@
 
 package org.intellij.erlang.quickfixes;
 
+import com.intellij.codeInsight.intention.preview.IntentionPreviewInfo;
+import com.intellij.codeInspection.InspectionManager;
+import com.intellij.codeInspection.ProblemDescriptor;
+import com.intellij.codeInspection.ProblemHighlightType;
 import com.intellij.openapi.application.ApplicationManager;
+import com.intellij.openapi.application.WriteAction;
+import com.intellij.openapi.command.WriteCommandAction;
+import com.intellij.openapi.fileEditor.FileEditorManager;
 import com.intellij.openapi.projectRoots.Sdk;
 import com.intellij.openapi.ui.popup.ListPopup;
 import com.intellij.openapi.ui.popup.ListPopupStep;
+import com.intellij.openapi.util.Ref;
 import com.intellij.openapi.vfs.VirtualFile;
+import com.intellij.openapi.vfs.VirtualFileManager;
+import com.intellij.psi.PsiElement;
+import com.intellij.psi.PsiFile;
+import com.intellij.psi.util.PsiTreeUtil;
 import com.intellij.testFramework.LightProjectDescriptor;
 import com.intellij.testFramework.fixtures.DefaultLightProjectDescriptor;
 import com.intellij.testFramework.PlatformTestUtil;
+import com.intellij.testFramework.PsiTestUtil;
+import com.intellij.testFramework.VfsTestUtil;
 import com.intellij.util.containers.ContainerUtil;
 import com.intellij.ui.UiInterceptors;
 import org.intellij.erlang.facet.ErlangFacet;
+import org.intellij.erlang.icons.ErlangIcons;
 import org.intellij.erlang.inspection.ErlangUnresolvedIncludeInspection;
 import org.intellij.erlang.inspection.ErlangUnresolvedIncludeLibInspection;
+import org.intellij.erlang.psi.ErlangIncludeString;
 import org.intellij.erlang.roots.ErlangIncludeDirectoryUtil;
 import org.intellij.erlang.sdk.ErlangSdkRelease;
 import org.intellij.erlang.sdk.ErlangSdkType;
 import org.intellij.erlang.utils.ErlangLightPlatformCodeInsightFixtureTestCase;
 
+import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
 
 public class ErlangFindIncludeQuickFixTest extends ErlangLightPlatformCodeInsightFixtureTestCase {
+  private static final String TEST_ERL = "-module(test).\n\n-include(\"inc.hrl\").\n";
+  private static final String INC_HRL = "% dummy header file\n";
+
   @Override
   protected String getTestDataPath() {
     return "testData/quickfixes/find_include/" + getTestName(true) + "/";
@@ -82,6 +102,183 @@ public class ErlangFindIncludeQuickFixTest extends ErlangLightPlatformCodeInsigh
 
   public void testHeaderOutsideModule() {
     doNothingOfferedTest("test.erl");
+  }
+
+  public void testPopupStep() {
+    ListPopupStep<Object> step = launchFindIncludeStep("test.erl", "inc/inc.hrl");
+    Object item = assertOneElement(step.getValues());
+    assertEquals("inc/inc.hrl", step.getTextFor(item));
+    assertSame(ErlangIcons.HEADER, step.getIconFor(item));
+    assertEquals("Files to Include", step.getTitle());
+    assertTrue(step.isSelectable(item));
+    assertNull(step.getSeparatorAbove(item));
+    assertEquals(0, step.getDefaultOptionIndex());
+    assertFalse(step.hasSubstep(item));
+    assertFalse(step.isMnemonicsNavigationEnabled());
+    assertNull(step.getMnemonicNavigationFilter());
+    assertFalse(step.isSpeedSearchEnabled());
+    assertNull(step.getSpeedSearchFilter());
+    assertFalse(step.isAutoSelectionEnabled());
+    assertNull(step.getFinalRunnable());
+    step.canceled();
+    assertEmpty(ErlangIncludeDirectoryUtil.getIncludeDirectories(myFixture.getModule()));
+    myFixture.checkResultByFile("test.erl");
+  }
+
+  public void testIncludedErlFile() {
+    ListPopupStep<Object> step = launchFindIncludeStep("test.erl", "inc/defs.erl");
+    Object item = assertOneElement(step.getValues());
+    assertEquals("inc/defs.erl", step.getTextFor(item));
+    assertSame(ErlangIcons.FILE, step.getIconFor(item));
+    step.onChosen(item, true);
+    VirtualFile includeDirectory = assertOneElement(ErlangIncludeDirectoryUtil.getIncludeDirectories(myFixture.getModule()));
+    assertTrue(includeDirectory.getPath(), includeDirectory.getPath().endsWith("/inc"));
+    myFixture.checkResultByFile("test.erl");
+  }
+
+  public void testTwoHeaders() {
+    List<String> offered = launchFindInclude("test.erl", "b/inc.hrl", "a/inc.hrl");
+    assertEquals(List.of("a/inc.hrl", "b/inc.hrl"), offered);
+    VirtualFile includeDirectory = assertOneElement(ErlangIncludeDirectoryUtil.getIncludeDirectories(myFixture.getModule()));
+    assertTrue(includeDirectory.getPath(), includeDirectory.getPath().endsWith("/a"));
+  }
+
+  public void testNotErlangFile() {
+    doNothingOfferedTest("test.erl", "inc/inc.txt");
+  }
+
+  public void testIncludeLibOutsideContent() {
+    doNothingOfferedTest("test.erl", "inc.hrl");
+  }
+
+  public void testHeaderOutsideProjectDirectory() throws IOException {
+    myFixture.configureByText("test.erl", TEST_ERL.replace("inc.hrl", "inc.hrl<caret>"));
+    VirtualFile tempRoot = VirtualFileManager.getInstance().findFileByUrl("temp:///");
+    assertNotNull(tempRoot);
+    VirtualFile outside = VfsTestUtil.createDir(tempRoot, "outsideProjectDir");
+    try {
+      VfsTestUtil.createFile(outside, "inc/inc.hrl", INC_HRL);
+      PsiTestUtil.addContentRoot(myFixture.getModule(), outside);
+      try {
+        ListPopupStep<Object> step = launchStep();
+        Object item = assertOneElement(step.getValues());
+        assertEquals("/outsideProjectDir/inc/inc.hrl", step.getTextFor(item));
+      }
+      finally {
+        PsiTestUtil.removeContentEntry(myFixture.getModule(), outside);
+      }
+    }
+    finally {
+      WriteAction.runAndWait(() -> outside.delete(this));
+    }
+  }
+
+  public void testHeaderDeletedBeforeChoice() throws IOException {
+    ListPopupStep<Object> step = launchFindIncludeStep("test.erl", "inc/inc.hrl");
+    Object item = assertOneElement(step.getValues());
+    VirtualFile header = myFixture.findFileInTempDir("inc/inc.hrl");
+    WriteAction.runAndWait(() -> header.delete(this));
+    step.onChosen(item, true);
+    assertEmpty(ErlangIncludeDirectoryUtil.getIncludeDirectories(myFixture.getModule()));
+    myFixture.checkResultByFile("test.erl");
+  }
+
+  public void testEditorClosedBeforePopup() {
+    myFixture.configureByFiles("test.erl", "inc/inc.hrl");
+    ProblemDescriptor descriptor = createDescriptor(myFixture.getFile());
+    List<String> offered = interceptPopups();
+    VirtualFile test = myFixture.getFile().getVirtualFile();
+    ApplicationManager.getApplication().invokeLater(() -> FileEditorManager.getInstance(getProject()).closeFile(test));
+    new ErlangFindIncludeQuickFix(true).applyFix(getProject(), descriptor);
+    PlatformTestUtil.dispatchAllEventsInIdeEventQueue();
+    assertEmpty(offered);
+    assertEmpty(ErlangIncludeDirectoryUtil.getIncludeDirectories(myFixture.getModule()));
+  }
+
+  public void testNoEditor() {
+    myFixture.addFileToProject("inc/inc.hrl", INC_HRL);
+    PsiFile file = myFixture.addFileToProject("test.erl", TEST_ERL);
+    assertNothingHappens(createDescriptor(file));
+  }
+
+  public void testNoModule() throws IOException {
+    VirtualFile tempRoot = VirtualFileManager.getInstance().findFileByUrl("temp:///");
+    assertNotNull(tempRoot);
+    VirtualFile outside = VfsTestUtil.createDir(tempRoot, "outsideModule");
+    try {
+      VfsTestUtil.createFile(outside, "inc/inc.hrl", INC_HRL);
+      VirtualFile test = VfsTestUtil.createFile(outside, "test.erl", TEST_ERL);
+      myFixture.openFileInEditor(test);
+      assertNothingHappens(createDescriptor(myFixture.getFile()));
+    }
+    finally {
+      WriteAction.runAndWait(() -> outside.delete(this));
+    }
+  }
+
+  public void testElementDeleted() {
+    myFixture.addFileToProject("inc/inc.hrl", INC_HRL);
+    myFixture.configureByText("test.erl", TEST_ERL);
+    ProblemDescriptor descriptor = createDescriptor(myFixture.getFile());
+    PsiElement include = descriptor.getPsiElement().getParent();
+    WriteCommandAction.runWriteCommandAction(getProject(), include::delete);
+    assertNull(descriptor.getPsiElement());
+    assertNothingHappens(descriptor);
+  }
+
+  public void testPreview() {
+    myFixture.addFileToProject("inc/inc.hrl", INC_HRL);
+    myFixture.configureByText("test.erl", TEST_ERL);
+    ProblemDescriptor descriptor = createDescriptor(myFixture.getFile());
+    assertSame(IntentionPreviewInfo.EMPTY, new ErlangFindIncludeQuickFix(true).generatePreview(getProject(), descriptor));
+    assertSame(IntentionPreviewInfo.EMPTY, new ErlangFindIncludeQuickFix(false).generatePreview(getProject(), descriptor));
+  }
+
+  private ProblemDescriptor createDescriptor(PsiFile file) {
+    ErlangIncludeString includeString = PsiTreeUtil.findChildOfType(file, ErlangIncludeString.class);
+    assertNotNull(includeString);
+    return InspectionManager.getInstance(getProject()).createProblemDescriptor(
+      includeString, "Unresolved include: file not found", new ErlangFindIncludeQuickFix(true),
+      ProblemHighlightType.GENERIC_ERROR_OR_WARNING, true);
+  }
+
+  private void assertNothingHappens(ProblemDescriptor descriptor) {
+    List<String> offered = interceptPopups();
+    new ErlangFindIncludeQuickFix(true).applyFix(getProject(), descriptor);
+    PlatformTestUtil.dispatchAllEventsInIdeEventQueue();
+    assertEmpty(offered);
+    assertEmpty(ErlangIncludeDirectoryUtil.getIncludeDirectories(myFixture.getModule()));
+  }
+
+  private List<String> interceptPopups() {
+    List<String> offered = new ArrayList<>();
+    UiInterceptors.registerPossible(getTestRootDisposable(), new UiInterceptors.UiInterceptor<>(ListPopup.class) {
+      @Override
+      protected void doIntercept(ListPopup popup) {
+        offered.add(popup.getListStep().getTitle());
+      }
+    });
+    return offered;
+  }
+
+  private ListPopupStep<Object> launchFindIncludeStep(String... files) {
+    myFixture.configureByFiles(files);
+    return launchStep();
+  }
+
+  private ListPopupStep<Object> launchStep() {
+    Ref<ListPopupStep<Object>> stepRef = Ref.create();
+    UiInterceptors.registerPossible(getTestRootDisposable(), new UiInterceptors.UiInterceptor<>(ListPopup.class) {
+      @Override
+      protected void doIntercept(ListPopup popup) {
+        //noinspection unchecked
+        stepRef.set((ListPopupStep<Object>) popup.getListStep());
+      }
+    });
+    launchIntention("Find include");
+    PlatformTestUtil.dispatchAllEventsInIdeEventQueue();
+    assertNotNull("no popup was shown", stepRef.get());
+    return stepRef.get();
   }
 
   private void doNothingOfferedTest(String... files) {
