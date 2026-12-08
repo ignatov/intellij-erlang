@@ -1212,6 +1212,17 @@ public class ErlangCompletionTest extends ErlangCompletionTestBase {
     doTestVariantsInner(CompletionType.BASIC, 1, CheckType.INCLUDES, "testapp/");
   }
 
+  public void testIncludeCompletionBeforeOpeningQuote() {
+    myFixture.addFileToProject("x.hrl", "");
+    myFixture.configureByText("m.erl", "-module(m).\n-include(<caret>\"x.hrl\").\n");
+    myFixture.completeBasic();
+  }
+
+  public void testIncludeLibCompletionBeforeOpeningQuote() {
+    myFixture.configureByText("m.erl", "-module(m).\n-include_lib(<caret>\"kernel/include/file.hrl\").\n");
+    myFixture.completeBasic();
+  }
+
   public void testSmartInteger() {
     doSmartTest("""
                   -spec g(A :: integer()) -> integer().
