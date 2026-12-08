@@ -16,6 +16,8 @@
 
 package org.intellij.erlang.quickfixes;
 
+import com.intellij.codeInsight.daemon.impl.HighlightInfo;
+import com.intellij.util.containers.ContainerUtil;
 import org.intellij.erlang.inspection.ErlangUnresolvedRecordInspection;
 
 public class ErlangIntroduceRecordFixTest extends ErlangQuickFixTestBase {
@@ -50,6 +52,18 @@ public class ErlangIntroduceRecordFixTest extends ErlangQuickFixTestBase {
   // a record of the current file cannot resolve #nosuch:rec, and -record(nosuch:rec, {a}). is not valid Erlang (#2082)
   public void testQualifiedRecord() {
     myFixture.configureByFile(getTestName(true) + ".erl");
+    assertEmpty(myFixture.filterAvailableIntentions("Introduce new record"));
+  }
+
+  public void testQualifiedRecordInSpec() {
+    myFixture.configureByText("a.erl", """
+      -module(a).
+      -export([f/0]).
+      -spec f() -> #nosuch:re<caret>c{}.
+      f() -> ok.
+      """);
+    assertNotNull(ContainerUtil.find(myFixture.doHighlighting(),
+                                     (HighlightInfo info) -> "Unresolved record 'nosuch:rec'".equals(info.getDescription())));
     assertEmpty(myFixture.filterAvailableIntentions("Introduce new record"));
   }
 }
