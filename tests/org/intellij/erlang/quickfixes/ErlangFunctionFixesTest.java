@@ -85,6 +85,7 @@ public class ErlangFunctionFixesTest extends ErlangQuickFixTestBase {
   public void testMacroAndFunctionInSameIfdef()      { doTest("Export function"); }
   public void testMacroDefinedInIfdefAndElse()       { doTest("Export function"); }
   public void testSpecInConditionalBlock()           { doTest("Export function"); }
+  public void testFirstFunctionHasComment()          { doTest("Export function"); }
 
   public void testMacroDefinedAfterFunction() {
     myFixture.configureByFile("macroDefinedAfterFunction.erl");

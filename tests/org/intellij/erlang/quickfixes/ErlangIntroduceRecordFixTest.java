@@ -16,7 +16,9 @@
 
 package org.intellij.erlang.quickfixes;
 
+import org.intellij.erlang.documentation.ErlangDocumentationProvider;
 import org.intellij.erlang.inspection.ErlangUnresolvedRecordInspection;
+import org.intellij.erlang.psi.ErlangFile;
 
 public class ErlangIntroduceRecordFixTest extends ErlangQuickFixTestBase {
 
@@ -47,4 +49,14 @@ public class ErlangIntroduceRecordFixTest extends ErlangQuickFixTestBase {
   public void testUsedInCallback()           { doIntroduceRecordTest(); }
   public void testSpecInConditionalBlock()   { doIntroduceRecordTest(); }
   public void testFirstFunctionHasComment()  { doIntroduceRecordTest(); }
+  public void testCommentRightBelowModule()  { doIntroduceRecordTest(); }
+  public void testCommentSeparatedByEmptyLine() { doIntroduceRecordTest(); }
+  public void testTrailingCommentAboveFirstFunction() { doIntroduceRecordTest(); }
+
+  public void testFirstFunctionKeepsDocComment() {
+    doTest("Introduce new record", "firstFunctionHasComment");
+    var function = ((ErlangFile) myFixture.getFile()).getFunctions().getFirst();
+    String doc = new ErlangDocumentationProvider().generateDoc(function, null);
+    assertTrue(doc, doc.contains("Starts it."));
+  }
 }
