@@ -448,6 +448,55 @@ public class ErlangDebuggerNodeTest extends ErlangLightPlatformCodeInsightFixtur
     }
   }
 
+  // #2121: a breakpoint in handle_call/3 binds From = {Pid, [alias|Ref]}, the From of gen_server:call on OTP 24 and
+  // later. erl 27 encodes term_to_binary({self(), [alias|alias()]}) as below (without the version tag 131): the
+  // reference has 5 ids (NEWER_REFERENCE_EXT, tag 90). The snapshot must reach the IDE.
+  public void testBreakpointWithGenServerCallFromIsDelivered() throws Exception {
+    byte[] from = bytes(104, 2, 88, 119, 13, 110, 111, 110, 111, 100, 101, 64, 110, 111, 104, 111, 115, 116, 0, 0, 0, 10, 0, 0,
+                        0, 0, 0, 0, 0, 0, 108, 0, 0, 0, 1, 119, 5, 97, 108, 105, 97, 115, 90, 0, 5, 119, 13, 110, 111, 110, 111,
+                        100, 101, 64, 110, 111, 104, 111, 115, 116, 0, 0, 0, 0, 0, 2, 194, 117, 175, 237, 0, 4, 147, 1, 254, 205,
+                        0, 0, 5, 3, 0, 0, 0, 0);
+    assertBreakpointWithBindingIsDelivered(from);
+  }
+
+  // #2121: a frame that binds a port. erl 27 encodes term_to_binary(hd(erlang:ports())) as below (without the version
+  // tag 131), with V4_PORT_EXT (tag 120).
+  public void testBreakpointWithPortBindingIsDelivered() throws Exception {
+    byte[] port = bytes(120, 119, 13, 110, 111, 110, 111, 100, 101, 64, 110, 111, 104, 111, 115, 116, 0, 0, 0, 0, 0, 0, 0, 0,
+                        0, 0, 0, 0);
+    assertBreakpointWithBindingIsDelivered(port);
+  }
+
+  private static void assertBreakpointWithBindingIsDelivered(byte[] value) throws Exception {
+    OtpErlangPid pid = new OtpErlangPid("nonode@nohost", 85, 0, 0);
+    CompletableFuture<List<ErlangProcessSnapshot>> snapshotsFuture = new CompletableFuture<>();
+    ErlangDebuggerNode node = new ErlangDebuggerNode(new RecordingListener(snapshotsFuture));
+    try (Socket peer = new Socket(InetAddress.getLoopbackAddress(), node.getLocalDebuggerPort())) {
+      peer.setSoTimeout(TIMEOUT_SECONDS * 1000);
+      sendBytes(peer, breakpointReachedWithBinding(pid, value));
+
+      List<ErlangProcessSnapshot> snapshots;
+      try {
+        snapshots = snapshotsFuture.get(TIMEOUT_SECONDS, TimeUnit.SECONDS);
+      }
+      catch (TimeoutException e) {
+        throw new AssertionError("breakpointReached() was not called within " + TIMEOUT_SECONDS + "s: the IDE does not show the stop", e);
+      }
+      assertEquals(pid, snapshots.get(0).getPid());
+    }
+    finally {
+      node.stop();
+    }
+  }
+
+  private static byte[] bytes(int... values) {
+    byte[] result = new byte[values.length];
+    for (int i = 0; i < values.length; i++) {
+      result[i] = (byte)values[i];
+    }
+    return result;
+  }
+
   private static byte[] breakpointReachedWithBinding(OtpErlangPid pid, byte[] value) {
     OtpErlangAtom placeholder = atom("deep_term_placeholder");
     OtpErlangTuple frame = tuple(new OtpErlangLong(2), tuple(atom("t"), atom("main"), list()),
