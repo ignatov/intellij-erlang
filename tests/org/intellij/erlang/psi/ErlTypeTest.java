@@ -20,6 +20,7 @@ import com.intellij.util.containers.ContainerUtil;
 import org.intellij.erlang.types.ErlType;
 import org.intellij.erlang.utils.ErlangLightPlatformCodeInsightFixtureTestCase;
 
+import java.util.List;
 import java.util.Objects;
 
 public class ErlTypeTest extends ErlangLightPlatformCodeInsightFixtureTestCase {
@@ -324,6 +325,37 @@ public class ErlTypeTest extends ErlangLightPlatformCodeInsightFixtureTestCase {
       f() -> ?TWO.
       """);
     assertSame(ErlType.ANY_TYPE, ErlType.fromExpression(lastExpressionOf("f")));
+  }
+
+  public void testFromMacroDefinedAsAtomInBothBranchesIsAtom() {
+    myFixture.configureByText("a.erl", """
+      -ifdef(debug).
+      -define(LEVEL, debug).
+      -else.
+      -define(LEVEL, info).
+      -endif.
+      f() -> ?LEVEL.
+      """);
+    assertSame(ErlType.ATOM_TYPE, ErlType.fromExpression(lastExpressionOf("f")));
+  }
+
+  public void testFromMacroWithDifferentTypesInBranchesIsAny() {
+    myFixture.configureByText("a.erl", """
+      -ifdef(debug).
+      -define(LEVEL, 1).
+      -else.
+      -define(LEVEL, normal).
+      -endif.
+      f() -> ?LEVEL.
+      """);
+    assertSame(ErlType.ANY_TYPE, ErlType.fromExpression(lastExpressionOf("f")));
+  }
+
+  public void testFromMacroWithBodyThatIsNotOneExpressionIsAny() {
+    for (String body : List.of("a; b", "a -> b", "1 +", "a when true", "a :: atom()", "a b", "1 2")) {
+      myFixture.configureByText("a.erl", "-define(M, " + body + ").\nf() -> ?M.\n");
+      assertSame(body, ErlType.ANY_TYPE, ErlType.fromExpression(lastExpressionOf("f")));
+    }
   }
 
   private ErlType typeOfBody(String body) {

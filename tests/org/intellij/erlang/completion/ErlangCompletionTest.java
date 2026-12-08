@@ -1243,6 +1243,23 @@ public class ErlangCompletionTest extends ErlangCompletionTestBase {
                 CheckType.EQUALS, "O", "M", "S", "N");
   }
 
+  public void testSmartAtomMacroDefinedInBothBranches() {
+    doSmartTest("""
+                  -ifdef(debug).
+                  -define(LEVEL, debug).
+                  -else.
+                  -define(LEVEL, info).
+                  -endif.
+                  -spec g(A :: atom()) -> integer().
+                  g(A) -> 1.
+                  foo() ->
+                      O = ok,
+                      P = pp,
+                      L = ?LEVEL,
+                      g(<caret>);""",
+                CheckType.EQUALS, "O", "P", "L");
+  }
+
   public void testSmartIntegerConstrainedWithWhen() {
     doSmartTest("""
                   -spec g(A) -> integer() when A :: integer().
