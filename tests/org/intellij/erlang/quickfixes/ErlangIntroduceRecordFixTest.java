@@ -46,4 +46,5 @@ public class ErlangIntroduceRecordFixTest extends ErlangQuickFixTestBase {
   public void testUsedInBodyOfFunctionWithSpec() { doIntroduceRecordTest(); }
   public void testUsedInCallback()           { doIntroduceRecordTest(); }
   public void testSpecInConditionalBlock()   { doIntroduceRecordTest(); }
+  public void testFirstFunctionHasComment()  { doIntroduceRecordTest(); }
 }
