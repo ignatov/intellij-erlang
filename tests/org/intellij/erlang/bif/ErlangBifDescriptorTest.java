@@ -19,6 +19,16 @@ package org.intellij.erlang.bif;
 import junit.framework.TestCase;
 
 public class ErlangBifDescriptorTest extends TestCase {
+  public void testGetters() {
+    ErlangBifDescriptor descriptor = new ErlangBifDescriptor("erlang", "element", 2, "N, Tuple", true);
+    assertEquals("erlang", descriptor.getModule());
+    assertEquals("element", descriptor.getName());
+    assertEquals(2, descriptor.getArity());
+    assertEquals("N, Tuple", descriptor.getParams());
+    assertTrue(descriptor.isAutoImported());
+    assertFalse(new ErlangBifDescriptor("erlang", "adler32", 1, "Data").isAutoImported());
+  }
+
   public void testToStringWithModule() {
     assertEquals("erlang:abs/1", new ErlangBifDescriptor("erlang", "abs", 1, "Int", true).toString());
   }
