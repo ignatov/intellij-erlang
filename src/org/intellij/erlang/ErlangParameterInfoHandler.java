@@ -209,7 +209,7 @@ public class ErlangParameterInfoHandler implements ParameterInfoHandler<ErlangAr
       String text = leaf.getText();
       result.append(leaf instanceof PsiWhiteSpace ? text.replace(" ", "") : text);
     }
-    return result.toString().trim();
+    return result.toString();
   }
 
   @Override

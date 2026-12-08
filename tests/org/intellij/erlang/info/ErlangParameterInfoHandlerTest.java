@@ -159,6 +159,10 @@ public class ErlangParameterInfoHandlerTest extends ErlangLightPlatformCodeInsig
                        "[{'my atom',<<\"a b\">>}], [$ |T]");
   }
 
+  public void testFunctionPresentationKeepsSpaceOfCharLiteralAtEndOfParameter() {
+    doPresentationTest("foo($ , X) -> X.\nbar() -> foo(<caret>).", 0, "[$ ], X");
+  }
+
   public void testFunctionPresentationParameterBeyondArity() {
     doPresentationTest(FOO + "bar() -> foo(1, 2, <caret>).", 2, "disabled: Arg1, Arg2");
   }
