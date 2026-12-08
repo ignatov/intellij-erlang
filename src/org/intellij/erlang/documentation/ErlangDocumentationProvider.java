@@ -67,7 +67,10 @@ public class ErlangDocumentationProvider extends AbstractDocumentationProvider i
     ElementDocProvider elementDocProvider = ElementDocProviderFactory.create(element, originalElement);
     if (elementDocProvider instanceof ErlangSdkDocProviderBase) {
       // the platform shows it when the OTP documentation cannot be fetched
-      if (element instanceof ErlangFunction function) return new ErlangFunctionDocProvider(function).getDocText();
+      if (element instanceof ErlangFunction function) {
+        String docText = new ErlangFunctionDocProvider(function).getDocText();
+        return docText.equals(ErlangDocUtil.wrapInPreTag("")) ? null : docText;
+      }
       if (element instanceof ErlangModule module) return new ErlangModuleDocProvider(module).getDocText();
       return null;
     }

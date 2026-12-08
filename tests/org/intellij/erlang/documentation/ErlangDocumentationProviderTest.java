@@ -43,6 +43,7 @@ import com.intellij.testFramework.LightProjectDescriptor;
 import com.intellij.testFramework.fixtures.DefaultLightProjectDescriptor;
 import com.intellij.usageView.UsageViewTypeLocation;
 import com.sun.net.httpserver.HttpServer;
+import org.intellij.erlang.psi.ErlangFile;
 import org.intellij.erlang.psi.ErlangFunction;
 import org.intellij.erlang.psi.ErlangMacrosDefinition;
 import org.intellij.erlang.psi.ErlangModule;
@@ -115,6 +116,34 @@ public class ErlangDocumentationProviderTest extends ErlangLightPlatformCodeInsi
       assertNotNull(doc);
       assertTrue(doc, doc.startsWith("<pre><b>Specification:</b><br/> foreach(Fun, List) -> ok when"));
     });
+  }
+
+  // #2107: without a specification and a comment there is no local documentation, so the popup says so
+  public void testGenerateDocSdkFunctionWithoutSpecAndComment() {
+    PsiElement element = resolveElementAtCaret("""
+                                                 -module(test).
+                                                 test() ->
+                                                     lists:for<caret>each(foo, bar).
+                                                 """);
+    assertInstanceOf(element, ErlangFunction.class);
+    String doc = myErlangDocProvider.generateDoc(element, null);
+    assertNotNull(doc);
+    assertTrue(doc, doc.startsWith("<pre><b>Specification:</b><br/> foreach(Fun, List) -> ok when"));
+    ErlangFunction seqLoop = ((ErlangFile)element.getContainingFile()).getFunction("seq_loop", 3);
+    assertNotNull(seqLoop);
+    assertNull(myErlangDocProvider.generateDoc(seqLoop, null));
+  }
+
+  // #2107: the popup shows the module comment when the OTP page cannot be fetched
+  public void testGenerateDocSdkModuleFromSource() {
+    PsiElement element = resolveElementAtCaret("""
+                                                 -module(test).
+                                                 test() ->
+                                                     probe_d<caret>oc:bar().
+                                                 """);
+    assertInstanceOf(element, ErlangModule.class);
+    assertTrue(myErlangDocProvider.hasDocumentationFor(element, null));
+    assertEquals("<pre> Probes the documentation of a module.</pre>", myErlangDocProvider.generateDoc(element, null));
   }
 
   public void testExternalUrlSdkModuleWithModuleSdkOnly() {
