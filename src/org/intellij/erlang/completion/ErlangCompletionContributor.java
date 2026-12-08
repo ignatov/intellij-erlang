@@ -191,8 +191,11 @@ public class ErlangCompletionContributor extends CompletionContributor {
 
         if (originalParent instanceof ErlangIncludeString && originalPosition instanceof LeafPsiElement &&
             ErlangTypes.ERL_STRING == ((LeafPsiElement) originalPosition).getElementType()) {
-          TextRange range = new TextRange(((LeafPsiElement) originalPosition).getStartOffset() + 1, ErlangMacroLayerCompletionContributor.originalOffset(parameters));
-          String includeText = range.getLength() >= 0 ? range.substring(file.getText()) : "";
+          int pathStart = ((LeafPsiElement) originalPosition).getStartOffset() + 1;
+          int caretOffset = ErlangMacroLayerCompletionContributor.originalOffset(parameters);
+          // the caret is before the opening quote: nothing to complete there
+          if (caretOffset < pathStart) return;
+          String includeText = new TextRange(pathStart, caretOffset).substring(file.getText());
           if (grandPa instanceof ErlangInclude) {
             result.addAllElements(getModulePathLookupElements(file, includeText));
           }
