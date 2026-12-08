@@ -79,6 +79,13 @@ public abstract class ErlangSdkForSmallIdes {
     });
   }
 
+  // whether the entry is the project library that holds the Erlang SDK of the non-IDEA IDEs
+  public static boolean isSdkLibrary(@NotNull OrderEntry entry) {
+    return entry instanceof LibraryOrderEntry libraryEntry &&
+           LibraryTablesRegistrar.PROJECT_LEVEL.equals(libraryEntry.getLibraryLevel()) &&
+           LIBRARY_NAME.equals(libraryEntry.getLibraryName());
+  }
+
   private static void updateModules(@NotNull Project project, @NotNull Library lib, boolean remove) {
     Module[] modules = ModuleManager.getInstance(project).getModules();
     for (Module module : modules) {
