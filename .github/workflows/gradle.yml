@@ -154,6 +154,111 @@ jobs:
           build/reports/jacoco/coverageReport
         if-no-files-found: ignore
 
+  coverage-delta:
+    # What a pull request that only simplifies src/, or only removes tests, does to the coverage of src/
+    # (scripts/coverage/delta.py). For any other pull request the first step says "none" and the job ends in seconds.
+    # It runs `test -Pcoverage` on the base and on the merge commit and compares the two reports: lines of src/ that
+    # the base executed and the merge commit does not, changed lines of src/ that no test executes, tests that no
+    # longer run. Some lines are executed only in some runs of the same commit, so when the first comparison finds a
+    # loss, both commits are run once more and the loss counts only when every run of the base executed the line and
+    # no run of the merge commit did.
+    # Information, not a check, as changed-lines-coverage above: no ruleset requires it and continue-on-error keeps
+    # it from making the run red. The code of the pull request runs here, so the result can be forged by it: who
+    # reads the artifact may refuse a merge for it and must not take it as proof. The script is the copy of the base
+    # commit, not the one of the pull request. It needs no token and no secret.
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    continue-on-error: true
+
+    steps:
+    - uses: actions/checkout@v7
+      with:
+        # The merge commit of the pull request and its parents: HEAD^1 is the base.
+        fetch-depth: 2
+        # The code of the pull request runs here; it gets no token, not even the read-only one of the checkout.
+        persist-credentials: false
+    - name: Read the shape of the change
+      id: shape
+      run: |
+        out="$RUNNER_TEMP/coverage-delta"
+        mkdir -p "$out"
+        shape=none
+        if git show 'HEAD^1:scripts/coverage/delta.py' > "$out/delta.py" 2> /dev/null; then
+          git -c core.quotePath=false diff --no-renames -U0 'HEAD^1' HEAD > "$out/changes.diff"
+          shape="$(python3 "$out/delta.py" shape --diff "$out/changes.diff")"
+        else
+          echo "The base commit has no scripts/coverage/delta.py."
+        fi
+        echo "shape=$shape" >> "$GITHUB_OUTPUT"
+    - name: Set up JDK 21
+      if: steps.shape.outputs.shape != 'none'
+      uses: actions/setup-java@v6
+      with:
+        distribution: temurin
+        java-version: '21'
+        cache-jdk: true
+    - name: Restore the Gradle dependency cache
+      if: steps.shape.outputs.shape != 'none'
+      uses: ./.github/actions/gradle-cache
+    - name: Route Maven Central through a mirror
+      if: steps.shape.outputs.shape != 'none'
+      uses: ./.github/actions/maven-central-mirror
+    - name: Compare the coverage of the base and of the merge commit
+      if: steps.shape.outputs.shape != 'none'
+      timeout-minutes: 100
+      run: |
+        out="$RUNNER_TEMP/coverage-delta"
+        git worktree add --detach "$RUNNER_TEMP/base" 'HEAD^1'
+        base=()
+        head=()
+        measure() {  # <base or head> <tree> <number of the run>: the report and the test results of one run
+          local to="$out/$1-$3"
+          mkdir -p "$to"
+          # The exit status is not read: failed tests still give a report, and the comparison counts them.
+          (cd "$2" && ./gradlew --no-daemon --no-build-cache clean test -Pcoverage > "$to/gradle.log" 2>&1) || true
+          cp "$2/build/reports/jacoco/coverageReport/coverageReport.xml" "$to/" || true
+          cp -r "$2/build/test-results/test" "$to/results" || true
+          if [[ "$1" == base ]]; then
+            base+=(--base-report "$to/coverageReport.xml" --base-results "$to/results")
+          else
+            head+=(--head-report "$to/coverageReport.xml" --head-results "$to/results")
+          fi
+        }
+        compare() {
+          python3 "$out/delta.py" compare --diff "$out/changes.diff" --json "$out/delta.json" \
+            --base-root "$RUNNER_TEMP/base" --base "$(git rev-parse 'HEAD^1')" "${base[@]}" \
+            --head-root "$PWD" --head "$(git rev-parse 'HEAD^2')" "${head[@]}" | tee "$out/delta.txt"
+        }
+        measure base "$RUNNER_TEMP/base" 1
+        measure head "$PWD" 1
+        compare
+        if python3 -c 'import json, sys; r = json.load(open(sys.argv[1])); sys.exit(not (r.get("lost_lines") or r.get("lost_branches")))' "$out/delta.json"; then
+          echo "The first comparison names lost lines or branches: both commits run once more."
+          measure base "$RUNNER_TEMP/base" 2
+          measure head "$PWD" 2
+          compare
+        fi
+        {
+          echo "## Coverage of src/ on the base and with this pull request"
+          echo
+          echo '```text'
+          cat "$out/delta.txt"
+          echo '```'
+        } >> "$GITHUB_STEP_SUMMARY"
+    - name: Upload the result
+      if: ${{ !cancelled() && steps.shape.outputs.shape != 'none' }}
+      continue-on-error: true
+      uses: actions/upload-artifact@v7
+      with:
+        name: coverage-delta
+        path: |
+          ${{ runner.temp }}/coverage-delta/delta.json
+          ${{ runner.temp }}/coverage-delta/delta.txt
+          ${{ runner.temp }}/coverage-delta/changes.diff
+          ${{ runner.temp }}/coverage-delta/*/gradle.log
+        if-no-files-found: ignore
+
   other-ides:
     # One archive serves every supported IDE. The build job builds it against the oldest one, IntelliJ IDEA 2026.2.
     # Here the same sources are compiled and tested against each newer IDE; verify-other-ides checks that archive
