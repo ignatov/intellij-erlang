@@ -1563,6 +1563,38 @@ public class ErlangDocumentationProviderTest extends ErlangLightPlatformCodeInsi
                         """);
   }
 
+  public void testFunctionDocShowsSharedSpecAfterConditionalDefinitions() {
+    doTestGenerateDocOfDefinition("<pre><b>Specification:</b><br/> foo() -> a | b<br/><br/></pre>",
+                                  """
+                                    -module(m).
+                                    -export([foo/0]).
+                                    -ifdef(X).
+                                    fo<caret>o() -> a.
+                                    -else.
+                                    foo() -> b.
+                                    -endif.
+                                    -spec foo() -> a | b.
+                                    """);
+  }
+
+  public void testFunctionDocShowsFirstOfConditionalSpecsBeforeConditionalDefinitions() {
+    doTestGenerateDocOfDefinition("<pre><b>Specification:</b><br/> foo() -> a<br/><br/></pre>",
+                                  """
+                                    -module(m).
+                                    -export([foo/0]).
+                                    -ifdef(X).
+                                    -spec foo() -> a.
+                                    -else.
+                                    -spec foo() -> b.
+                                    -endif.
+                                    -ifdef(X).
+                                    fo<caret>o() -> a.
+                                    -else.
+                                    foo() -> b.
+                                    -endif.
+                                    """);
+  }
+
   public void testFunctionDocShowsSpecCollectedAtTopOfModule() {
     doTestGenerateDoc("<pre><b>Specification:</b><br/> baz() -> ok<br/><br/></pre>",
                       """

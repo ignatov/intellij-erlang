@@ -82,17 +82,22 @@ final class ErlangFunctionDocProvider implements ElementDocProvider {
     if (others.isEmpty()) return function.findSpecification();
     int offset = function.getTextOffset();
     ErlangSpecification after = null;
-    ErlangSpecification before = null;
+    ErlangSpecification separatedAfter = null;
     for (ErlangSpecification spec : file.getSpecifications()) {
       if (!ErlangPsiImplUtil.isSpecificationOf(spec, function)) continue;
       int specOffset = spec.getTextOffset();
       int from = Math.min(specOffset, offset);
       int to = Math.max(specOffset, offset);
-      if (ContainerUtil.exists(others, f -> f.getTextOffset() > from && f.getTextOffset() < to)) continue;
-      if (specOffset < offset) before = spec;
-      else if (after == null) after = spec;
+      boolean separated = ContainerUtil.exists(others, f -> f.getTextOffset() > from && f.getTextOffset() < to);
+      if (specOffset < offset) {
+        if (!separated) return spec;
+      }
+      else if (!separated) {
+        if (after == null) after = spec;
+      }
+      else if (separatedAfter == null) separatedAfter = spec;
     }
-    return before != null ? before : after;
+    return after != null ? after : separatedAfter;
   }
 
   private static boolean isFunctionAnnotation(@NotNull ErlangAttribute attribute) {
