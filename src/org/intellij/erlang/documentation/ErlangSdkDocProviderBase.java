@@ -21,7 +21,9 @@ import com.intellij.openapi.application.ReadAction;
 import com.intellij.openapi.diagnostic.Logger;
 import com.intellij.openapi.progress.ProgressManager;
 import com.intellij.openapi.project.Project;
+import com.intellij.openapi.projectRoots.Sdk;
 import com.intellij.openapi.roots.JavadocOrderRootType;
+import com.intellij.openapi.roots.JdkOrderEntry;
 import com.intellij.openapi.roots.LibraryOrSdkOrderEntry;
 import com.intellij.openapi.roots.OrderEntry;
 import com.intellij.openapi.roots.ProjectFileIndex;
@@ -33,6 +35,7 @@ import com.intellij.util.ResourceUtil;
 import com.intellij.util.io.HttpRequests;
 import com.intellij.util.io.URLUtil;
 import org.intellij.erlang.psi.*;
+import org.intellij.erlang.sdk.ErlangSdkForSmallIdes;
 import org.intellij.erlang.sdk.ErlangSdkRelease;
 import org.intellij.erlang.sdk.ErlangSdkType;
 import org.intellij.erlang.statistics.ErlangUsageCounters;
@@ -50,6 +53,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Objects;
 import java.util.regex.MatchResult;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -95,8 +99,7 @@ abstract class ErlangSdkDocProviderBase implements ElementDocProvider {
   @Override
   public List<String> getExternalDocUrls() {
     if (myExternalDocUrls == null) {
-      myExternalDocUrls = getHttpUrls(getOrderEntries(), myVirtualFile, getInDocRef(), getModernInDocRef(),
-                                      ErlangSdkType.getRelease(myProject));
+      myExternalDocUrls = getHttpUrls(myProject, getOrderEntries(), myVirtualFile, getInDocRef(), getModernInDocRef());
     }
     return myExternalDocUrls;
   }
@@ -292,17 +295,21 @@ abstract class ErlangSdkDocProviderBase implements ElementDocProvider {
   protected abstract boolean isDocBegin(@NotNull String line);
 
   @NotNull
-  private static List<String> getHttpUrls(@NotNull List<OrderEntry> orderEntries,
+  private static List<String> getHttpUrls(@NotNull Project project,
+                                          @NotNull List<OrderEntry> orderEntries,
                                           @NotNull VirtualFile virtualFile,
                                           @NotNull String legacyInDocRef,
-                                          @NotNull String modernInDocRef,
-                                          @NotNull ErlangSdkRelease release) {
+                                          @NotNull String modernInDocRef) {
     for (OrderEntry orderEntry : orderEntries) {
       String[] docRootUrls = JavadocOrderRootType.getUrls(orderEntry);
+      if (docRootUrls.length == 0 && ErlangSdkForSmallIdes.isSdkLibrary(orderEntry)) {
+        // the "Erlang SDK" library of the non-IDEA IDEs has no documentation root: use the official documentation
+        docRootUrls = new String[]{ErlangSdkType.getDefaultDocumentationUrl(ErlangSdkRelease.DefaultRelease)};
+      }
       List<String> httpUrls = new ArrayList<>();
       for (String docRootUrl : docRootUrls) {
         if (isOfficialErlangDocumentationUrl(docRootUrl)) {
-          httpUrls.add(ErlangSdkType.getDefaultDocumentationUrl(release) + "/" +
+          httpUrls.add(getDefaultDocumentationUrl(project, orderEntry) + "/" +
                        modernHttpDocRelPath(virtualFile) + modernInDocRef);
         }
         else {
@@ -318,6 +325,19 @@ abstract class ErlangSdkDocProviderBase implements ElementDocProvider {
       }
     }
     return Collections.emptyList();
+  }
+
+  // the official documentation of the release of the Erlang SDK of the entry, else of the project's
+  @NotNull
+  private static String getDefaultDocumentationUrl(@NotNull Project project, @NotNull OrderEntry orderEntry) {
+    if (orderEntry instanceof JdkOrderEntry jdkEntry) {
+      Sdk sdk = jdkEntry.getJdk();
+      if (sdk != null && sdk.getSdkType() instanceof ErlangSdkType sdkType) {
+        String url = sdkType.getDefaultDocumentationUrl(sdk);
+        if (url != null) return url;
+      }
+    }
+    return Objects.requireNonNull(ErlangSdkType.getDefaultDocumentationUrl(ErlangSdkType.getRelease(project)));
   }
 
   static boolean isOfficialErlangDocumentationUrl(@NotNull String url) {

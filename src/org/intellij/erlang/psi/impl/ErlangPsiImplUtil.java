@@ -2068,19 +2068,20 @@ public class ErlangPsiImplUtil {
   public static ErlangSpecification findSpecification(@Nullable ErlangFunction function) {
     ErlangFile file = ObjectUtils.tryCast(function != null ? function.getContainingFile() : null, ErlangFile.class);
     if (file != null) {
-      String name = function.getName();
-      int arity = function.getArity();
       for (ErlangSpecification spec : file.getSpecifications()) {
-        if (arity != spec.getArity()) continue;
-        String specName = spec.getName();
-        if (name.equals(specName)) return spec;
-        if (specName.isEmpty() && name.startsWith("?") && function.getAtomName().getMacros() != null &&
-            name.equals(getMacroSpecFunName(spec))) {
-          return spec;
-        }
+        if (isSpecificationOf(spec, function)) return spec;
       }
     }
     return null;
+  }
+
+  public static boolean isSpecificationOf(@NotNull ErlangSpecification spec, @NotNull ErlangFunction function) {
+    if (function.getArity() != spec.getArity()) return false;
+    String name = function.getName();
+    String specName = spec.getName();
+    if (name.equals(specName)) return true;
+    return specName.isEmpty() && name.startsWith("?") && function.getAtomName().getMacros() != null &&
+           name.equals(getMacroSpecFunName(spec));
   }
 
   @Nullable

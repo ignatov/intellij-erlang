@@ -20,6 +20,7 @@ import com.intellij.util.containers.ContainerUtil;
 import org.intellij.erlang.types.ErlType;
 import org.intellij.erlang.utils.ErlangLightPlatformCodeInsightFixtureTestCase;
 
+import java.util.List;
 import java.util.Objects;
 
 public class ErlTypeTest extends ErlangLightPlatformCodeInsightFixtureTestCase {
@@ -262,6 +263,99 @@ public class ErlTypeTest extends ErlangLightPlatformCodeInsightFixtureTestCase {
   public void testFromCallOfUnknownFunction() {
     myFixture.configureByText("a.erl", "f() -> unknown().");
     assertSame(ErlType.ANY_TYPE, ErlType.fromExpression(lastExpressionOf("f")));
+  }
+
+  // issue 2112: ?TIMEOUT expands to 5000, an integer, so a bare macro use is not an atom
+  public void testFromMacroUseIsNotAtom() {
+    myFixture.configureByText("a.erl", """
+      -define(TIMEOUT, 5000).
+      f() -> ?TIMEOUT.
+      """);
+    assertNotSame(ErlType.ATOM_TYPE, ErlType.fromExpression(lastExpressionOf("f")));
+  }
+
+  public void testFromModuleMacroIsAtom() {
+    assertSame(ErlType.ATOM_TYPE, typeOfBody("?MODULE"));
+  }
+
+  public void testFromFunctionNameMacroIsAtom() {
+    assertSame(ErlType.ATOM_TYPE, typeOfBody("?FUNCTION_NAME"));
+  }
+
+  public void testFromQuotedModuleMacroIsAtom() {
+    assertSame(ErlType.ATOM_TYPE, typeOfBody("?'MODULE'"));
+  }
+
+  public void testFromAtomMacroIsAtom() {
+    myFixture.configureByText("a.erl", """
+      -define(MODE, normal).
+      f() -> ?MODE.
+      """);
+    assertSame(ErlType.ATOM_TYPE, ErlType.fromExpression(lastExpressionOf("f")));
+  }
+
+  public void testFromMacroDefinedAsModuleMacroIsAtom() {
+    myFixture.configureByText("a.erl", """
+      -define(SERVER, ?MODULE).
+      f() -> ?SERVER.
+      """);
+    assertSame(ErlType.ATOM_TYPE, ErlType.fromExpression(lastExpressionOf("f")));
+  }
+
+  public void testFromIntegerMacroIsInteger() {
+    myFixture.configureByText("a.erl", """
+      -define(TIMEOUT, 5000).
+      f() -> ?TIMEOUT.
+      """);
+    assertSame(ErlType.INTEGER_TYPE, ErlType.fromExpression(lastExpressionOf("f")));
+  }
+
+  public void testFromRecursiveMacroIsAny() {
+    myFixture.configureByText("a.erl", """
+      -define(A, ?B).
+      -define(B, ?A).
+      f() -> ?A.
+      """);
+    assertSame(ErlType.ANY_TYPE, ErlType.fromExpression(lastExpressionOf("f")));
+  }
+
+  public void testFromMacroWithSeveralExpressionsIsAny() {
+    myFixture.configureByText("a.erl", """
+      -define(TWO, a, b).
+      f() -> ?TWO.
+      """);
+    assertSame(ErlType.ANY_TYPE, ErlType.fromExpression(lastExpressionOf("f")));
+  }
+
+  public void testFromMacroDefinedAsAtomInBothBranchesIsAtom() {
+    myFixture.configureByText("a.erl", """
+      -ifdef(debug).
+      -define(LEVEL, debug).
+      -else.
+      -define(LEVEL, info).
+      -endif.
+      f() -> ?LEVEL.
+      """);
+    assertSame(ErlType.ATOM_TYPE, ErlType.fromExpression(lastExpressionOf("f")));
+  }
+
+  public void testFromMacroWithDifferentTypesInBranchesIsAny() {
+    myFixture.configureByText("a.erl", """
+      -ifdef(debug).
+      -define(LEVEL, 1).
+      -else.
+      -define(LEVEL, normal).
+      -endif.
+      f() -> ?LEVEL.
+      """);
+    assertSame(ErlType.ANY_TYPE, ErlType.fromExpression(lastExpressionOf("f")));
+  }
+
+  public void testFromMacroWithBodyThatIsNotOneExpressionIsAny() {
+    for (String body : List.of("a; b", "a -> b", "1 +", "a when true", "a :: atom()", "a b", "1 2")) {
+      myFixture.configureByText("a.erl", "-define(M, " + body + ").\nf() -> ?M.\n");
+      assertSame(body, ErlType.ANY_TYPE, ErlType.fromExpression(lastExpressionOf("f")));
+    }
   }
 
   private ErlType typeOfBody(String body) {
