@@ -60,7 +60,7 @@ final class ErlangFunctionDocProvider implements ElementDocProvider {
     PsiComment comment = ObjectUtils.tryCast(prev, PsiComment.class);
 
     String commentText = "";
-    if (spec != null && ErlangPsiImplUtil.notFromPreviousFunction(spec, prevFunction)) {
+    if (spec != null) {
       commentText += spec.getText().replaceFirst("spec", "<b>Specification:</b><br/>") + "<br/><br/>";
     }
     if (comment != null && comment.getTokenType() == ErlangParserDefinition.ERL_FUNCTION_DOC_COMMENT &&

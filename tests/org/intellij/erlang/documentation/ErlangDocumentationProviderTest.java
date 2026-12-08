@@ -1518,6 +1518,46 @@ public class ErlangDocumentationProviderTest extends ErlangLightPlatformCodeInsi
                         """);
   }
 
+  public void testFunctionDocShowsSpecCollectedAtTopOfModule() {
+    doTestGenerateDoc("<pre><b>Specification:</b><br/> baz() -> ok<br/><br/></pre>",
+                      """
+                        -module(m).
+                        -export([foo/0, bar/0, baz/0, f/0]).
+                        -spec foo() -> ok.
+                        -spec bar() -> ok.
+                        -spec baz() -> ok.
+                        foo() -> ok.
+                        bar() -> ok.
+                        baz() -> ok.
+                        f() -> ba<caret>z().
+                        """);
+  }
+
+  public void testFunctionDocShowsSpecAfterFunction() {
+    doTestGenerateDoc("<pre><b>Specification:</b><br/> foo() -> ok<br/><br/></pre>",
+                      """
+                        -module(m).
+                        -export([foo/0, f/0]).
+                        foo() -> ok.
+                        -spec foo() -> ok.
+                        f() -> fo<caret>o().
+                        """);
+  }
+
+  public void testFunctionDocIgnoresCommentOfPreviousFunctionAfterGroupedSpecs() {
+    doTestGenerateDoc("<pre><b>Specification:</b><br/> foo(a, b) -> ok<br/><br/></pre>",
+                      """
+                        -module(m).
+                        -export([foo/1, foo/2, f/0]).
+                        %% Does foo.
+                        -spec foo(a) -> ok.
+                        -spec foo(a, b) -> ok.
+                        foo(A) -> foo(A, b).
+                        foo(_A, _B) -> ok.
+                        f() -> fo<caret>o(a, b).
+                        """);
+  }
+
   public void testFunctionDocShowsCommentAboveSpecAndCompileAttribute() {
     doTestGenerateDoc("<pre><b>Specification:</b><br/> foo() -> ok<br/><br/><b>Comment:</b><br/> Does foo.</pre>",
                       """
