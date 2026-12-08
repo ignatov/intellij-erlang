@@ -22,6 +22,7 @@ import com.intellij.navigation.ItemPresentation;
 import com.intellij.navigation.NavigationItem;
 import com.intellij.openapi.application.ApplicationManager;
 import com.intellij.openapi.application.WriteAction;
+import com.intellij.openapi.projectRoots.ProjectJdkTable;
 import com.intellij.openapi.projectRoots.Sdk;
 import com.intellij.openapi.projectRoots.SdkModificator;
 import com.intellij.openapi.roots.JavadocOrderRootType;
@@ -85,15 +86,7 @@ public class ErlangDocumentationProviderTest extends ErlangLightPlatformCodeInsi
 
   // #2107: the Erlang SDK is the SDK of the module only, the project has none
   public void testSdkFunctionHasExternalDocWithModuleSdkOnly() {
-    ProjectRootManager projectRootManager = ProjectRootManager.getInstance(getProject());
-    Sdk erlangSdk = projectRootManager.getProjectSdk();
-    assertNotNull(erlangSdk);
-    Sdk originalModuleSdk = ModuleRootManager.getInstance(getModule()).getSdk();
-    boolean moduleSdkInherited = ModuleRootManager.getInstance(getModule()).isSdkInherited();
-    ModuleRootModificationUtil.setModuleSdk(getModule(), erlangSdk);
-    WriteAction.run(() -> projectRootManager.setProjectSdk(null));
-    try {
-      assertSame(erlangSdk, ModuleRootManager.getInstance(getModule()).getSdk());
+    runWithModuleSdk(null, () -> {
       PsiElement element = resolveElementAtCaret("""
                                                    -module(test).
                                                    test() ->
@@ -105,6 +98,53 @@ public class ErlangDocumentationProviderTest extends ErlangLightPlatformCodeInsi
                  myErlangDocProvider.hasDocumentationFor(element, null));
       assertEquals(List.of("https://www.erlang.org/doc/apps/stdlib/lists.html#foreach/2"),
                    myErlangDocProvider.getUrlFor(element, null));
+    });
+  }
+
+  public void testExternalUrlSdkModuleWithModuleSdkOnly() {
+    runWithModuleSdk(null, () -> doTestGetUrls("https://www.erlang.org/doc/apps/stdlib/lists.html",
+                                               """
+                                                 -module(test).
+                                                 test() ->
+                                                     lis<caret>ts:foreach(foo, bar).
+                                                 """));
+  }
+
+  public void testExternalUrlSdkTypeWithModuleSdkOnly() {
+    runWithModuleSdk(null, () -> doTestGetUrls("https://www.erlang.org/doc/apps/kernel/file.html#t:file_info/0",
+                                               """
+                                                 -module(test).
+                                                 -spec test(file:fil<caret>e_info()) -> ok.
+                                                 test(_FileInfo) -> ok.
+                                                 """));
+  }
+
+  // #2107: the project SDK is another Erlang SDK, of a release with another documentation URL
+  public void testExternalUrlSdkFunctionUsesReleaseOfModuleSdk() {
+    Sdk otherSdk = ErlangSdkType.createMockSdk("testData/mockSdk-R27/", ErlangSdkRelease.V_27_0);
+    WriteAction.run(() -> ProjectJdkTable.getInstance().addJdk(otherSdk));
+    runWithModuleSdk(otherSdk, () -> doTestGetUrls("https://www.erlang.org/doc/apps/stdlib/lists.html#foreach/2",
+                                                   """
+                                                     -module(test).
+                                                     test() ->
+                                                         lists:for<caret>each(foo, bar).
+                                                     """));
+  }
+
+  /**
+   * Runs the test with the Erlang SDK of the class as the SDK of the module and the given project SDK.
+   */
+  private void runWithModuleSdk(@Nullable Sdk projectSdk, @NotNull Runnable test) {
+    ProjectRootManager projectRootManager = ProjectRootManager.getInstance(getProject());
+    Sdk erlangSdk = projectRootManager.getProjectSdk();
+    assertNotNull(erlangSdk);
+    Sdk originalModuleSdk = ModuleRootManager.getInstance(getModule()).getSdk();
+    boolean moduleSdkInherited = ModuleRootManager.getInstance(getModule()).isSdkInherited();
+    ModuleRootModificationUtil.setModuleSdk(getModule(), erlangSdk);
+    WriteAction.run(() -> projectRootManager.setProjectSdk(projectSdk));
+    try {
+      assertSame(erlangSdk, ModuleRootManager.getInstance(getModule()).getSdk());
+      test.run();
     }
     finally {
       WriteAction.run(() -> projectRootManager.setProjectSdk(erlangSdk));

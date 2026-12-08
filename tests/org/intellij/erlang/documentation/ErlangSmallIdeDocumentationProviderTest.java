@@ -24,6 +24,7 @@ import org.intellij.erlang.sdk.ErlangSdkForSmallIdes;
 import org.intellij.erlang.sdk.ErlangSdkRelease;
 import org.intellij.erlang.sdk.ErlangSdkType;
 import org.intellij.erlang.utils.ErlangLightPlatformCodeInsightFixtureTestCase;
+import org.jetbrains.annotations.NotNull;
 
 import java.util.List;
 
@@ -67,5 +68,44 @@ public class ErlangSmallIdeDocumentationProviderTest extends ErlangLightPlatform
     assertTrue("an OTP function must have the OTP documentation with the Erlang SDK of Erlang External Tools",
                provider.hasDocumentationFor(element, null));
     assertEquals(List.of("https://www.erlang.org/doc/apps/stdlib/lists.html#foreach/2"), provider.getUrlFor(element, null));
+  }
+
+  public void testSdkModuleHasExternalDoc() {
+    doTestGetUrls("https://www.erlang.org/doc/apps/stdlib/lists.html", """
+      -module(test).
+      test() ->
+          lis<caret>ts:foreach(foo, bar).
+      """);
+  }
+
+  public void testSdkTypeHasExternalDoc() {
+    doTestGetUrls("https://www.erlang.org/doc/apps/kernel/file.html#t:file_info/0", """
+      -module(test).
+      -spec test(file:fil<caret>e_info()) -> ok.
+      test(_FileInfo) -> ok.
+      """);
+  }
+
+  public void testProjectFunctionHasNoExternalDoc() {
+    myFixture.configureByText("test.erl", """
+      -module(test).
+      test() ->
+          fo<caret>o().
+      foo() -> ok.
+      """);
+    PsiElement element = ErlangMacroResolve.firstTarget(
+      myFixture.getFile().findReferenceAt(myFixture.getEditor().getCaretModel().getOffset()));
+    assertInstanceOf(element, ErlangFunction.class);
+    ErlangDocumentationProvider provider = new ErlangDocumentationProvider();
+    assertFalse(provider.hasDocumentationFor(element, null));
+    assertNull(provider.getUrlFor(element, null));
+  }
+
+  private void doTestGetUrls(@NotNull String expected, @NotNull String text) {
+    myFixture.configureByText("test.erl", text);
+    PsiElement element = ErlangMacroResolve.firstTarget(
+      myFixture.getFile().findReferenceAt(myFixture.getEditor().getCaretModel().getOffset()));
+    assertNotNull(element);
+    assertEquals(List.of(expected), new ErlangDocumentationProvider().getUrlFor(element, null));
   }
 }
