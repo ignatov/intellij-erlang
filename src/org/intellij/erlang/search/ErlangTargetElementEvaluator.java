@@ -23,6 +23,7 @@ import com.intellij.psi.PsiElement;
 import com.intellij.psi.PsiFile;
 import com.intellij.psi.PsiReference;
 import com.intellij.psi.impl.source.resolve.reference.impl.PsiMultiReference;
+import com.intellij.psi.util.PsiUtilCore;
 import org.intellij.erlang.ErlangTypes;
 import org.intellij.erlang.macrolayer.ErlangMacroLayer;
 import org.intellij.erlang.psi.ErlangQAtom;
@@ -42,7 +43,7 @@ public class ErlangTargetElementEvaluator extends TargetElementEvaluatorEx2 impl
   @Override
   public @Nullable PsiElement getNamedElement(@NotNull PsiElement element) {
     if (ErlangMacroLayer.isMadeNameDeclaration(element)) return element;
-    return element.getNode().getElementType() == ErlangTypes.ERL_ATOM_NAME ? ErlangPsiImplUtil.getFunctionOfLaterClauseName(element) : null;
+    return PsiUtilCore.getElementType(element) == ErlangTypes.ERL_ATOM_NAME ? ErlangPsiImplUtil.getFunctionOfLaterClauseName(element) : null;
   }
 
   @Override
