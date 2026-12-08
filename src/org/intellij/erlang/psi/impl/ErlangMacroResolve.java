@@ -586,9 +586,9 @@ public final class ErlangMacroResolve {
    * {@code FEATURE_AVAILABLE}) that the file defines too. Epp keeps the predefined definition, which takes one argument,
    * next to the file's own ones, so a definition without a parameter list matches only a use without arguments, and
    * only the definitions in force at the use count. For a use outside -define bodies (epp checks a body where the macro
-   * is expanded; the caller skips those), and only where it is certain, as {@link #argumentMismatch}; an {@code -undef} of the name in the
-   * file or in a header it includes may remove the predefined definition, so then nothing is certain. Without one, the
-   * predefined definition decides every {@code -ifdef}/{@code -ifndef} of the name, and the file's definitions in the
+   * is expanded; the caller skips those), and only where it is certain, as {@link #argumentMismatch}; an {@code -undef} of the name before the use,
+   * in the file or in a header it includes, may remove the predefined definition, so then nothing is certain. Without one, the
+   * predefined definition decides every {@code -ifdef}/{@code -ifndef} of the name before the use, and the file's definitions in the
    * branches it skips do not count. In a header the
    * modules that include it are unknown, so only a use that is a mismatch with and without the predefined definition.
    */
@@ -597,7 +597,7 @@ public final class ErlangMacroResolve {
     int arity = arityAfter(nameLeaf);
     if (arity == UNKNOWN || arity == 1) return false;
     if (file.getFileType() == ErlangFileType.HEADER) return argumentMismatch(nameLeaf, name) != null;
-    if (undefines(file, name, new HashSet<>())) return false;
+    if (undefBefore(file, name, nameLeaf) != UNDEF_NONE) return false;
     // without an -undef the predefined definition is always there, so every -ifdef/-ifndef of the name is decided
     Set<ErlangMacrosDefinition> skipped = skippedWhileDefined(file, name);
     for (ErlangMacrosDefinition d : inForceAt(file, name, nameLeaf)) if (arity(d) == arity && !skipped.contains(d)) return false;

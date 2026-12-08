@@ -171,6 +171,27 @@ public class Erlang25HighlightingTest extends ErlangHighlightingTestBase {
     doTest();
   }
 
+  // issue 2093: an -undef after the use does not decide the -ifndef before it
+  public void testUnresolvedMacrosFeatureOwnDefineIfndefUndefAfter() {
+    ErlangMacroLayer.setModeForTests(ErlangMacroLayer.Mode.LAYER, getTestRootDisposable());
+    enableUnresolvedMacroInspection();
+    doTest();
+  }
+
+  // issue 2093: the -elif branch of an -ifdef of the name is never taken
+  public void testUnresolvedMacrosFeatureOwnDefineIfdefElif() {
+    ErlangMacroLayer.setModeForTests(ErlangMacroLayer.Mode.LAYER, getTestRootDisposable());
+    enableUnresolvedMacroInspection();
+    doTest();
+  }
+
+  // issue 2093: a nested -if/-elif inside the -ifndef ends with it
+  public void testUnresolvedMacrosFeatureOwnDefineIfndefNestedIf() {
+    ErlangMacroLayer.setModeForTests(ErlangMacroLayer.Mode.LAYER, getTestRootDisposable());
+    enableUnresolvedMacroInspection();
+    doTest();
+  }
+
   // issue 1565
   public void testUnresolvedMacrosFeatureOwnDefineBefore() {
     ErlangMacroLayer.setModeForTests(ErlangMacroLayer.Mode.LAYER, getTestRootDisposable());
@@ -205,6 +226,33 @@ public class Erlang25HighlightingTest extends ErlangHighlightingTestBase {
     ErlangMacroLayer.setModeForTests(ErlangMacroLayer.Mode.LAYER, getTestRootDisposable());
     enableUnresolvedMacroInspection();
     doTest();
+  }
+
+  // issue 2085: an -undef after the use does not remove the predefined definition at the use
+  public void testUnresolvedMacrosFeatureOwnDefineUndefAfter() {
+    ErlangMacroLayer.setModeForTests(ErlangMacroLayer.Mode.LAYER, getTestRootDisposable());
+    enableUnresolvedMacroInspection();
+    doTest();
+  }
+
+  // issue 2085: an -undef in a header included after the use does not remove the predefined definition at the use
+  public void testUnresolvedMacrosFeatureOwnDefineUndefInHeaderIncludedAfter() {
+    ErlangMacroLayer.setModeForTests(ErlangMacroLayer.Mode.LAYER, getTestRootDisposable());
+    enableUnresolvedMacroInspection();
+    myFixture.addFileToProject("u.hrl", "-undef(FEATURE_ENABLED).\n");
+    myFixture.configureByText("a.erl", "-module(a).\n-export([f/0, true/0]).\n-define(FEATURE_ENABLED, true).\nf() -> " +
+                                       "<error descr=\"Argument mismatch for macro '?FEATURE_ENABLED'\">?FEATURE_ENABLED</error>().\n" +
+                                       "true() -> ok.\n-include(\"u.hrl\").\n");
+    myFixture.checkHighlighting(true, false, false);
+  }
+
+  // issue 2085: an -undef before the use inside a conditional may remove the predefined definition
+  public void testUnresolvedMacrosFeatureOwnDefineConditionalUndefBefore() {
+    ErlangMacroLayer.setModeForTests(ErlangMacroLayer.Mode.LAYER, getTestRootDisposable());
+    enableUnresolvedMacroInspection();
+    myFixture.configureByText("a.erl", "-module(a).\n-export([f/0, true/2]).\n-ifdef(X).\n-undef(FEATURE_ENABLED).\n-endif.\n" +
+                                       "-define(FEATURE_ENABLED, true).\nf() -> ?FEATURE_ENABLED(a, b).\ntrue(_, _) -> ok.\n");
+    myFixture.checkHighlighting(true, false, false);
   }
 
   // issue 1565
