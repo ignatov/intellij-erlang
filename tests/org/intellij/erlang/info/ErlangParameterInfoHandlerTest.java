@@ -205,6 +205,11 @@ public class ErlangParameterInfoHandlerTest extends ErlangLightPlatformCodeInsig
     assertNull(findItemsToShow("?UNDEFINED(foo, <caret>)."));
   }
 
+  public void testVariableCallInsideFunctionCall() {
+    Object[] items = findItemsToShow(FOO + "bar(F) -> foo(1, F(<caret>)).");
+    assertTrue(Arrays.toString(items), items == null || items.length == 0);
+  }
+
   private Object[] findItemsToShow(String text) {
     myFixture.configureByText("a.erl", text);
     CreateParameterInfoContext createContext = new MockCreateParameterInfoContext(myFixture.getEditor(), myFixture.getFile());
