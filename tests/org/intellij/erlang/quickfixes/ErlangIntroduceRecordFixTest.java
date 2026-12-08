@@ -46,4 +46,10 @@ public class ErlangIntroduceRecordFixTest extends ErlangQuickFixTestBase {
   public void testUsedInBodyOfFunctionWithSpec() { doIntroduceRecordTest(); }
   public void testUsedInCallback()           { doIntroduceRecordTest(); }
   public void testSpecInConditionalBlock()   { doIntroduceRecordTest(); }
+
+  // a record of the current file cannot resolve #nosuch:rec, and -record(nosuch:rec, {a}). is not valid Erlang (#2082)
+  public void testQualifiedRecord() {
+    myFixture.configureByFile(getTestName(true) + ".erl");
+    assertEmpty(myFixture.filterAvailableIntentions("Introduce new record"));
+  }
 }
