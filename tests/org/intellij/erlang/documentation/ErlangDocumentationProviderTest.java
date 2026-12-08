@@ -1505,6 +1505,19 @@ public class ErlangDocumentationProviderTest extends ErlangLightPlatformCodeInsi
                         """);
   }
 
+  public void testFunctionDocShowsSpecOfSecondFunctionAfterGroupedSpecs() {
+    doTestGenerateDoc("<pre><b>Specification:</b><br/> foo(a, b) -> ok<br/><br/></pre>",
+                      """
+                        -module(m).
+                        -export([foo/1, foo/2, f/0]).
+                        -spec foo(a) -> ok.
+                        -spec foo(a, b) -> ok.
+                        foo(A) -> foo(A, b).
+                        foo(_A, _B) -> ok.
+                        f() -> fo<caret>o(a, b).
+                        """);
+  }
+
   public void testFunctionDocShowsCommentAboveSpecAndCompileAttribute() {
     doTestGenerateDoc("<pre><b>Specification:</b><br/> foo() -> ok<br/><br/><b>Comment:</b><br/> Does foo.</pre>",
                       """
