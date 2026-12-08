@@ -199,6 +199,8 @@ final class ErlangMacroDocProvider implements ElementDocProvider {
     private final Map<Integer, Set<ErlangMacrosDefinition>> myDefinitions = new HashMap<>();
     private final Set<Integer> mySurelyDefined = new HashSet<>();
     private boolean myStopped;
+    /** The conditions of the files that include the walked file, which its own directives cannot change. */
+    private int myOuterConditions;
 
     private MacroWalker(@NotNull String name, int stopOffset, @NotNull ErlangFile useFile) {
       myName = name;
@@ -245,9 +247,12 @@ final class ErlangMacroDocProvider implements ElementDocProvider {
                                : ErlangPsiImplUtil.getDirectlyIncludedFiles((ErlangIncludeLib)include, file);
       for (ErlangFile included : files) {
         if (!myVisiting.add(included)) continue;
+        int outerConditions = myOuterConditions;
         myConditions.push(new Boolean[]{active, active});
+        myOuterConditions = myConditions.size();
         walk(included);
-        myConditions.pop();
+        while (myConditions.size() >= myOuterConditions) myConditions.pop();
+        myOuterConditions = outerConditions;
         myVisiting.remove(included);
         if (myStopped) return;
       }
@@ -264,21 +269,21 @@ final class ErlangMacroDocProvider implements ElementDocProvider {
         case "ifndef" -> pushCondition(ours ? not(isDefined()) : null);
         case "if" -> pushCondition(null);
         case "elif" -> {
-          Boolean[] condition = myConditions.peek();
+          Boolean[] condition = ownCondition();
           if (condition != null) {
             condition[0] = condition[1] == Boolean.TRUE ? Boolean.FALSE : null;
             condition[1] = condition[1] == Boolean.TRUE ? Boolean.TRUE : null;
           }
         }
         case "else" -> {
-          Boolean[] condition = myConditions.peek();
+          Boolean[] condition = ownCondition();
           if (condition != null) {
             condition[0] = not(condition[1]);
             condition[1] = Boolean.TRUE;
           }
         }
         case "endif" -> {
-          if (!myConditions.isEmpty()) myConditions.pop();
+          if (ownCondition() != null) myConditions.pop();
         }
         case "undef" -> {
           Boolean active = isActive();
@@ -289,6 +294,14 @@ final class ErlangMacroDocProvider implements ElementDocProvider {
         default -> {
         }
       }
+    }
+
+    /**
+     * The innermost condition opened in the walked file, or {@code null} when that file has none open.
+     */
+    @Nullable
+    private Boolean[] ownCondition() {
+      return myConditions.size() > myOuterConditions ? myConditions.peek() : null;
     }
 
     private void pushCondition(@Nullable Boolean value) {
