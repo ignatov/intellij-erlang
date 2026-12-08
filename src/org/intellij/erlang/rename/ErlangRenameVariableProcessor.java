@@ -19,6 +19,8 @@ package org.intellij.erlang.rename;
 import com.intellij.openapi.editor.Editor;
 import com.intellij.psi.PsiElement;
 import com.intellij.psi.PsiReference;
+import com.intellij.psi.search.SearchScope;
+import com.intellij.psi.search.searches.ReferencesSearch;
 import com.intellij.refactoring.listeners.RefactoringElementListener;
 import com.intellij.refactoring.rename.RenamePsiElementProcessor;
 import com.intellij.usageView.UsageInfo;
@@ -30,6 +32,8 @@ import org.intellij.erlang.psi.impl.ErlangElementFactory;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
+import java.util.ArrayList;
+import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 
@@ -45,6 +49,25 @@ public class ErlangRenameVariableProcessor extends RenamePsiElementProcessor {
     PsiElement target = ErlangMacroLayer.renameTargetOfMacroToken(element);
     if (target == null) ErlangRenameAtomProcessor.refuseUntilTheMacroLayerIsReady(element, editor);
     return target;
+  }
+
+  /**
+   * A use that only a macro binds, taken as the target before the copy of the file was there (#2105), is renamed with
+   * the binding that the layer gives it now and the binding's other uses.
+   */
+  @Override
+  public @NotNull Collection<PsiReference> findReferences(@NotNull PsiElement element, @NotNull SearchScope searchScope,
+                                                          boolean searchInCommentsAndStrings) {
+    Collection<PsiReference> refs = super.findReferences(element, searchScope, searchInCommentsAndStrings);
+    ErlangQVar binding = element instanceof ErlangQVar v ? ErlangMacroLayer.argumentBindingByMacro(v) : null;
+    PsiReference own = binding == null ? null : binding.getReference();
+    if (own == null) return refs;
+    List<PsiReference> all = new ArrayList<>(refs);
+    all.add(own);
+    for (PsiReference r : ReferencesSearch.search(binding, searchScope).findAll()) {
+      if (r.getElement() != element && r.getElement() != binding && !all.contains(r)) all.add(r);
+    }
+    return all;
   }
 
   /** The macro layer's collisions of a variable rename (see {@link ErlangMacroLayerRenameProcessor#variableRenameCollisions}). */
