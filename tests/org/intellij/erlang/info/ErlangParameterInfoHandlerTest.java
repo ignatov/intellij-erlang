@@ -150,6 +150,10 @@ public class ErlangParameterInfoHandlerTest extends ErlangLightPlatformCodeInsig
     doPresentationTest("foo({A, B}) -> {A, B}.\nbar() -> foo(<caret>).", 0, "[{A,B}]");
   }
 
+  public void testFunctionPresentationKeepsSpacesInsideString() {
+    doPresentationTest("foo(\"a b\") -> ok.\nbar() -> foo(<caret>).", 0, "[\"a b\"]");
+  }
+
   public void testFunctionPresentationParameterBeyondArity() {
     doPresentationTest(FOO + "bar() -> foo(1, 2, <caret>).", 2, "disabled: Arg1, Arg2");
   }
