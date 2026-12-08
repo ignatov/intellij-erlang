@@ -1262,9 +1262,24 @@ public final class ErlangMacroLayer {
    * date (never builds); else null. Without the copy the rename keeps the use, and its conflicts refuse it.
    */
   private static @Nullable ErlangQVar bindingByMacro(@NotNull ErlangQVar v) {
+    return bindingByMacro(v, true);
+  }
+
+  /**
+   * The variable outside the macro bodies of the file that binds a use only a macro binds ({@code I} in
+   * {@code ?match(I when is_integer(I), E)}), from the layer as it answers now (off the UI thread it builds the copy);
+   * else null. A rename whose target was taken before the copy was there renames that binding and its uses too (#2105).
+   */
+  public static @Nullable ErlangQVar argumentBindingByMacro(@NotNull ErlangQVar v) {
+    if (!isEnabled()) return null;
+    ErlangQVar b = bindingByMacro(v, false);
+    return b == null || PsiTreeUtil.getParentOfType(b, ErlangMacrosBody.class) != null ? null : b;
+  }
+
+  private static @Nullable ErlangQVar bindingByMacro(@NotNull ErlangQVar v, boolean onlyWithCachedCopy) {
     if (PsiTreeUtil.getParentOfType(v, ErlangMacrosBody.class) != null) return null;
     ErlangFile file = layerFile(v);
-    if (file == null || cachedCopy(file) == null || !(v.getReference() instanceof ErlangVariableReferenceImpl ref)) return null;
+    if (file == null || onlyWithCachedCopy && cachedCopy(file) == null || !(v.getReference() instanceof ErlangVariableReferenceImpl ref)) return null;
     ResolveResult[] answers = ref.resolveOnlyThroughMacroLayer();
     for (ResolveResult r : answers) if (r.getElement() == v || v.isEquivalentTo(r.getElement())) return null;
     for (ResolveResult r : answers) {
