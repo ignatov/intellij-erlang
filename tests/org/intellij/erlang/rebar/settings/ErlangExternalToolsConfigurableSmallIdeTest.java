@@ -19,6 +19,7 @@ package org.intellij.erlang.rebar.settings;
 import com.intellij.openapi.application.ApplicationManager;
 import com.intellij.openapi.application.impl.ApplicationImpl;
 import org.intellij.erlang.sdk.ErlangSdkForSmallIdes;
+import org.intellij.erlang.sdk.ErlangSdkType;
 import org.intellij.erlang.sdk.ErlangSystemUtil;
 import org.intellij.erlang.settings.ErlangExternalToolsConfigurable;
 import org.intellij.erlang.utils.ErlangLightPlatformCodeInsightFixtureTestCase;
@@ -37,6 +38,36 @@ public class ErlangExternalToolsConfigurableSmallIdeTest extends ErlangLightPlat
       ApplicationImpl application = (ApplicationImpl) ApplicationManager.getApplication();
       Boolean modified = application.getThreadingSupport().withLocksProhibited("#2122", configurable::isModified);
       assertFalse(modified);
+    }
+    finally {
+      ErlangSdkForSmallIdes.setUpOrUpdateSdk(getProject(), "");
+    }
+  }
+
+  // the same focus handler calls reset() when the page turned modified while the window was inactive
+  public void testResetAfterLibraryChangeWhereLocksAreProhibited() {
+    ErlangSdkForSmallIdes.setUpOrUpdateSdk(getProject(), "testData/mockSdk-R15B02/");
+    try {
+      ErlangExternalToolsConfigurable configurable = new ErlangExternalToolsConfigurable(getProject());
+      ErlangSdkForSmallIdes.setUpOrUpdateSdk(getProject(), "testData/mockSdk-R16B/");
+      ApplicationImpl application = (ApplicationImpl) ApplicationManager.getApplication();
+      assertTrue(application.getThreadingSupport().withLocksProhibited("#2122", configurable::isModified));
+      application.getThreadingSupport().withLocksProhibited("#2122", () -> {
+        configurable.reset();
+        return null;
+      });
+      assertFalse(application.getThreadingSupport().withLocksProhibited("#2122", configurable::isModified));
+    }
+    finally {
+      ErlangSdkForSmallIdes.setUpOrUpdateSdk(getProject(), "");
+    }
+  }
+
+  public void testSdkPathOnPooledThread() throws Exception {
+    ErlangSdkForSmallIdes.setUpOrUpdateSdk(getProject(), "testData/mockSdk-R15B02/");
+    try {
+      String path = ApplicationManager.getApplication().executeOnPooledThread(() -> ErlangSdkType.getSdkPath(getProject())).get();
+      assertEquals("testData/mockSdk-R15B02/", path);
     }
     finally {
       ErlangSdkForSmallIdes.setUpOrUpdateSdk(getProject(), "");
