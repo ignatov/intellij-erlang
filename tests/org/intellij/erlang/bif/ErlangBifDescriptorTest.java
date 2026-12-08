@@ -90,4 +90,20 @@ public class ErlangBifDescriptorTest extends TestCase {
     assertEquals(-1, erlangElement2.compareTo(erlangElement3));
     assertEquals(1, erlangElement3.compareTo(erlangElement2));
   }
+
+  public void testCompareToModuleWinsOverName() {
+    ErlangBifDescriptor erlangHd = new ErlangBifDescriptor("erlang", "hd", 1, "List");
+    ErlangBifDescriptor mathAbs = new ErlangBifDescriptor("math", "abs", 1, "X");
+
+    assertTrue(erlangHd.compareTo(mathAbs) < 0);
+    assertTrue(mathAbs.compareTo(erlangHd) > 0);
+  }
+
+  public void testCompareToArityIsSignOfDifference() {
+    ErlangBifDescriptor erlangSpawn1 = new ErlangBifDescriptor("erlang", "spawn", 1, "Fun");
+    ErlangBifDescriptor erlangSpawn3 = new ErlangBifDescriptor("erlang", "spawn", 3, "Module, Function, Args");
+
+    assertEquals(-1, erlangSpawn1.compareTo(erlangSpawn3));
+    assertEquals(1, erlangSpawn3.compareTo(erlangSpawn1));
+  }
 }
