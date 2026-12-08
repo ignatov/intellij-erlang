@@ -168,6 +168,13 @@ public class ErlangMacroLayerHeaderTargetTest extends ErlangLightPlatformCodeIns
     // the target no longer has a range
     ErlangMacroLayerHeaderTarget gone = target(h.getVirtualFile(), 0, indexOf(h, "Xh"), "Yh");
     assertFalse(gone.isEquivalentTo(real));
+    // the same header, another directive or another token
+    ErlangMacroLayerHeaderTarget otherDirective = target(h.getVirtualFile(), 1, indexOf(h, "Xh"), "Xh");
+    ErlangMacroLayerHeaderTarget otherToken = target(h.getVirtualFile(), 0, indexOf(h, "H_X"), "H_X");
+    assertFalse(t.equals(otherDirective));
+    assertFalse(t.equals(otherToken));
+    assertFalse(t.isEquivalentTo(otherDirective));
+    assertFalse(t.isEquivalentTo(otherToken));
   }
 
   public void testKindOf() {
