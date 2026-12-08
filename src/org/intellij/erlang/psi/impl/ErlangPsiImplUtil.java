@@ -100,7 +100,11 @@ public class ErlangPsiImplUtil {
     "nonempty_improper_list", "nonempty_list", "nonempty_maybe_improper_list", "nonempty_string", "number", "pid",
     "port", "pos_integer", "reference", "string", "term", "timeout", "tuple"
   );
-  private static final Set<String> BUILT_IN_TYPES_WITHOUT_ZERO_ARITY = Set.of("nonempty_improper_list");
+  // the built-in types that are not only of arity 0, see erl_internal:is_type/2
+  private static final Map<String, List<Integer>> BUILT_IN_TYPE_ARITIES = Map.of(
+    "list", List.of(0, 1), "maybe_improper_list", List.of(0, 2), "nonempty_improper_list", List.of(2),
+    "nonempty_list", List.of(0, 1), "nonempty_maybe_improper_list", List.of(0, 2)
+  );
   public static final Key<LanguageConsoleImpl> ERLANG_CONSOLE = Key.create("ERLANG_CONSOLE");
 
   @NotNull
@@ -941,19 +945,16 @@ public class ErlangPsiImplUtil {
         types = ContainerUtil.filter(types, t -> exportedTypes.contains(getExportTypeSignature(t)));
       }
 
-      final ParenthesesInsertHandler<LookupElement> handler = new ParenthesesInsertHandler<>() {
-        @Override
-        protected boolean placeCaretInsideParentheses(InsertionContext context, LookupElement item) {
-          return BUILT_IN_TYPES_WITHOUT_ZERO_ARITY.contains(item.getLookupString());
-        }
-      };
-
       Set<String> typeNames = ContainerUtil.map2Set(types, t -> t.getName() + "/" + getArity(t));
-      List<String> builtInTypeNames = ContainerUtil.filter(BUILT_IN_TYPES, s ->
-        !typeNames.contains(s + "/" + (BUILT_IN_TYPES_WITHOUT_ZERO_ARITY.contains(s) ? 2 : 0)));
-      List<LookupElement> builtInTypes = addBuiltInTypes ? ContainerUtil.map(builtInTypeNames, s -> PrioritizedLookupElement.withPriority(
-        LookupElementBuilder.create(s).withIcon(ErlangIcons.TYPE).withInsertHandler(handler),
-        ErlangCompletionContributor.TYPE_PRIORITY)) : ContainerUtil.emptyList();
+      List<LookupElement> builtInTypes = new ArrayList<>();
+      for (String s : addBuiltInTypes ? BUILT_IN_TYPES : Set.<String>of()) {
+        List<Integer> arities = ContainerUtil.filter(BUILT_IN_TYPE_ARITIES.getOrDefault(s, List.of(0)), a -> !typeNames.contains(s + "/" + a));
+        if (arities.isEmpty()) continue;
+        builtInTypes.add(PrioritizedLookupElement.withPriority(
+          LookupElementBuilder.create(s).withIcon(ErlangIcons.TYPE).withTailText("/" + StringUtil.join(arities, ","))
+            .withInsertHandler(ParenthesesInsertHandler.getInstance(!arities.contains(0))),
+          ErlangCompletionContributor.TYPE_PRIORITY));
+      }
 
       List<LookupElement> foundedTypes = ContainerUtil.map(
         types,
@@ -2067,19 +2068,20 @@ public class ErlangPsiImplUtil {
   public static ErlangSpecification findSpecification(@Nullable ErlangFunction function) {
     ErlangFile file = ObjectUtils.tryCast(function != null ? function.getContainingFile() : null, ErlangFile.class);
     if (file != null) {
-      String name = function.getName();
-      int arity = function.getArity();
       for (ErlangSpecification spec : file.getSpecifications()) {
-        if (arity != spec.getArity()) continue;
-        String specName = spec.getName();
-        if (name.equals(specName)) return spec;
-        if (specName.isEmpty() && name.startsWith("?") && function.getAtomName().getMacros() != null &&
-            name.equals(getMacroSpecFunName(spec))) {
-          return spec;
-        }
+        if (isSpecificationOf(spec, function)) return spec;
       }
     }
     return null;
+  }
+
+  public static boolean isSpecificationOf(@NotNull ErlangSpecification spec, @NotNull ErlangFunction function) {
+    if (function.getArity() != spec.getArity()) return false;
+    String name = function.getName();
+    String specName = spec.getName();
+    if (name.equals(specName)) return true;
+    return specName.isEmpty() && name.startsWith("?") && function.getAtomName().getMacros() != null &&
+           name.equals(getMacroSpecFunName(spec));
   }
 
   @Nullable

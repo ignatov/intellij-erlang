@@ -65,10 +65,16 @@ public class ErlangDocumentationProvider extends AbstractDocumentationProvider i
   @Override
   public String generateDoc(@NotNull PsiElement element, @Nullable PsiElement originalElement) {
     ElementDocProvider elementDocProvider = ElementDocProviderFactory.create(element, originalElement);
-    if (elementDocProvider != null && !(elementDocProvider instanceof ErlangSdkDocProviderBase)) {
-      return elementDocProvider.getDocText();
+    if (elementDocProvider instanceof ErlangSdkDocProviderBase) {
+      // the platform shows it when the OTP documentation cannot be fetched
+      if (element instanceof ErlangFunction function) {
+        String docText = new ErlangFunctionDocProvider(function).getDocText();
+        return docText.equals(ErlangDocUtil.wrapInPreTag("")) ? null : docText;
+      }
+      if (element instanceof ErlangModule module) return new ErlangModuleDocProvider(module).getDocText();
+      return null;
     }
-    return null;
+    return elementDocProvider != null ? elementDocProvider.getDocText() : null;
   }
 
   @Nullable

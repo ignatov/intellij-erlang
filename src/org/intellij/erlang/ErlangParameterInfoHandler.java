@@ -95,7 +95,7 @@ public class ErlangParameterInfoHandler implements ParameterInfoHandler<ErlangAr
 
   @Nullable
   private static Object[] getCalledFunctionItems(@NotNull ErlangArgumentList args) {
-    ErlangFunctionCallExpression erlFunctionCall = PsiTreeUtil.getParentOfType(args, ErlangFunctionCallExpression.class);
+    ErlangFunctionCallExpression erlFunctionCall = ObjectUtils.tryCast(args.getParent(), ErlangFunctionCallExpression.class);
     if (erlFunctionCall == null) return null;
     PsiReference reference = erlFunctionCall.getReference();
     List<ErlangFunctionClause> clauses = new ArrayList<>();
@@ -123,7 +123,7 @@ public class ErlangParameterInfoHandler implements ParameterInfoHandler<ErlangAr
       });
       return ArrayUtil.toObjectArray(clauses);
     }
-    ErlangGlobalFunctionCallExpression erlGlobalFunctionCall = PsiTreeUtil.getParentOfType(erlFunctionCall, ErlangGlobalFunctionCallExpression.class);
+    ErlangGlobalFunctionCallExpression erlGlobalFunctionCall = ObjectUtils.tryCast(erlFunctionCall.getParent(), ErlangGlobalFunctionCallExpression.class);
     if (erlGlobalFunctionCall != null) {
       ErlangModuleRef moduleRef = erlGlobalFunctionCall.getModuleRef();
       String moduleName = moduleRef.getText();

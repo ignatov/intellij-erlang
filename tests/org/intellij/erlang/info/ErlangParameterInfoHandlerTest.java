@@ -218,6 +218,30 @@ public class ErlangParameterInfoHandlerTest extends ErlangLightPlatformCodeInsig
     assertNull(findItemsToShow("?UNDEFINED(foo, <caret>)."));
   }
 
+  public void testVariableCallInsideFunctionCall() {
+    Object[] items = findItemsToShow(FOO + "bar(F) -> foo(1, F(<caret>)).");
+    assertTrue(Arrays.toString(items), items == null || items.length == 0);
+  }
+
+  public void testRemoteVariableCallInsideFunctionCall() {
+    Object[] items = findItemsToShow(FOO + "bar(M) -> foo(1, M:foo(<caret>)).");
+    assertTrue(Arrays.toString(items), items == null || items.length == 0);
+  }
+
+  public void testVariableCallInsideFunInsideFunctionCall() {
+    Object[] items = findItemsToShow(FOO + "bar(F, L) -> foo(fun(X) -> F(X, <caret>) end, L).");
+    assertTrue(Arrays.toString(items), items == null || items.length == 0);
+  }
+
+  public void testLocalCallInsideRemoteCall() {
+    Object[] items = findItemsToShow("bar() -> math:cos(sin(<caret>)).");
+    assertTrue(Arrays.toString(items), items == null || items.length == 0);
+  }
+
+  public void testFunctionCallInsideVariableCall() {
+    doPresentationTest(FOO + "bar(F) -> F(foo(1, <caret>)).", 1, "Arg1, [Arg2]");
+  }
+
   private Object[] findItemsToShow(String text) {
     myFixture.configureByText("a.erl", text);
     CreateParameterInfoContext createContext = new MockCreateParameterInfoContext(myFixture.getEditor(), myFixture.getFile());

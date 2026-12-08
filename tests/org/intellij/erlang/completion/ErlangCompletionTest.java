@@ -399,6 +399,49 @@ public class ErlangCompletionTest extends ErlangCompletionTestBase {
     assertEquals(presentations.toString(), 2, new HashSet<>(presentations).size());
   }
 
+  public void testBuiltInTypeShowsArityNextToLocalTypeOfSameName() {
+    myFixture.configureByText("a.erl", """
+      -type list(A, B) :: {A, B}.
+      -type t() :: lis<caret>.""");
+    LookupElement[] elements = myFixture.completeBasic();
+    assertNotNull(elements);
+    List<String> presentations = ContainerUtil.mapNotNull(elements, e -> {
+      if (!e.getLookupString().equals("list")) return null;
+      LookupElementPresentation p = LookupElementPresentation.renderElement(e);
+      return p.getItemText() + "|" + p.getTailText();
+    });
+    assertEquals(presentations.toString(), 2, presentations.size());
+    for (String presentation : presentations) {
+      assertTrue(presentations.toString(), presentation.startsWith("list|/"));
+    }
+  }
+
+  public void testBuiltInTypeWithTwoAritiesShowsBoth() {
+    myFixture.configureByText("a.erl", "-type t() :: nonempty_lis<caret>.");
+    LookupElement[] elements = myFixture.completeBasic();
+    assertNotNull(elements);
+    LookupElement element = ContainerUtil.find(elements, e -> e.getLookupString().equals("nonempty_list"));
+    assertNotNull(element);
+    assertEquals("/0,1", LookupElementPresentation.renderElement(element).getTailText());
+  }
+
+  public void testLocalTypeHidesOneArityOfBuiltInType() {
+    myFixture.configureByText("a.erl", """
+      -type list() :: [a].
+      -type t() :: lis<caret>.""");
+    LookupElement[] elements = myFixture.completeBasic();
+    assertNotNull(elements);
+    List<String> tails = ContainerUtil.mapNotNull(elements, e ->
+      e.getLookupString().equals("list") ? LookupElementPresentation.renderElement(e).getTailText() : null);
+    assertSameElements(tails, "/0", "/1");
+    myFixture.getLookup().setCurrentItem(ContainerUtil.find(elements, e ->
+      e.getLookupString().equals("list") && "/1".equals(LookupElementPresentation.renderElement(e).getTailText())));
+    myFixture.finishLookup(Lookup.NORMAL_SELECT_CHAR);
+    myFixture.checkResult("""
+      -type list() :: [a].
+      -type t() :: list(<caret>).""");
+  }
+
   public void testNoUndefinedOrDeprecatedBuiltInTypes() {
     doTestVariants("-type foo() :: <caret>.", CompletionType.BASIC, 1, CheckType.EXCLUDES, "improper_list", "bool");
   }
@@ -1212,6 +1255,17 @@ public class ErlangCompletionTest extends ErlangCompletionTestBase {
     doTestVariantsInner(CompletionType.BASIC, 1, CheckType.INCLUDES, "testapp/");
   }
 
+  public void testIncludeCompletionBeforeOpeningQuote() {
+    myFixture.addFileToProject("x.hrl", "");
+    myFixture.configureByText("m.erl", "-module(m).\n-include(<caret>\"x.hrl\").\n");
+    assertEmpty(myFixture.completeBasic());
+  }
+
+  public void testIncludeLibCompletionBeforeOpeningQuote() {
+    myFixture.configureByText("m.erl", "-module(m).\n-include_lib(<caret>\"kernel/include/file.hrl\").\n");
+    assertEmpty(myFixture.completeBasic());
+  }
+
   public void testSmartInteger() {
     doSmartTest("""
                   -spec g(A :: integer()) -> integer().
@@ -1223,6 +1277,41 @@ public class ErlangCompletionTest extends ErlangCompletionTestBase {
                       B3 = 1 + 1*1,
                       g(<caret>);""",
                 CheckType.EQUALS, "B4", "B3", "g");
+  }
+
+  // issue 2112: a variable bound to a macro use has the type of the macro's value
+  public void testSmartAtomMacroUse() {
+    doSmartTest("""
+                  -define(TIMEOUT, 5000).
+                  -define(SERVER, ?MODULE).
+                  -define(MODE, normal).
+                  -spec g(A :: atom()) -> integer().
+                  g(A) -> 1.
+                  foo() ->
+                      O = ok,
+                      M = ?MODULE,
+                      S = ?SERVER,
+                      N = ?MODE,
+                      T = ?TIMEOUT,
+                      g(<caret>);""",
+                CheckType.EQUALS, "O", "M", "S", "N");
+  }
+
+  public void testSmartAtomMacroDefinedInBothBranches() {
+    doSmartTest("""
+                  -ifdef(debug).
+                  -define(LEVEL, debug).
+                  -else.
+                  -define(LEVEL, info).
+                  -endif.
+                  -spec g(A :: atom()) -> integer().
+                  g(A) -> 1.
+                  foo() ->
+                      O = ok,
+                      P = pp,
+                      L = ?LEVEL,
+                      g(<caret>);""",
+                CheckType.EQUALS, "O", "P", "L");
   }
 
   public void testSmartIntegerConstrainedWithWhen() {
