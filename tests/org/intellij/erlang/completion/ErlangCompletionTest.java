@@ -1225,6 +1225,20 @@ public class ErlangCompletionTest extends ErlangCompletionTestBase {
                 CheckType.EQUALS, "B4", "B3", "g");
   }
 
+  // issue 2112: a variable bound to a macro use is an atom only for ?MODULE and ?FUNCTION_NAME
+  public void testSmartAtomMacroUse() {
+    doSmartTest("""
+                  -define(TIMEOUT, 5000).
+                  -spec g(A :: atom()) -> integer().
+                  g(A) -> 1.
+                  foo() ->
+                      O = ok,
+                      M = ?MODULE,
+                      T = ?TIMEOUT,
+                      g(<caret>);""",
+                CheckType.EQUALS, "O", "M");
+  }
+
   public void testSmartIntegerConstrainedWithWhen() {
     doSmartTest("""
                   -spec g(A) -> integer() when A :: integer().

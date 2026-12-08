@@ -255,7 +255,7 @@ public class ErlType {
           result.set(FLOAT_TYPE);
         }
         else if (o.getQAtom() != null) {
-          result.set(ATOM_TYPE);
+          if (isAtomValued(o.getQAtom())) result.set(ATOM_TYPE);
         }
         else if (o.getChar() != null) result.set(CHAR_TYPE);
       }
@@ -271,6 +271,17 @@ public class ErlType {
       }
     });
     return result.get();
+  }
+
+  /**
+   * A macro use is also a q_atom, but only ?MODULE and ?FUNCTION_NAME are known to be atoms.
+   */
+  private static boolean isAtomValued(@NotNull ErlangQAtom qAtom) {
+    if (qAtom.getAtom() != null) return true;
+    ErlangMacros macros = qAtom.getMacros();
+    ErlangMacrosName macrosName = macros != null ? macros.getMacrosName() : null;
+    String name = macrosName != null ? macrosName.getText() : null;
+    return "MODULE".equals(name) || "FUNCTION_NAME".equals(name);
   }
 
   private static boolean isNumericOrUnknown(@NotNull ErlType type) {

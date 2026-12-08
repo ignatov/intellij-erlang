@@ -273,6 +273,14 @@ public class ErlTypeTest extends ErlangLightPlatformCodeInsightFixtureTestCase {
     assertNotSame(ErlType.ATOM_TYPE, ErlType.fromExpression(lastExpressionOf("f")));
   }
 
+  public void testFromModuleMacroIsAtom() {
+    assertSame(ErlType.ATOM_TYPE, typeOfBody("?MODULE"));
+  }
+
+  public void testFromFunctionNameMacroIsAtom() {
+    assertSame(ErlType.ATOM_TYPE, typeOfBody("?FUNCTION_NAME"));
+  }
+
   private ErlType typeOfBody(String body) {
     return typeOfBody(body, "");
   }
