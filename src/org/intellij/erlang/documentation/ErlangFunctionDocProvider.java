@@ -20,9 +20,11 @@ import com.intellij.psi.PsiComment;
 import com.intellij.psi.PsiElement;
 import com.intellij.psi.util.PsiTreeUtil;
 import com.intellij.util.ObjectUtils;
+import com.intellij.util.containers.ContainerUtil;
 import org.intellij.erlang.ErlangParserDefinition;
 import org.intellij.erlang.psi.ErlangAtomAttribute;
 import org.intellij.erlang.psi.ErlangAttribute;
+import org.intellij.erlang.psi.ErlangFile;
 import org.intellij.erlang.psi.ErlangFunction;
 import org.intellij.erlang.psi.ErlangSpecification;
 import org.intellij.erlang.psi.impl.ErlangPsiImplUtil;
@@ -52,7 +54,7 @@ final class ErlangFunctionDocProvider implements ElementDocProvider {
   @Override
   public String getDocText() {
     ErlangFunction prevFunction = PsiTreeUtil.getPrevSiblingOfType(myErlangFunction, ErlangFunction.class);
-    ErlangSpecification spec = myErlangFunction.findSpecification();
+    ErlangSpecification spec = findOwnSpecification(myErlangFunction);
     PsiElement prev = PsiTreeUtil.skipWhitespacesBackward(myErlangFunction);
     while (prev instanceof ErlangAttribute attribute && isFunctionAnnotation(attribute)) {
       prev = PsiTreeUtil.skipWhitespacesBackward(prev);
@@ -69,6 +71,28 @@ final class ErlangFunctionDocProvider implements ElementDocProvider {
         ErlangDocUtil.collectPrevComments(comment), "%%", ErlangDocUtil.EDOC_FUNCTION_TAGS);
     }
     return ErlangDocUtil.wrapInPreTag(commentText);
+  }
+
+  @Nullable
+  private static ErlangSpecification findOwnSpecification(@NotNull ErlangFunction function) {
+    ErlangFile file = ObjectUtils.tryCast(function.getContainingFile(), ErlangFile.class);
+    if (file == null) return null;
+    List<ErlangFunction> others = ContainerUtil.filter(file.getFunctions(), f -> f != function &&
+      f.getArity() == function.getArity() && f.getName().equals(function.getName()));
+    if (others.isEmpty()) return function.findSpecification();
+    int offset = function.getTextOffset();
+    ErlangSpecification after = null;
+    ErlangSpecification before = null;
+    for (ErlangSpecification spec : file.getSpecifications()) {
+      if (!ErlangPsiImplUtil.isSpecificationOf(spec, function)) continue;
+      int specOffset = spec.getTextOffset();
+      int from = Math.min(specOffset, offset);
+      int to = Math.max(specOffset, offset);
+      if (ContainerUtil.exists(others, f -> f.getTextOffset() > from && f.getTextOffset() < to)) continue;
+      if (specOffset < offset) before = spec;
+      else if (after == null) after = spec;
+    }
+    return before != null ? before : after;
   }
 
   private static boolean isFunctionAnnotation(@NotNull ErlangAttribute attribute) {

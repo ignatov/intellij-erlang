@@ -35,6 +35,7 @@ import com.intellij.openapi.vfs.VirtualFile;
 import com.intellij.psi.ElementDescriptionUtil;
 import com.intellij.psi.PsiElement;
 import com.intellij.psi.PsiReference;
+import com.intellij.psi.util.PsiTreeUtil;
 import com.intellij.testFramework.LightProjectDescriptor;
 import com.intellij.testFramework.fixtures.DefaultLightProjectDescriptor;
 import com.intellij.usageView.UsageViewTypeLocation;
@@ -1518,6 +1519,50 @@ public class ErlangDocumentationProviderTest extends ErlangLightPlatformCodeInsi
                         """);
   }
 
+  public void testFunctionDocShowsSpecOfOwnConditionalDefinition() {
+    doTestGenerateDocOfDefinition("<pre><b>Specification:</b><br/> foo() -> b<br/><br/></pre>",
+                      """
+                        -module(m).
+                        -export([foo/0, f/0]).
+                        -ifdef(X).
+                        -spec foo() -> a.
+                        foo() -> a.
+                        -else.
+                        -spec foo() -> b.
+                        fo<caret>o() -> b.
+                        -endif.
+                        """);
+  }
+
+  public void testFunctionDocShowsNoSpecOfOtherConditionalDefinition() {
+    doTestGenerateDocOfDefinition("<pre></pre>",
+                      """
+                        -module(m).
+                        -export([foo/0, f/0]).
+                        -ifdef(X).
+                        -spec foo() -> a.
+                        foo() -> a.
+                        -else.
+                        fo<caret>o() -> b.
+                        -endif.
+                        """);
+  }
+
+  public void testFunctionDocShowsSpecOfFirstConditionalDefinition() {
+    doTestGenerateDocOfDefinition("<pre><b>Specification:</b><br/> foo() -> a<br/><br/></pre>",
+                      """
+                        -module(m).
+                        -export([foo/0, f/0]).
+                        -ifdef(X).
+                        -spec foo() -> a.
+                        fo<caret>o() -> a.
+                        -else.
+                        -spec foo() -> b.
+                        foo() -> b.
+                        -endif.
+                        """);
+  }
+
   public void testFunctionDocShowsSpecCollectedAtTopOfModule() {
     doTestGenerateDoc("<pre><b>Specification:</b><br/> baz() -> ok<br/><br/></pre>",
                       """
@@ -1768,6 +1813,14 @@ public class ErlangDocumentationProviderTest extends ErlangLightPlatformCodeInsi
         }
       }
     });
+  }
+
+  private void doTestGenerateDocOfDefinition(@NotNull String expected, @NotNull String text) {
+    myFixture.configureByText("test.erl", text);
+    PsiElement originalElement = myFixture.getFile().findElementAt(myFixture.getEditor().getCaretModel().getOffset());
+    ErlangFunction function = PsiTreeUtil.getParentOfType(originalElement, ErlangFunction.class);
+    assertNotNull(function);
+    assertEquals(expected, myErlangDocProvider.generateDoc(function, originalElement));
   }
 
   private void doTestGenerateDoc(@NotNull String expected, @NotNull String text) {
