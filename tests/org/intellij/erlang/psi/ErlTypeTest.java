@@ -264,6 +264,15 @@ public class ErlTypeTest extends ErlangLightPlatformCodeInsightFixtureTestCase {
     assertSame(ErlType.ANY_TYPE, ErlType.fromExpression(lastExpressionOf("f")));
   }
 
+  // issue 2112: ?TIMEOUT expands to 5000, an integer, so a bare macro use is not an atom
+  public void testFromMacroUseIsNotAtom() {
+    myFixture.configureByText("a.erl", """
+      -define(TIMEOUT, 5000).
+      f() -> ?TIMEOUT.
+      """);
+    assertNotSame(ErlType.ATOM_TYPE, ErlType.fromExpression(lastExpressionOf("f")));
+  }
+
   private ErlType typeOfBody(String body) {
     return typeOfBody(body, "");
   }
