@@ -35,6 +35,7 @@ import com.intellij.openapi.vfs.VirtualFile;
 import com.intellij.psi.ElementDescriptionUtil;
 import com.intellij.psi.PsiElement;
 import com.intellij.psi.PsiReference;
+import com.intellij.psi.util.PsiTreeUtil;
 import com.intellij.testFramework.LightProjectDescriptor;
 import com.intellij.testFramework.fixtures.DefaultLightProjectDescriptor;
 import com.intellij.usageView.UsageViewTypeLocation;
@@ -1555,6 +1556,135 @@ public class ErlangDocumentationProviderTest extends ErlangLightPlatformCodeInsi
                         """);
   }
 
+  public void testFunctionDocShowsSpecOfSecondFunctionAfterGroupedSpecs() {
+    doTestGenerateDoc("<pre><b>Specification:</b><br/> foo(a, b) -> ok<br/><br/></pre>",
+                      """
+                        -module(m).
+                        -export([foo/1, foo/2, f/0]).
+                        -spec foo(a) -> ok.
+                        -spec foo(a, b) -> ok.
+                        foo(A) -> foo(A, b).
+                        foo(_A, _B) -> ok.
+                        f() -> fo<caret>o(a, b).
+                        """);
+  }
+
+  public void testFunctionDocShowsSpecOfOwnConditionalDefinition() {
+    doTestGenerateDocOfDefinition("<pre><b>Specification:</b><br/> foo() -> b<br/><br/></pre>",
+                      """
+                        -module(m).
+                        -export([foo/0, f/0]).
+                        -ifdef(X).
+                        -spec foo() -> a.
+                        foo() -> a.
+                        -else.
+                        -spec foo() -> b.
+                        fo<caret>o() -> b.
+                        -endif.
+                        """);
+  }
+
+  public void testFunctionDocShowsNoSpecOfOtherConditionalDefinition() {
+    doTestGenerateDocOfDefinition("<pre></pre>",
+                      """
+                        -module(m).
+                        -export([foo/0, f/0]).
+                        -ifdef(X).
+                        -spec foo() -> a.
+                        foo() -> a.
+                        -else.
+                        fo<caret>o() -> b.
+                        -endif.
+                        """);
+  }
+
+  public void testFunctionDocShowsSpecOfFirstConditionalDefinition() {
+    doTestGenerateDocOfDefinition("<pre><b>Specification:</b><br/> foo() -> a<br/><br/></pre>",
+                      """
+                        -module(m).
+                        -export([foo/0, f/0]).
+                        -ifdef(X).
+                        -spec foo() -> a.
+                        fo<caret>o() -> a.
+                        -else.
+                        -spec foo() -> b.
+                        foo() -> b.
+                        -endif.
+                        """);
+  }
+
+  public void testFunctionDocShowsSharedSpecAfterConditionalDefinitions() {
+    doTestGenerateDocOfDefinition("<pre><b>Specification:</b><br/> foo() -> a | b<br/><br/></pre>",
+                                  """
+                                    -module(m).
+                                    -export([foo/0]).
+                                    -ifdef(X).
+                                    fo<caret>o() -> a.
+                                    -else.
+                                    foo() -> b.
+                                    -endif.
+                                    -spec foo() -> a | b.
+                                    """);
+  }
+
+  public void testFunctionDocShowsFirstOfConditionalSpecsBeforeConditionalDefinitions() {
+    doTestGenerateDocOfDefinition("<pre><b>Specification:</b><br/> foo() -> a<br/><br/></pre>",
+                                  """
+                                    -module(m).
+                                    -export([foo/0]).
+                                    -ifdef(X).
+                                    -spec foo() -> a.
+                                    -else.
+                                    -spec foo() -> b.
+                                    -endif.
+                                    -ifdef(X).
+                                    fo<caret>o() -> a.
+                                    -else.
+                                    foo() -> b.
+                                    -endif.
+                                    """);
+  }
+
+  public void testFunctionDocShowsSpecCollectedAtTopOfModule() {
+    doTestGenerateDoc("<pre><b>Specification:</b><br/> baz() -> ok<br/><br/></pre>",
+                      """
+                        -module(m).
+                        -export([foo/0, bar/0, baz/0, f/0]).
+                        -spec foo() -> ok.
+                        -spec bar() -> ok.
+                        -spec baz() -> ok.
+                        foo() -> ok.
+                        bar() -> ok.
+                        baz() -> ok.
+                        f() -> ba<caret>z().
+                        """);
+  }
+
+  public void testFunctionDocShowsSpecAfterFunction() {
+    doTestGenerateDoc("<pre><b>Specification:</b><br/> foo() -> ok<br/><br/></pre>",
+                      """
+                        -module(m).
+                        -export([foo/0, f/0]).
+                        foo() -> ok.
+                        -spec foo() -> ok.
+                        f() -> fo<caret>o().
+                        """);
+  }
+
+  public void testFunctionDocIgnoresCommentOfPreviousFunctionAfterGroupedSpecs() {
+    doTestGenerateDoc("<pre><b>Specification:</b><br/> foo(a, b) -> ok<br/><br/></pre>",
+                      """
+                        -module(m).
+                        -export([foo/1, foo/2, f/0]).
+                        %% Does foo.
+                        -spec foo(a) -> ok.
+                        -spec foo(a, b) -> ok.
+                        foo(A) -> foo(A, b).
+                        foo(_A, _B) -> ok.
+                        f() -> fo<caret>o(a, b).
+                        """);
+  }
+
   public void testFunctionDocShowsCommentAboveSpecAndCompileAttribute() {
     doTestGenerateDoc("<pre><b>Specification:</b><br/> foo() -> ok<br/><br/><b>Comment:</b><br/> Does foo.</pre>",
                       """
@@ -1765,6 +1895,14 @@ public class ErlangDocumentationProviderTest extends ErlangLightPlatformCodeInsi
         }
       }
     });
+  }
+
+  private void doTestGenerateDocOfDefinition(@NotNull String expected, @NotNull String text) {
+    myFixture.configureByText("test.erl", text);
+    PsiElement originalElement = myFixture.getFile().findElementAt(myFixture.getEditor().getCaretModel().getOffset());
+    ErlangFunction function = PsiTreeUtil.getParentOfType(originalElement, ErlangFunction.class);
+    assertNotNull(function);
+    assertEquals(expected, myErlangDocProvider.generateDoc(function, originalElement));
   }
 
   private void doTestGenerateDoc(@NotNull String expected, @NotNull String text) {
