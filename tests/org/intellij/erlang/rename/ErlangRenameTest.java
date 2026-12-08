@@ -47,6 +47,15 @@ public class ErlangRenameTest extends ErlangLightPlatformCodeInsightFixtureTestC
     myFixture.checkResult("-module(a).\n-export([bar/1]).\nbar(0) -> ok;\nbar(N) -> bar(N - 1).\n");
   }
 
+  // issue 2094: rename from the name of a later clause
+  public void testMultiClauseFunctionFromLaterClause() { doTest("bar"); }
+
+  public void testMultiClauseFunctionFromLaterClauseInplace() {
+    myFixture.configureByText("a.erl", "-module(a).\n-export([foo/1]).\nfoo(0) -> ok;\nfo<caret>o(N) -> foo(N - 1).\n");
+    CodeInsightTestUtil.doInlineRename(new MemberInplaceRenameHandler(), "bar", myFixture);
+    myFixture.checkResult("-module(a).\n-export([bar/1]).\nbar(0) -> ok;\nbar(N) -> bar(N - 1).\n");
+  }
+
   public void testImportedFunctionInExport() {
     myFixture.configureByFiles("importedFunctionInExport.erl", "importedFunctionInExportUser.erl");
     myFixture.renameElementAtCaret("bar");
