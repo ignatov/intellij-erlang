@@ -399,6 +399,23 @@ public class ErlangCompletionTest extends ErlangCompletionTestBase {
     assertEquals(presentations.toString(), 2, new HashSet<>(presentations).size());
   }
 
+  public void testBuiltInTypeShowsArityNextToLocalTypeOfSameName() {
+    myFixture.configureByText("a.erl", """
+      -type list(A, B) :: {A, B}.
+      -type t() :: lis<caret>.""");
+    LookupElement[] elements = myFixture.completeBasic();
+    assertNotNull(elements);
+    List<String> presentations = ContainerUtil.mapNotNull(elements, e -> {
+      if (!e.getLookupString().equals("list")) return null;
+      LookupElementPresentation p = LookupElementPresentation.renderElement(e);
+      return p.getItemText() + "|" + p.getTailText();
+    });
+    assertEquals(presentations.toString(), 2, presentations.size());
+    for (String presentation : presentations) {
+      assertTrue(presentations.toString(), presentation.startsWith("list|/"));
+    }
+  }
+
   public void testNoUndefinedOrDeprecatedBuiltInTypes() {
     doTestVariants("-type foo() :: <caret>.", CompletionType.BASIC, 1, CheckType.EXCLUDES, "improper_list", "bool");
   }
