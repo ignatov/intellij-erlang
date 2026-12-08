@@ -50,6 +50,7 @@ public class ErlangExportTypeFixTest extends ErlangQuickFixTestBase {
   public void testMacroNamed()       { doTest("Export type"); }
   public void testMacroNamedExportAbove() { doTest("Export type"); }
   public void testMacroNamedExportBelow() { doTest("Export type"); }
+  public void testFirstTypeHasComment()  { doTest("Export type"); }
 
   public void testMacroNamedByIntention() {
     myFixture.configureByFile("macroNamed.erl");
