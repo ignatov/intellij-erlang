@@ -1215,12 +1215,12 @@ public class ErlangCompletionTest extends ErlangCompletionTestBase {
   public void testIncludeCompletionBeforeOpeningQuote() {
     myFixture.addFileToProject("x.hrl", "");
     myFixture.configureByText("m.erl", "-module(m).\n-include(<caret>\"x.hrl\").\n");
-    myFixture.completeBasic();
+    assertEmpty(myFixture.completeBasic());
   }
 
   public void testIncludeLibCompletionBeforeOpeningQuote() {
     myFixture.configureByText("m.erl", "-module(m).\n-include_lib(<caret>\"kernel/include/file.hrl\").\n");
-    myFixture.completeBasic();
+    assertEmpty(myFixture.completeBasic());
   }
 
   public void testSmartInteger() {
