@@ -416,6 +416,32 @@ public class ErlangCompletionTest extends ErlangCompletionTestBase {
     }
   }
 
+  public void testBuiltInTypeWithTwoAritiesShowsBoth() {
+    myFixture.configureByText("a.erl", "-type t() :: nonempty_lis<caret>.");
+    LookupElement[] elements = myFixture.completeBasic();
+    assertNotNull(elements);
+    LookupElement element = ContainerUtil.find(elements, e -> e.getLookupString().equals("nonempty_list"));
+    assertNotNull(element);
+    assertEquals("/0,1", LookupElementPresentation.renderElement(element).getTailText());
+  }
+
+  public void testLocalTypeHidesOneArityOfBuiltInType() {
+    myFixture.configureByText("a.erl", """
+      -type list() :: [a].
+      -type t() :: lis<caret>.""");
+    LookupElement[] elements = myFixture.completeBasic();
+    assertNotNull(elements);
+    List<String> tails = ContainerUtil.mapNotNull(elements, e ->
+      e.getLookupString().equals("list") ? LookupElementPresentation.renderElement(e).getTailText() : null);
+    assertSameElements(tails, "/0", "/1");
+    myFixture.getLookup().setCurrentItem(ContainerUtil.find(elements, e ->
+      e.getLookupString().equals("list") && "/1".equals(LookupElementPresentation.renderElement(e).getTailText())));
+    myFixture.finishLookup(Lookup.NORMAL_SELECT_CHAR);
+    myFixture.checkResult("""
+      -type list() :: [a].
+      -type t() :: list(<caret>).""");
+  }
+
   public void testNoUndefinedOrDeprecatedBuiltInTypes() {
     doTestVariants("-type foo() :: <caret>.", CompletionType.BASIC, 1, CheckType.EXCLUDES, "improper_list", "bool");
   }
