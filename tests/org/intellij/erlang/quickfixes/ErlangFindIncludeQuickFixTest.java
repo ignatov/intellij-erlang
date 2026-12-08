@@ -143,8 +143,9 @@ public class ErlangFindIncludeQuickFixTest extends ErlangLightPlatformCodeInsigh
     assertTrue(includeDirectory.getPath(), includeDirectory.getPath().endsWith("/a"));
   }
 
-  public void testNotErlangFile() {
-    doNothingOfferedTest("test.erl", "inc/inc.txt");
+  public void testDirectoryNamedLikeHeader() throws IOException {
+    myFixture.getTempDirFixture().findOrCreateDir("inc/inc.hrl");
+    doNothingOfferedTest("test.erl");
   }
 
   public void testIncludeLibOutsideContent() {
