@@ -260,9 +260,7 @@ public class ErlangExportFunctionFix extends LocalQuickFixAndIntentionActionOnPs
     var elementBefore = ErlangQuickFixBase.getAnchorElement(file);
 
     if (elementBefore != null) {
-      file.addBefore(createExport(project, getExportText(function)),
-                     elementBefore);
-      file.addBefore(ErlangElementFactory.createLeafFromText(project, "\n\n"), elementBefore);
+      ErlangQuickFixBase.addFormBefore(file, createExport(project, getExportText(function)), "\n\n", elementBefore);
     }
   }
 
