@@ -42,6 +42,22 @@ public class RebarSettingsWithoutJpsBuildersTest extends TestCase {
     }
   }
 
+  // The helpers that the Rebar settings page, the rebar run configurations and the rebar import call.
+  public void testRebarScriptHelpersWithoutJpsBuilders() throws Exception {
+    File script = new File(FileUtil.createTempDirectory("rebar_bin", null), "rebar3");
+    FileUtil.writeToFile(script, "#!/bin/sh\nexec erl\n");
+    String sdkHome = FileUtil.createTempDirectory("erlang_sdk", null).getPath();
+    Class<?> utilClass = new WithoutJpsBuildersClassLoader().loadClass("org.intellij.erlang.jps.rebar.RebarScriptUtil");
+    try {
+      assertEquals(Boolean.FALSE, utilClass.getMethod("isEscript", String.class).invoke(null, script.getPath()));
+      String path = (String)utilClass.getMethod("getPathWithSdkFirst", String.class, String.class).invoke(null, sdkHome, "/usr/bin");
+      assertEquals(new File(sdkHome, "bin").getPath() + File.pathSeparator + "/usr/bin", path);
+    }
+    catch (InvocationTargetException e) {
+      throw new AssertionError("RebarScriptUtil needs a class of the JPS builders: " + e.getCause(), e.getCause());
+    }
+  }
+
   // Defines the plugin's classes itself and hides the JPS builders, as the plugin class loader of a small IDE does.
   private static final class WithoutJpsBuildersClassLoader extends ClassLoader {
     WithoutJpsBuildersClassLoader() {
