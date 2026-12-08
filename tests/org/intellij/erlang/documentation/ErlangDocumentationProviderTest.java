@@ -21,13 +21,16 @@ import com.intellij.codeInsight.navigation.CtrlMouseHandler;
 import com.intellij.navigation.ItemPresentation;
 import com.intellij.navigation.NavigationItem;
 import com.intellij.openapi.application.ApplicationManager;
+import com.intellij.openapi.application.WriteAction;
 import com.intellij.openapi.projectRoots.Sdk;
 import com.intellij.openapi.projectRoots.SdkModificator;
 import com.intellij.openapi.roots.JavadocOrderRootType;
 import com.intellij.openapi.roots.LibraryOrderEntry;
+import com.intellij.openapi.roots.ModuleRootManager;
 import com.intellij.openapi.roots.ModuleRootModificationUtil;
 import com.intellij.openapi.roots.OrderEntry;
 import com.intellij.openapi.roots.OrderRootType;
+import com.intellij.openapi.roots.ProjectRootManager;
 import com.intellij.openapi.roots.libraries.Library;
 import com.intellij.openapi.util.Computable;
 import com.intellij.openapi.vfs.LocalFileSystem;
@@ -78,6 +81,40 @@ public class ErlangDocumentationProviderTest extends ErlangLightPlatformCodeInsi
                     test() ->
                         lists:for<caret>each(foo, bar).
                     """);
+  }
+
+  // #2107: the Erlang SDK is the SDK of the module only, the project has none
+  public void testSdkFunctionHasExternalDocWithModuleSdkOnly() {
+    ProjectRootManager projectRootManager = ProjectRootManager.getInstance(getProject());
+    Sdk erlangSdk = projectRootManager.getProjectSdk();
+    assertNotNull(erlangSdk);
+    Sdk originalModuleSdk = ModuleRootManager.getInstance(getModule()).getSdk();
+    boolean moduleSdkInherited = ModuleRootManager.getInstance(getModule()).isSdkInherited();
+    ModuleRootModificationUtil.setModuleSdk(getModule(), erlangSdk);
+    WriteAction.run(() -> projectRootManager.setProjectSdk(null));
+    try {
+      assertSame(erlangSdk, ModuleRootManager.getInstance(getModule()).getSdk());
+      PsiElement element = resolveElementAtCaret("""
+                                                   -module(test).
+                                                   test() ->
+                                                       lists:for<caret>each(foo, bar).
+                                                   """);
+      assertInstanceOf(element, ErlangFunction.class);
+      assertEquals("lists.erl", element.getContainingFile().getName());
+      assertTrue("an OTP function must have the OTP documentation when the Erlang SDK is the module SDK",
+                 myErlangDocProvider.hasDocumentationFor(element, null));
+      assertEquals(List.of("https://www.erlang.org/doc/apps/stdlib/lists.html#foreach/2"),
+                   myErlangDocProvider.getUrlFor(element, null));
+    }
+    finally {
+      WriteAction.run(() -> projectRootManager.setProjectSdk(erlangSdk));
+      if (moduleSdkInherited) {
+        ModuleRootModificationUtil.setSdkInherited(getModule());
+      }
+      else {
+        ModuleRootModificationUtil.setModuleSdk(getModule(), originalModuleSdk);
+      }
+    }
   }
 
   public void testExternalUrlSdkBif() {
