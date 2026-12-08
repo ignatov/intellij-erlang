@@ -70,6 +70,23 @@ public class ErlangSmallIdeDocumentationProviderTest extends ErlangLightPlatform
     assertEquals(List.of("https://www.erlang.org/doc/apps/stdlib/lists.html#foreach/2"), provider.getUrlFor(element, null));
   }
 
+  // #2107: the popup shows this local documentation when the OTP page cannot be fetched
+  public void testGenerateDocSdkFunctionFromSource() {
+    myFixture.configureByText("test.erl", """
+      -module(test).
+      test() ->
+          lists:for<caret>each(foo, bar).
+      """);
+    PsiElement element = ErlangMacroResolve.firstTarget(
+      myFixture.getFile().findReferenceAt(myFixture.getEditor().getCaretModel().getOffset()));
+    assertInstanceOf(element, ErlangFunction.class);
+    ErlangDocumentationProvider provider = new ErlangDocumentationProvider();
+    assertTrue(provider.hasDocumentationFor(element, null));
+    String doc = provider.generateDoc(element, null);
+    assertNotNull(doc);
+    assertTrue(doc, doc.startsWith("<pre><b>Specification:</b><br/> foreach(Fun, List) -> ok when"));
+  }
+
   public void testSdkModuleHasExternalDoc() {
     doTestGetUrls("https://www.erlang.org/doc/apps/stdlib/lists.html", """
       -module(test).

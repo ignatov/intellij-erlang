@@ -101,6 +101,22 @@ public class ErlangDocumentationProviderTest extends ErlangLightPlatformCodeInsi
     });
   }
 
+  // #2107: the popup shows this local documentation when the OTP page cannot be fetched
+  public void testGenerateDocSdkFunctionFromSourceWithModuleSdkOnly() {
+    runWithModuleSdk(null, () -> {
+      PsiElement element = resolveElementAtCaret("""
+                                                   -module(test).
+                                                   test() ->
+                                                       lists:for<caret>each(foo, bar).
+                                                   """);
+      assertInstanceOf(element, ErlangFunction.class);
+      assertTrue(myErlangDocProvider.hasDocumentationFor(element, null));
+      String doc = myErlangDocProvider.generateDoc(element, null);
+      assertNotNull(doc);
+      assertTrue(doc, doc.startsWith("<pre><b>Specification:</b><br/> foreach(Fun, List) -> ok when"));
+    });
+  }
+
   public void testExternalUrlSdkModuleWithModuleSdkOnly() {
     runWithModuleSdk(null, () -> doTestGetUrls("https://www.erlang.org/doc/apps/stdlib/lists.html",
                                                """
