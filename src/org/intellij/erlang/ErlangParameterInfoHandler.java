@@ -21,7 +21,9 @@ import com.intellij.openapi.util.Ref;
 import com.intellij.psi.PsiElement;
 import com.intellij.psi.PsiPolyVariantReference;
 import com.intellij.psi.PsiReference;
+import com.intellij.psi.PsiWhiteSpace;
 import com.intellij.psi.ResolveResult;
+import com.intellij.psi.SyntaxTraverser;
 import com.intellij.psi.util.PsiTreeUtil;
 import com.intellij.util.ArrayUtil;
 import com.intellij.util.ObjectUtils;
@@ -196,6 +198,20 @@ public class ErlangParameterInfoHandler implements ParameterInfoHandler<ErlangAr
     }
   }
 
+  /**
+   * The text with the spaces between tokens removed; the text of the tokens themselves, such as strings, quoted atoms
+   * and {@code $ }, is kept as written.
+   */
+  @NotNull
+  private static String removeSpacesBetweenTokens(@NotNull PsiElement element) {
+    StringBuilder result = new StringBuilder();
+    for (PsiElement leaf : SyntaxTraverser.psiTraverser(element).filter(e -> e.getFirstChild() == null)) {
+      String text = leaf.getText();
+      result.append(leaf instanceof PsiWhiteSpace ? text.replace(" ", "") : text);
+    }
+    return result.toString().trim();
+  }
+
   @Override
   public void showParameterInfo(@NotNull ErlangArgumentList args, @NotNull CreateParameterInfoContext context) {
     if (context.getItemsToShow() != null) {
@@ -244,7 +260,7 @@ public class ErlangParameterInfoHandler implements ParameterInfoHandler<ErlangAr
       for (int i = 0; i < args.size(); i++) {
         if (i != 0) builder.append(", ");
         if (index == i) start = builder.length();
-        builder.append(args.get(i).getExpression().getText().replaceAll(" ", "").trim());
+        builder.append(removeSpacesBetweenTokens(args.get(i).getExpression()));
         if (typesAvailable) {
           ErlangType type = typeList.get(i);
           final ErlangQVar var = type != null ? type.getQVar() : null;
