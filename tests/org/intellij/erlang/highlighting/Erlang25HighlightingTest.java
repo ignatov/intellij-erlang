@@ -206,6 +206,27 @@ public class Erlang25HighlightingTest extends ErlangHighlightingTestBase {
     doTest();
   }
 
+  // issue 2090: epp checks the arity of a use in an -if condition, which is not inside the branch it guards
+  public void testUnresolvedMacrosFeatureOwnDefineArityInIfCondition() {
+    ErlangMacroLayer.setModeForTests(ErlangMacroLayer.Mode.LAYER, getTestRootDisposable());
+    enableUnresolvedMacroInspection();
+    doTest();
+  }
+
+  // issue 2090: the same for an ordinary macro
+  public void testUnresolvedMacrosArityInIfCondition() {
+    ErlangMacroLayer.setModeForTests(ErlangMacroLayer.Mode.LAYER, getTestRootDisposable());
+    enableUnresolvedMacroInspection();
+    doTest();
+  }
+
+  // issue 2090: epp may skip an -elif condition, or an -if condition inside a skipped branch (erlc compiles the file)
+  public void testUnresolvedMacrosArityInSkippedIfCondition() {
+    ErlangMacroLayer.setModeForTests(ErlangMacroLayer.Mode.LAYER, getTestRootDisposable());
+    enableUnresolvedMacroInspection();
+    doTest();
+  }
+
   // issue 1565
   public void testUnresolvedMacrosFeatureOwnDefineArityLayerOff() {
     ErlangMacroLayer.setModeForTests(ErlangMacroLayer.Mode.OFF, getTestRootDisposable());

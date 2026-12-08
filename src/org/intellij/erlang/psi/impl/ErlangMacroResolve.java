@@ -795,11 +795,15 @@ public final class ErlangMacroResolve {
     return m != null && name.equals(StringUtil.unquoteString(m.getText(), '\''));
   }
 
-  /** The element is in a top-level form inside an {@code -if}, {@code -ifdef} or {@code -ifndef} branch of its file. */
+  /**
+   * The element is in a top-level form inside an {@code -if}, {@code -ifdef} or {@code -ifndef} branch of its file.
+   * The condition of such a directive is not inside the branch it guards: epp evaluates it whenever it reaches the
+   * directive.
+   */
   public static boolean isInConditional(@NotNull PsiElement element) {
     if (!(element.getContainingFile() instanceof ErlangFile file)) return false;
     int at = element.getTextRange().getStartOffset(), depth = 0;
-    for (PsiElement c = file.getFirstChild(); c != null && c.getTextRange().getStartOffset() <= at; c = c.getNextSibling()) {
+    for (PsiElement c = file.getFirstChild(); c != null && c.getTextRange().getEndOffset() <= at; c = c.getNextSibling()) {
       if (!(c instanceof ErlangAttribute attribute)) continue;
       ErlangAtomAttribute atom = attribute.getAtomAttribute();
       String a = attribute.getIfAtomAttribute() != null ? "if" : atom != null ? atom.getName() : null;
