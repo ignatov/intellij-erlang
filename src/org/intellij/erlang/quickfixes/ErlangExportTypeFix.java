@@ -80,8 +80,7 @@ public class ErlangExportTypeFix extends ErlangQuickFixBase {
       ErlangCompositeElement elementBefore = getAnchorElement(file);
 
       if (elementBefore != null) {
-        containingFile.addBefore(ErlangElementFactory.createExportTypeFromText(project, exportText), elementBefore);
-        containingFile.addBefore(ErlangElementFactory.createLeafFromText(project, "\n\n"), elementBefore);
+        addFormBefore(containingFile, ErlangElementFactory.createExportTypeFromText(project, exportText), "\n\n", elementBefore);
       }
     }
   }
