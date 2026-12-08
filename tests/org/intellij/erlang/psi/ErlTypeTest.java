@@ -281,6 +281,51 @@ public class ErlTypeTest extends ErlangLightPlatformCodeInsightFixtureTestCase {
     assertSame(ErlType.ATOM_TYPE, typeOfBody("?FUNCTION_NAME"));
   }
 
+  public void testFromQuotedModuleMacroIsAtom() {
+    assertSame(ErlType.ATOM_TYPE, typeOfBody("?'MODULE'"));
+  }
+
+  public void testFromAtomMacroIsAtom() {
+    myFixture.configureByText("a.erl", """
+      -define(MODE, normal).
+      f() -> ?MODE.
+      """);
+    assertSame(ErlType.ATOM_TYPE, ErlType.fromExpression(lastExpressionOf("f")));
+  }
+
+  public void testFromMacroDefinedAsModuleMacroIsAtom() {
+    myFixture.configureByText("a.erl", """
+      -define(SERVER, ?MODULE).
+      f() -> ?SERVER.
+      """);
+    assertSame(ErlType.ATOM_TYPE, ErlType.fromExpression(lastExpressionOf("f")));
+  }
+
+  public void testFromIntegerMacroIsInteger() {
+    myFixture.configureByText("a.erl", """
+      -define(TIMEOUT, 5000).
+      f() -> ?TIMEOUT.
+      """);
+    assertSame(ErlType.INTEGER_TYPE, ErlType.fromExpression(lastExpressionOf("f")));
+  }
+
+  public void testFromRecursiveMacroIsAny() {
+    myFixture.configureByText("a.erl", """
+      -define(A, ?B).
+      -define(B, ?A).
+      f() -> ?A.
+      """);
+    assertSame(ErlType.ANY_TYPE, ErlType.fromExpression(lastExpressionOf("f")));
+  }
+
+  public void testFromMacroWithSeveralExpressionsIsAny() {
+    myFixture.configureByText("a.erl", """
+      -define(TWO, a, b).
+      f() -> ?TWO.
+      """);
+    assertSame(ErlType.ANY_TYPE, ErlType.fromExpression(lastExpressionOf("f")));
+  }
+
   private ErlType typeOfBody(String body) {
     return typeOfBody(body, "");
   }

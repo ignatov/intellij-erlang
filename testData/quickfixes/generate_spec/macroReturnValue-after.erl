@@ -1,3 +1,3 @@
 -define(TIMEOUT, 5000).
--spec timeout() -> any().
+-spec timeout() -> integer().
 timeout() -> ?TIMEOUT.

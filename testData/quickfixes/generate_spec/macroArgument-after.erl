@@ -1,3 +1,3 @@
 -define(LIMIT, 10).
--spec foo(any()) -> atom().
+-spec foo(integer()) -> atom().
 foo(?LIMIT) -> ok.

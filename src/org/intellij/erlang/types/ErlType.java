@@ -16,14 +16,19 @@
 
 package org.intellij.erlang.types;
 
+import com.intellij.openapi.util.RecursionManager;
 import com.intellij.openapi.util.Ref;
+import com.intellij.openapi.util.text.StringUtil;
 import com.intellij.psi.PsiElement;
+import com.intellij.psi.PsiReference;
 import com.intellij.psi.util.PsiTreeUtil;
 import org.intellij.erlang.ErlangTypes;
 import org.intellij.erlang.psi.*;
 import org.intellij.erlang.psi.impl.ErlangPsiImplUtil;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
+
+import java.util.List;
 
 /**
  * Describes an Erlang type with optional type parameters.
@@ -255,7 +260,7 @@ public class ErlType {
           result.set(FLOAT_TYPE);
         }
         else if (o.getQAtom() != null) {
-          if (isAtomValued(o.getQAtom())) result.set(ATOM_TYPE);
+          result.set(fromQAtom(o.getQAtom()));
         }
         else if (o.getChar() != null) result.set(CHAR_TYPE);
       }
@@ -274,14 +279,29 @@ public class ErlType {
   }
 
   /**
-   * A macro use is also a q_atom, but only ?MODULE and ?FUNCTION_NAME are known to be atoms.
+   * A macro use is also a q_atom: ?MODULE and ?FUNCTION_NAME are atoms, and a macro without
+   * parameters whose body is one expression has the type of that expression.
    */
-  private static boolean isAtomValued(@NotNull ErlangQAtom qAtom) {
-    if (qAtom.getAtom() != null) return true;
+  private static @NotNull ErlType fromQAtom(@NotNull ErlangQAtom qAtom) {
+    if (qAtom.getAtom() != null) return ATOM_TYPE;
     ErlangMacros macros = qAtom.getMacros();
     ErlangMacrosName macrosName = macros != null ? macros.getMacrosName() : null;
-    String name = macrosName != null ? macrosName.getText() : null;
-    return "MODULE".equals(name) || "FUNCTION_NAME".equals(name);
+    if (macrosName == null) return ANY_TYPE;
+    String name = StringUtil.unquoteString(macrosName.getText(), '\'');
+    if (name.equals("MODULE") || name.equals("FUNCTION_NAME")) return ATOM_TYPE;
+    PsiReference reference = macros.getReference();
+    PsiElement target = reference != null ? reference.resolve() : null;
+    if (!(target instanceof ErlangMacrosDefinition definition) || definition.getArgumentDefinitionList() != null) return ANY_TYPE;
+    ErlangMacrosBody body = definition.getMacrosBody();
+    List<ErlangExpression> expressions = body != null ? body.getExpressionList() : List.of();
+    if (expressions.size() != 1) return ANY_TYPE;
+    ErlangExpression expression = expressions.getFirst();
+    if (PsiTreeUtil.skipWhitespacesAndCommentsForward(expression) != null ||
+        PsiTreeUtil.skipWhitespacesAndCommentsBackward(expression) != null) {
+      return ANY_TYPE;
+    }
+    ErlType type = RecursionManager.doPreventingRecursion(definition, false, () -> fromExpression(expression));
+    return type != null ? type : ANY_TYPE;
   }
 
   private static boolean isNumericOrUnknown(@NotNull ErlType type) {

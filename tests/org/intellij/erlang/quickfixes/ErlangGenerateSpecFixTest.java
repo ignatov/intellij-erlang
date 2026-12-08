@@ -56,6 +56,7 @@ public class ErlangGenerateSpecFixTest extends ErlangQuickFixTestBase {
   public void testMacroReturnValue() { doGenerateSpecTest(); }
   public void testMacroArgument() { doGenerateSpecTest(); }
   public void testModuleMacroReturnValue() { doGenerateSpecTest(); }
+  public void testAtomMacroReturnValue() { doGenerateSpecTest(); }
   public void testEmptyClauseBody() { doGenerateSpecTest(); }
   public void testClauseWithoutBody() { doGenerateSpecTest(); }
 
