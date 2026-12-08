@@ -150,6 +150,13 @@ public class Erlang25HighlightingTest extends ErlangHighlightingTestBase {
     doTest();
   }
 
+  // issue 2090: epp checks the arity of a use in an -if condition, which is not inside the branch it guards
+  public void testUnresolvedMacrosFeatureOwnDefineArityInIfCondition() {
+    ErlangMacroLayer.setModeForTests(ErlangMacroLayer.Mode.LAYER, getTestRootDisposable());
+    enableUnresolvedMacroInspection();
+    doTest();
+  }
+
   // issue 1565
   public void testUnresolvedMacrosFeatureOwnDefineArityLayerOff() {
     ErlangMacroLayer.setModeForTests(ErlangMacroLayer.Mode.OFF, getTestRootDisposable());
