@@ -136,6 +136,62 @@ public class Erlang25HighlightingTest extends ErlangHighlightingTestBase {
     doTest();
   }
 
+  // issue 2093: on OTP 25+ the predefined FEATURE_ENABLED is defined, so the -ifndef branch is never taken
+  public void testUnresolvedMacrosFeatureOwnDefineIfndef() {
+    ErlangMacroLayer.setModeForTests(ErlangMacroLayer.Mode.LAYER, getTestRootDisposable());
+    enableUnresolvedMacroInspection();
+    doTest();
+  }
+
+  // issue 2093
+  public void testUnresolvedMacrosFeatureOwnDefineIfndefNoParens() {
+    ErlangMacroLayer.setModeForTests(ErlangMacroLayer.Mode.LAYER, getTestRootDisposable());
+    enableUnresolvedMacroInspection();
+    doTest();
+  }
+
+  // issue 2093: after an -undef the -ifndef branch is taken
+  public void testUnresolvedMacrosFeatureOwnDefineIfndefUndef() {
+    ErlangMacroLayer.setModeForTests(ErlangMacroLayer.Mode.LAYER, getTestRootDisposable());
+    enableUnresolvedMacroInspection();
+    doTest();
+  }
+
+  // issue 2093: the -ifdef branch is always taken
+  public void testUnresolvedMacrosFeatureOwnDefineIfdef() {
+    ErlangMacroLayer.setModeForTests(ErlangMacroLayer.Mode.LAYER, getTestRootDisposable());
+    enableUnresolvedMacroInspection();
+    doTest();
+  }
+
+  // issue 2093: the -else branch of the -ifndef is always taken
+  public void testUnresolvedMacrosFeatureOwnDefineIfndefElse() {
+    ErlangMacroLayer.setModeForTests(ErlangMacroLayer.Mode.LAYER, getTestRootDisposable());
+    enableUnresolvedMacroInspection();
+    doTest();
+  }
+
+  // issue 2093: an -undef after the use does not decide the -ifndef before it
+  public void testUnresolvedMacrosFeatureOwnDefineIfndefUndefAfter() {
+    ErlangMacroLayer.setModeForTests(ErlangMacroLayer.Mode.LAYER, getTestRootDisposable());
+    enableUnresolvedMacroInspection();
+    doTest();
+  }
+
+  // issue 2093: the -elif branch of an -ifdef of the name is never taken
+  public void testUnresolvedMacrosFeatureOwnDefineIfdefElif() {
+    ErlangMacroLayer.setModeForTests(ErlangMacroLayer.Mode.LAYER, getTestRootDisposable());
+    enableUnresolvedMacroInspection();
+    doTest();
+  }
+
+  // issue 2093: a nested -if/-elif inside the -ifndef ends with it
+  public void testUnresolvedMacrosFeatureOwnDefineIfndefNestedIf() {
+    ErlangMacroLayer.setModeForTests(ErlangMacroLayer.Mode.LAYER, getTestRootDisposable());
+    enableUnresolvedMacroInspection();
+    doTest();
+  }
+
   // issue 1565
   public void testUnresolvedMacrosFeatureOwnDefineBefore() {
     ErlangMacroLayer.setModeForTests(ErlangMacroLayer.Mode.LAYER, getTestRootDisposable());

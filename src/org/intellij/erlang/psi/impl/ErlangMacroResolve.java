@@ -587,7 +587,9 @@ public final class ErlangMacroResolve {
    * next to the file's own ones, so a definition without a parameter list matches only a use without arguments, and
    * only the definitions in force at the use count. For a use outside -define bodies (epp checks a body where the macro
    * is expanded; the caller skips those), and only where it is certain, as {@link #argumentMismatch}; an {@code -undef} of the name before the use,
-   * in the file or in a header it includes, may remove the predefined definition, so then nothing is certain. In a header the
+   * in the file or in a header it includes, may remove the predefined definition, so then nothing is certain. Without one, the
+   * predefined definition decides every {@code -ifdef}/{@code -ifndef} of the name before the use, and the file's definitions in the
+   * branches it skips do not count. In a header the
    * modules that include it are unknown, so only a use that is a mismatch with and without the predefined definition.
    */
   public static boolean isFeatureArgumentMismatch(@NotNull PsiElement nameLeaf, @NotNull String name) {
@@ -595,8 +597,58 @@ public final class ErlangMacroResolve {
     int arity = arityAfter(nameLeaf);
     if (arity == UNKNOWN || arity == 1) return false;
     if (file.getFileType() == ErlangFileType.HEADER) return argumentMismatch(nameLeaf, name) != null;
-    for (ErlangMacrosDefinition d : inForceAt(file, name, nameLeaf)) if (arity(d) == arity) return false;
-    return !isInConditional(nameLeaf) && !isTestedByConditional(file, name) && undefBefore(file, name, nameLeaf) == UNDEF_NONE;
+    if (undefBefore(file, name, nameLeaf) != UNDEF_NONE) return false;
+    // without an -undef the predefined definition is always there, so every -ifdef/-ifndef of the name is decided
+    Set<ErlangMacrosDefinition> skipped = skippedWhileDefined(file, name);
+    for (ErlangMacrosDefinition d : inForceAt(file, name, nameLeaf)) if (arity(d) == arity && !skipped.contains(d)) return false;
+    return !isInConditional(nameLeaf);
+  }
+
+  private static final int BRANCH_UNRELATED = 0, BRANCH_SKIPPED = 1, BRANCH_TAKEN = 2, BRANCH_AFTER_TAKEN = 3;
+
+  /**
+   * The definitions of the file in a branch that epp skips while the name is defined: before the {@code -else} of an
+   * {@code -ifndef} of the name, after the {@code -else} (or an {@code -elif}) of an {@code -ifdef} of it, and in the
+   * branches nested in those. A branch after an {@code -elif} of an {@code -ifndef} of the name is unknown.
+   */
+  private static @NotNull Set<ErlangMacrosDefinition> skippedWhileDefined(@NotNull ErlangFile file, @NotNull String name) {
+    Set<ErlangMacrosDefinition> r = new HashSet<>();
+    Deque<Integer> stack = new ArrayDeque<>();
+    for (PsiElement c = file.getFirstChild(); c != null; c = c.getNextSibling()) {
+      ProgressManager.checkCanceled();
+      if (c instanceof ErlangMacrosDefinition d) {
+        if (stack.contains(BRANCH_SKIPPED) || stack.contains(BRANCH_AFTER_TAKEN)) r.add(d);
+        continue;
+      }
+      if (!(c instanceof ErlangAttribute attribute)) continue;
+      if (attribute.getElseAtomAttribute() != null) {
+        Integer top = stack.poll();
+        if (top != null) {
+          stack.push(top == BRANCH_SKIPPED ? BRANCH_TAKEN : top == BRANCH_UNRELATED ? BRANCH_UNRELATED : BRANCH_AFTER_TAKEN);
+        }
+        continue;
+      }
+      if (attribute.getIfAtomAttribute() != null) {
+        stack.push(BRANCH_UNRELATED);
+        continue;
+      }
+      ErlangAtomAttribute atom = attribute.getAtomAttribute();
+      if (atom == null) continue;
+      ErlangMacrosName m = PsiTreeUtil.getChildOfType(atom, ErlangMacrosName.class);
+      boolean tests = m != null && name.equals(StringUtil.unquoteString(m.getText(), '\''));
+      switch (atom.getName()) {
+        case "ifdef" -> stack.push(tests ? BRANCH_TAKEN : BRANCH_UNRELATED);
+        case "ifndef" -> stack.push(tests ? BRANCH_SKIPPED : BRANCH_UNRELATED);
+        case "elif" -> {
+          Integer top = stack.poll();
+          if (top != null) stack.push(top == BRANCH_TAKEN || top == BRANCH_AFTER_TAKEN ? BRANCH_AFTER_TAKEN : BRANCH_UNRELATED);
+        }
+        case "endif" -> stack.poll();
+        default -> {
+        }
+      }
+    }
+    return r;
   }
 
   /**

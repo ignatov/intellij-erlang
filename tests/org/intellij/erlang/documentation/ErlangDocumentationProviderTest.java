@@ -1054,6 +1054,56 @@ public class ErlangDocumentationProviderTest extends ErlangLightPlatformCodeInsi
                         """);
   }
 
+  public void testMacroDocWithUnbalancedEndifInIncludedHeader() {
+    myFixture.addFileToProject("a.hrl", """
+      -endif.
+      """);
+    doTestGenerateDoc("<pre>-define(X, 1).<br/><br/><b>Defined in:</b> test.erl</pre>",
+                      """
+                        -module(test).
+                        -export([f/0]).
+                        -include("a.hrl").
+                        -define(X, 1).
+                        f() -> ?<caret>X.
+                        """);
+  }
+
+  public void testMacroDocKeepsConditionAroundIncludeOfHeaderWithUnbalancedEndif() {
+    myFixture.addFileToProject("a.hrl", """
+      -endif.
+      """);
+    doTestGenerateDoc("<pre>-define(X, 1).<br/><br/><b>Defined in:</b> test.erl</pre>",
+                      """
+                        -module(test).
+                        -export([f/0]).
+                        -define(X, 1).
+                        -ifdef(X).
+                        -include("a.hrl").
+                        -else.
+                        -undef(X).
+                        -define(X, 2).
+                        -endif.
+                        f() -> ?<caret>X.
+                        """);
+  }
+
+  public void testMacroDocDropsConditionsLeftOpenInIncludedHeader() {
+    myFixture.addFileToProject("a.hrl", """
+      -ifndef(X).
+      -ifndef(X).
+      """);
+    doTestGenerateDoc("<pre>-define(X, 2).<br/><br/><b>Defined in:</b> test.erl</pre>",
+                      """
+                        -module(test).
+                        -export([f/0]).
+                        -define(X, 1).
+                        -include("a.hrl").
+                        -undef(X).
+                        -define(X, 2).
+                        f() -> ?<caret>X.
+                        """);
+  }
+
   public void testMacroDocFollowsUndefInInclude() {
     myFixture.addFileToProject("a.hrl", """
       -define(U, 1).

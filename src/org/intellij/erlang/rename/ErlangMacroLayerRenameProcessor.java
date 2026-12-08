@@ -252,7 +252,7 @@ public class ErlangMacroLayerRenameProcessor extends RenamePsiElementProcessor {
     }
     PsiReference ref = var.getReference();
     if (PsiTreeUtil.getParentOfType(var, ErlangMacrosBody.class) == null && ref instanceof ErlangVariableReferenceImpl v &&
-        isBoundElsewhereByMacro(var, v.resolveOnlyThroughMacroLayer())) {
+        isBoundElsewhereByMacro(var, v.resolveOnlyThroughMacroLayer()) && ErlangMacroLayer.argumentBindingByMacro(var) == null) {
       result.add(collision(var, element, "Variable " + var.getText() + " is bound by a macro, but the " +
                                                                          "rename started before the macro expansion of the file was ready: try again"));
     }
