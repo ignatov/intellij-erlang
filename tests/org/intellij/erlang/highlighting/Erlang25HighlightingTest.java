@@ -150,6 +150,27 @@ public class Erlang25HighlightingTest extends ErlangHighlightingTestBase {
     doTest();
   }
 
+  // issue 2093: after an -undef the -ifndef branch is taken
+  public void testUnresolvedMacrosFeatureOwnDefineIfndefUndef() {
+    ErlangMacroLayer.setModeForTests(ErlangMacroLayer.Mode.LAYER, getTestRootDisposable());
+    enableUnresolvedMacroInspection();
+    doTest();
+  }
+
+  // issue 2093: the -ifdef branch is always taken
+  public void testUnresolvedMacrosFeatureOwnDefineIfdef() {
+    ErlangMacroLayer.setModeForTests(ErlangMacroLayer.Mode.LAYER, getTestRootDisposable());
+    enableUnresolvedMacroInspection();
+    doTest();
+  }
+
+  // issue 2093: the -else branch of the -ifndef is always taken
+  public void testUnresolvedMacrosFeatureOwnDefineIfndefElse() {
+    ErlangMacroLayer.setModeForTests(ErlangMacroLayer.Mode.LAYER, getTestRootDisposable());
+    enableUnresolvedMacroInspection();
+    doTest();
+  }
+
   // issue 1565
   public void testUnresolvedMacrosFeatureOwnDefineBefore() {
     ErlangMacroLayer.setModeForTests(ErlangMacroLayer.Mode.LAYER, getTestRootDisposable());
