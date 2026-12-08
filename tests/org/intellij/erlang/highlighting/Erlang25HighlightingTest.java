@@ -172,6 +172,13 @@ public class Erlang25HighlightingTest extends ErlangHighlightingTestBase {
     doTest();
   }
 
+  // issue 2085: an -undef after the use does not remove the predefined definition at the use
+  public void testUnresolvedMacrosFeatureOwnDefineUndefAfter() {
+    ErlangMacroLayer.setModeForTests(ErlangMacroLayer.Mode.LAYER, getTestRootDisposable());
+    enableUnresolvedMacroInspection();
+    doTest();
+  }
+
   // issue 1565
   public void testUnresolvedMacrosFeatureOwnDefineUndefInHeader() {
     ErlangMacroLayer.setModeForTests(ErlangMacroLayer.Mode.LAYER, getTestRootDisposable());
