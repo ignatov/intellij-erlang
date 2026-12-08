@@ -56,6 +56,23 @@ public class ErlangRenameTest extends ErlangLightPlatformCodeInsightFixtureTestC
     myFixture.checkResult("-module(a).\n-export([bar/1]).\nbar(0) -> ok;\nbar(N) -> bar(N - 1).\n");
   }
 
+  public void testQuotedMultiClauseFunctionFromLaterClause() {
+    myFixture.configureByText("a.erl", "-module(a).\n-export(['foo bar'/1]).\n'foo bar'(0) -> ok;\n'foo<caret> bar'(N) -> 'foo bar'(N - 1).\n");
+    myFixture.renameElementAtCaret("Baz");
+    myFixture.checkResult("-module(a).\n-export(['Baz'/1]).\n'Baz'(0) -> ok;\n'Baz'(N) -> 'Baz'(N - 1).\n");
+  }
+
+  public void testMultiClauseFunctionFromLaterClauseInplaceWithoutMacroLayer() {
+    ErlangMacroLayer.setModeForTests(ErlangMacroLayer.Mode.OFF, getTestRootDisposable());
+    testMultiClauseFunctionFromLaterClauseInplace();
+  }
+
+  public void testMultiClauseFunctionFromThirdClauseInplace() {
+    myFixture.configureByText("a.erl", "-module(a).\n-export([foo/1]).\nfoo(0) -> ok;\nfoo(1) -> one;\nfo<caret>o(N) -> foo(N - 1).\n");
+    CodeInsightTestUtil.doInlineRename(new MemberInplaceRenameHandler(), "bar", myFixture);
+    myFixture.checkResult("-module(a).\n-export([bar/1]).\nbar(0) -> ok;\nbar(1) -> one;\nbar(N) -> bar(N - 1).\n");
+  }
+
   public void testImportedFunctionInExport() {
     myFixture.configureByFiles("importedFunctionInExport.erl", "importedFunctionInExportUser.erl");
     myFixture.renameElementAtCaret("bar");

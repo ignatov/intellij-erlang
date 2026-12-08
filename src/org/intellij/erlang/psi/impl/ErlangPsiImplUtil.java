@@ -1094,6 +1094,21 @@ public class ErlangPsiImplUtil {
     return getNameIdentifier(o.getAtomName());
   }
 
+  /**
+   * The function whose second or later clause is named by the atom at {@code element} (a leaf or the q_atom), or null.
+   * The function's name identifier is the name of its first clause only (#2094).
+   */
+  @Nullable
+  public static ErlangFunction getFunctionOfLaterClauseName(@Nullable PsiElement element) {
+    ErlangQAtom qAtom = PsiTreeUtil.getParentOfType(element, ErlangQAtom.class, false);
+    if (qAtom == null || qAtom.getAtom() == null) return null;
+    if (!(qAtom.getParent() instanceof ErlangFunctionClause clause) || clause.getQAtom() != qAtom) return null;
+    if (!(clause.getParent() instanceof ErlangFunction function) || function.getFirstClause() == clause) return null;
+    if (!StringUtil.unquoteString(getName(qAtom), '\'').equals(function.getName())) return null;
+    if (clause.getArgumentDefinitionList().getArgumentDefinitionList().size() != function.getArity()) return null;
+    return function;
+  }
+
   @Nullable
   public static PsiReference getReferenceInternal(@NotNull ErlangRecordExpression o) {
     ErlangRecordRef recordRef = o.getRecordRef();

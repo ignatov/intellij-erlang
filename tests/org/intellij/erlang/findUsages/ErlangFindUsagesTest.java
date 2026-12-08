@@ -51,6 +51,12 @@ public class ErlangFindUsagesTest extends ErlangLightPlatformCodeInsightFixtureT
     assertEquals(1, myFixture.findUsages(myFixture.getElementAtCaret()).size());
   }
 
+  // issue 2094: started on the name of a later clause, find usages lists the uses of the function
+  public void testFunctionFromLaterClause() {
+    myFixture.configureByText("a.erl", "-module(a).\n-export([foo/1]).\nfoo(0) -> ok;\nfo<caret>o(N) -> foo(N - 1).\n");
+    assertEquals(2, myFixture.findUsages(myFixture.getElementAtCaret()).size());
+  }
+
   public void testRecordFieldUsedInRecordType() {
     myFixture.configureByText("a.erl", "-record(r, {<caret>a, b}).\n-type t() :: #r{a :: integer()}.\nf() -> #r{a = 1}.\n");
     assertEquals(2, myFixture.findUsages(myFixture.getElementAtCaret()).size());
