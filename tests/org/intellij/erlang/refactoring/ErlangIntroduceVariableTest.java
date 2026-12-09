@@ -171,6 +171,36 @@ public class ErlangIntroduceVariableTest extends BasePlatformTestCase {
     myFixture.checkResultByFile(name + "-after.erl");
   }
 
+  public void testRefactoringOptionsInModalDialogsCaret() {
+    TemplateManagerImpl.setTemplateTesting(getTestRootDisposable());
+    myFixture.configureByFile("simple.erl");
+    myFixture.getEditor().getSettings().setVariableInplaceRenameEnabled(false);
+    new ErlangIntroduceVariableHandler(ALL).invoke(myFixture.getProject(), myFixture.getEditor(), myFixture.getFile(), null);
+    assertNull(TemplateManagerImpl.getTemplateState(myFixture.getEditor()));
+    myFixture.checkResultByFile("simple-after.erl");
+  }
+
+  public void testRefactoringOptionsInModalDialogsThisOccurrenceOnly() {
+    UiInterceptors.register(new ChooserInterceptor(null, "NO"));
+    myFixture.configureByFile("thisOccurrenceOnlyChosen.erl");
+    myFixture.getEditor().getSettings().setVariableInplaceRenameEnabled(false);
+    new ErlangIntroduceVariableHandler().invoke(myFixture.getProject(), myFixture.getEditor(), myFixture.getFile(), null);
+    myFixture.checkResultByFile("thisOccurrenceOnlyChosen-after.erl");
+  }
+
+  public void testRefactoringOptionsInModalDialogsCannotPerform() {
+    myFixture.configureByFile("selectionOutsideExpression.erl");
+    myFixture.getEditor().getSettings().setVariableInplaceRenameEnabled(false);
+    try {
+      new ErlangIntroduceVariableHandler(ALL).invoke(myFixture.getProject(), myFixture.getEditor(), myFixture.getFile(), null);
+      fail("Expected the Cannot Perform Refactoring hint");
+    }
+    catch (CommonRefactoringUtil.RefactoringErrorHintException e) {
+      assertEquals("Cannot Perform Refactoring", e.getMessage());
+    }
+    myFixture.checkResultByFile("selectionOutsideExpression.erl");
+  }
+
   private void doTestWithChoice(String choice) {
     UiInterceptors.register(new ChooserInterceptor(null, choice));
     String name = getTestName(true);
