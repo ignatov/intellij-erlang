@@ -652,7 +652,7 @@ public final class ErlangMacroResolve {
   }
 
   /**
-   * Epp's "undefined macro" at a use of a predefined feature macro that no -define resolves: an {@code -undef} of the
+   * Epp's "undefined macro" at a use of a predefined macro that no -define resolves: an {@code -undef} of the
    * name comes before it outside every conditional, both of the module and, for an {@code -undef} in a header, of every
    * file along the include chain ({@link #undefBefore}). For a use outside -define bodies, and only
    * where it is certain, as {@link #argumentMismatch}; in a header the modules that include it are unknown.
