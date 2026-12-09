@@ -40,6 +40,12 @@ public class ErlangInlineVariableTest extends LightJavaCodeInsightFixtureTestCas
   public void testFunctionCallSubstitutionWithArity1() { doTest(); }
   public void testFunctionCallSubstitutionWithArity2() { doTest(); }
   public void testBinarySegmentValue()                 { doTest(); }
+  public void testBinarySegmentSize()                  { doTest(); }
+  public void testBinarySegmentCall()                  { doTest(); }
+  public void testBinarySegmentPrefix()                { doTest(); }
+  public void testBinarySegmentVariable()              { doTest(); }
+  public void testBinarySegmentList()                  { doTest(); }
+  public void testBinaryComprehensionTemplate()        { doTest(); }
 
   @Override
   protected String getTestDataPath() {

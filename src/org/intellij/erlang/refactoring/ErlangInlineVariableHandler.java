@@ -109,7 +109,9 @@ public class ErlangInlineVariableHandler extends InlineActionHandler {
 
   private static boolean needsParentheses(PsiElement usage, ErlangExpression value) {
     PsiElement parent = usage.getParent();
-    int parentPrecedence = ErlangPsiImplUtil.getExpressionPrecedence(parent);
+    int parentPrecedence = parent instanceof ErlangBinElement
+                           ? ErlangPsiImplUtil.getExpressionPrecedence(usage)
+                           : ErlangPsiImplUtil.getExpressionPrecedence(parent);
     int valuePrecedence = ErlangPsiImplUtil.getExpressionPrecedence(value);
     if (parentPrecedence != valuePrecedence) return parentPrecedence > valuePrecedence;
     if (parent instanceof ErlangCompOpExpression || parent instanceof ErlangPrefixExpression) return true;
