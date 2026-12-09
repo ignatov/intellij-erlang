@@ -83,7 +83,7 @@ public class ErlangUnresolvedMacrosInspection extends ErlangInspectionBase {
           PsiElement nameLeaf = ErlangPsiImplUtil.getNameIdentifier(macrosName);
           if (reference == null || ErlangMacroResolve.firstTarget(reference) == null) {
             if (isBeforeFeatureMacros(o)) {
-              if (isFeatureMacroMissing(nameLeaf, name)) {
+              if (ErlangMacroResolve.isFeatureMacroMissing(nameLeaf, name)) {
                 registerProblem(holder, o, "Unresolved macros " + "'" + o.getText() + "'", new ErlangIntroduceMacroQuickFix());
               }
               return;
@@ -117,7 +117,7 @@ public class ErlangUnresolvedMacrosInspection extends ErlangInspectionBase {
           if (FEATURE_MACROS.contains(name)) {
             if (ErlangMacroResolve.firstTarget(bare) == null) {
               if (isBeforeFeatureMacros(o)) {
-                if (isFeatureMacroMissing(bare.getNameElement(), name)) {
+                if (ErlangMacroResolve.isFeatureMacroMissing(bare.getNameElement(), name)) {
                   registerProblem(holder, o, "Unresolved macros '?" + name + "'", range, null);
                 }
                 continue;
@@ -188,11 +188,6 @@ public class ErlangUnresolvedMacrosInspection extends ErlangInspectionBase {
   private static boolean isBeforeFeatureMacros(@NotNull PsiElement element) {
     ErlangSdkRelease release = ErlangSdkType.getSdkRelease(element);
     return release != null && !release.isNewerOrEqualTo(ErlangSdkRelease.V_25_0);
-  }
-
-  /** Epp's "undefined macro" for a feature macro without a -define before OTP 25 (see {@link ErlangMacroResolve#isFeatureMacroMissing}), with the macro layer on. */
-  private static boolean isFeatureMacroMissing(@NotNull PsiElement nameLeaf, @NotNull String name) {
-    return ErlangMacroLayer.isEnabled() && ErlangMacroResolve.isFeatureMacroMissing(nameLeaf, name);
   }
 
   private static boolean isDefinedByEnclosingCondition(@NotNull PsiElement macros, @NotNull String name) {

@@ -81,7 +81,7 @@ public class Erlang18HighlightingTest extends ErlangHighlightingTestBase {
     doTest();
   }
 
-  // issue 2128: with the macro layer off, epp's checks of feature macros are not made
+  // issue 2128: with the macro layer off too, a feature macro without a -define is undefined, whatever its arity
   public void testUnresolvedMacrosFeatureNoDefineOffBefore25() {
     ErlangMacroLayer.setModeForTests(ErlangMacroLayer.Mode.OFF, getTestRootDisposable());
     enableUnresolvedMacroInspection();
