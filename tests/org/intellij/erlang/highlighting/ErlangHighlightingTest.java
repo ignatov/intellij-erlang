@@ -336,6 +336,12 @@ public class ErlangHighlightingTest extends ErlangHighlightingTestBase {
     doTest();
   }
 
+  // issue 2131
+  public void testUnresolvedMacrosBeam() {
+    enableUnresolvedMacroInspection();
+    doTest();
+  }
+
   public void testMacroThenStringLiteral() {
     enableUnresolvedMacroInspection();
     doTest();
