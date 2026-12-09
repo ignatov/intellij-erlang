@@ -96,6 +96,11 @@ public class ErlangExtractFunctionHandler implements RefactoringActionHandler {
                                              }
 
                                              @Override
+                                             public boolean isApplicable(@NotNull ErlangExpression expression) {
+                                               return !inGuardOrPattern(expression);
+                                             }
+
+                                             @Override
                                              public void process(@NotNull Editor editor,
                                                                  @NotNull ErlangExpression expression) {
                                                perform(new SmartList<>(expression));
@@ -128,6 +133,7 @@ public class ErlangExtractFunctionHandler implements RefactoringActionHandler {
 
     if (commonParent instanceof ErlangExpression) {
       if (ErlangPsiImplUtil.inLeftPartOfAssignment(commonParent, false)) return Collections.emptyList();
+      if (inGuardOrPattern(commonParent)) return Collections.emptyList();
       return new SmartList<>((ErlangExpression) commonParent);
     }
 
@@ -139,10 +145,18 @@ public class ErlangExtractFunctionHandler implements RefactoringActionHandler {
 
     List<ErlangExpression> res = new ArrayList<>();
     for (PsiElement i = e; i != null && i.getTextOffset() <= second.getTextOffset(); i = i.getNextSibling()) {
-      if (i instanceof ErlangExpression) res.add((ErlangExpression) i);
+      if (i instanceof ErlangExpression) {
+        if (inGuardOrPattern(i)) return Collections.emptyList();
+        res.add((ErlangExpression) i);
+      }
     }
 
     return res;
+  }
+
+  private static boolean inGuardOrPattern(@NotNull PsiElement element) {
+    PsiElement context = PsiTreeUtil.getParentOfType(element, ErlangGuard.class, ErlangArgumentDefinition.class, ErlangClauseBody.class);
+    return context instanceof ErlangGuard || context instanceof ErlangArgumentDefinition;
   }
 
   private static void perform(@NotNull List<ErlangExpression> selection) {

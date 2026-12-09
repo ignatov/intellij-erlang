@@ -44,6 +44,9 @@ public class ErlangExtractFunctionTest extends ErlangLightPlatformCodeInsightFix
   public void testSelectionEndsWithSemicolon() { doTest(); }
   public void testSelectionEndsWithDot() { doTest(); }
   public void testVariableNotUsedAfterSelection() { doTest(); }
+  public void testCaretInCaseClausePattern() { doTest(); }
+  public void testSelectionInBodyOfGuardedClause() { doTest(); }
+  public void testSelectionOfComprehensionFilter() { doTest(); }
   public void testProposedNameGetsSuffix() { doTest(); }
   public void testProposedNameSkipsTakenSuffix() { doTest(); }
   public void testProposedNameWithOtherArity() { doTest(); }
@@ -65,6 +68,11 @@ public class ErlangExtractFunctionTest extends ErlangLightPlatformCodeInsightFix
   public void testSelectionOfLeadingWhitespace()     { doTestCannotPerform(); }
   public void testSelectionInLeftPartOfAssignment()  { doTestCannotPerform(); }
   public void testSelectionStartsInsideExpression()  { doTestCannotPerform(); }
+  public void testSelectionInFunctionClauseGuard()   { doTestCannotPerform(); }
+  public void testSelectionInClauseHeadPattern()     { doTestCannotPerform(); }
+  public void testSelectionOfGuardSequence()         { doTestCannotPerform(); }
+  public void testSelectionInCaseClauseGuard()       { doTestCannotPerform(); }
+  public void testSelectionInGeneratorPattern()      { doTestCannotPerform(); }
 
   public void testReadOnlyFile() throws Exception {
     myFixture.configureByText("readOnly.erl", "foo() ->\n    <selection>ok</selection>,\n    not.\n");
