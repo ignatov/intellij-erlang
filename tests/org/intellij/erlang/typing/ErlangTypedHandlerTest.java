@@ -35,6 +35,9 @@ public class ErlangTypedHandlerTest extends ErlangLightPlatformCodeInsightFixtur
   public void testBinaryAlreadyClosed()      { doTest('<', "foo() -> <<caret> >>.", "foo() -> <<<caret> >>."); }
   public void testLessThanIsNotPaired()      { doTest('<', "foo(X) -> X <caret>", "foo(X) -> X <<caret>"); }
   public void testLessThanAtStartOfFile()    { doTest('<', "<caret>", "<<caret>"); }
+  public void testClosingQuoteOfStringIsTypedOver()            { doTest('"', "foo() -> \"a<caret>\".", "foo() -> \"a\"<caret>."); }
+  public void testClosingQuoteOfSigilStringIsTypedOver()       { doTest('"', "foo() -> ~\"a<caret>\".", "foo() -> ~\"a\"<caret>."); }
+  public void testClosingQuoteOfSingleQuoteSigilIsTypedOver()  { doTest('\'', "foo() -> ~'a<caret>'.", "foo() -> ~'a'<caret>."); }
   public void testBinaryInTextFileNotPaired() {
     myFixture.configureByText("a.txt", "<caret>");
     myFixture.type("<<");
