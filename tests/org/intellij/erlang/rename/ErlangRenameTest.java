@@ -20,6 +20,7 @@ import com.intellij.codeInsight.daemon.impl.HighlightInfo;
 import com.intellij.lang.annotation.HighlightSeverity;
 import com.intellij.openapi.util.text.StringUtil;
 import com.intellij.psi.PsiFile;
+import com.intellij.refactoring.BaseRefactoringProcessor;
 import com.intellij.refactoring.rename.inplace.MemberInplaceRenameHandler;
 import com.intellij.testFramework.fixtures.CodeInsightTestUtil;
 import com.intellij.util.containers.ContainerUtil;
@@ -52,6 +53,38 @@ public class ErlangRenameTest extends ErlangLightPlatformCodeInsightFixtureTestC
     myFixture.renameElementAtCaret("bar");
     myFixture.checkResultByFile("importedFunctionInExport-after.erl");
     myFixture.checkResultByFile("importedFunctionInExportUser.erl", "importedFunctionInExportUser-after.erl", false);
+  }
+
+  // issue 2151: a function of the new name and the same arity already exists
+  public void testFunctionToExistingFunctionIsAConflict() {
+    String text = "-module(a).\n-export([foo/0, bar/0]).\nf<caret>oo() -> one.\nbar() -> two.\n";
+    myFixture.configureByText("a.erl", text);
+    try {
+      myFixture.renameElementAtCaret("bar");
+      fail("no conflict; the file is now:\n" + myFixture.getFile().getText());
+    }
+    catch (BaseRefactoringProcessor.ConflictsInTestsException e) {
+      assertTrue(e.getMessages().toString(), e.getMessages().toString().contains("bar/0"));
+    }
+    myFixture.checkResult(text.replace("<caret>", ""));
+  }
+
+  public void testFunctionToExistingFunctionIsAConflictWithoutMacroLayer() {
+    ErlangMacroLayer.setModeForTests(ErlangMacroLayer.Mode.OFF, getTestRootDisposable());
+    testFunctionToExistingFunctionIsAConflict();
+  }
+
+  public void testFunctionToExistingFunctionFromCallInOtherModuleIsAConflict() {
+    myFixture.addFileToProject("a.erl", "-module(a).\n-export([foo/0, bar/0]).\nfoo() -> one.\nbar() -> two.\n");
+    myFixture.configureByText("c.erl", "-module(c).\n-export([g/0]).\ng() -> {a:f<caret>oo(), a:bar()}.\n");
+    try {
+      myFixture.renameElementAtCaret("bar");
+      fail("no conflict; c.erl is now:\n" + myFixture.getFile().getText());
+    }
+    catch (BaseRefactoringProcessor.ConflictsInTestsException e) {
+      assertTrue(e.getMessages().toString(), e.getMessages().toString().contains("bar/0"));
+    }
+    myFixture.checkResult("c.erl", "-module(c).\n-export([g/0]).\ng() -> {a:foo(), a:bar()}.\n", false);
   }
 
   // issue 1561: ?MOD:t() names the type t of another module
