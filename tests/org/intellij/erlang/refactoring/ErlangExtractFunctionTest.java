@@ -44,6 +44,10 @@ public class ErlangExtractFunctionTest extends ErlangLightPlatformCodeInsightFix
   public void testSelectionEndsWithSemicolon() { doTest(); }
   public void testSelectionEndsWithDot() { doTest(); }
   public void testVariableNotUsedAfterSelection() { doTest(); }
+  public void testProposedNameGetsSuffix() { doTest(); }
+  public void testProposedNameSkipsTakenSuffix() { doTest(); }
+  public void testProposedNameWithOtherArity() { doTest(); }
+  public void testProposedNameIsNotImportedFunction() { doTest(); }
 
   public void testProposedNameIsNotAnExistingFunction() {
     myFixture.configureByFile(getTestName(true) + ".erl");
