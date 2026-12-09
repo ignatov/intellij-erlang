@@ -72,6 +72,9 @@ class ShapeTest(unittest.TestCase):
         self.assertEqual('prune', self.shape(diff(modified(TEST, '@@ -10,4 +9,0 @@', '-a', '-b', '-c', '-d'),
                                                   deleted('testData/parser/Old name.erl'))))
 
+    def test_test_data_that_loses_lines_but_stays_is_no_prune(self):
+        self.assertEqual('none', self.shape(modified('testData/parser/a.txt', '@@ -10 +9,0 @@', '-a')))
+
     def test_an_added_test_line_is_no_prune(self):
         self.assertEqual('none', self.shape(modified(TEST, '@@ -10,4 +10 @@', '-a', '-b', '-c', '-d', '+e')))
 
@@ -98,17 +101,17 @@ class ShapeTest(unittest.TestCase):
                 return subprocess.run(('git', '-c', 'user.name=t', '-c', 'user.email=t@example.com') + args, cwd=root,
                                       check=True, capture_output=True, text=True).stdout
             os.makedirs(os.path.join(root, 'tests'))
-            for name, text in (('tests/a b.txt', '1\n2\n3\n'), ('tests/gone.txt', 'x\n')):
+            for name, text in (('tests/a b.java', '1\n2\n3\n'), ('tests/gone.txt', 'x\n')):
                 with open(os.path.join(root, name), 'w') as f:
                     f.write(text)
             git('init', '-q')
             git('add', '.')
             git('commit', '-q', '-m', 'base')
-            with open(os.path.join(root, 'tests/a b.txt'), 'w') as f:
+            with open(os.path.join(root, 'tests/a b.java'), 'w') as f:
                 f.write('1\n3\n')
             os.remove(os.path.join(root, 'tests/gone.txt'))
             files = delta.parse_diff(git('-c', 'core.quotePath=false', 'diff', '--no-renames', '-U0', 'HEAD'))
-        self.assertEqual([('tests/a b.txt', 'modified', 0, 1), ('tests/gone.txt', 'deleted', 0, 1)],
+        self.assertEqual([('tests/a b.java', 'modified', 0, 1), ('tests/gone.txt', 'deleted', 0, 1)],
                          [(f['path'], f['status'], f['added'], f['deleted']) for f in files])
         self.assertEqual('prune', delta.shape(files)[0])
 
@@ -138,6 +141,27 @@ class PruneTest(DeltaTestCase):
         self.assertFalse(r['ok'])
         self.assertEqual(({SRC: [[6, 6]]}, {SRC: [[5, 5]]}), (r['lost_lines'], r['lost_branches']))
         self.assertIn('1 lines of src/ are no longer executed: %s:6' % SRC, r['problems'])
+
+    def test_a_test_class_that_is_cut_while_all_its_tests_still_run_is_not_ok(self):
+        # A deleted assertion, or a class that the test task does not run: nothing shows what was removed.
+        lines = {5: (0, 3, 0)}
+        r = self.result(modified(TEST, '@@ -20 +19,0 @@', '-    assertEquals(1, f());'),
+                        self.side('base', lines, self.BOTH), self.side('head', lines, self.BOTH))
+        self.assertEqual(([TEST], False), (r['untouched_classes'], r['ok']))
+        self.assertEqual([], delta.untouched_classes(delta.parse_diff(deleted(TEST)), ['org.x.FooTest$Inner.testA']))
+        self.assertEqual([TEST], delta.untouched_classes(delta.parse_diff(deleted(TEST)), ['org.x.MyFooTest.testA']))
+
+    def test_an_unreadable_base_still_gives_a_result(self):
+        head = self.side('head', {5: (0, 3, 0)}, self.BOTH)
+        path, target = os.path.join(self.dir.name, 'c.diff'), os.path.join(self.dir.name, 'd.json')
+        with open(path, 'w', encoding='utf-8') as f:
+            f.write(deleted(TEST))
+        with contextlib.redirect_stdout(io.StringIO()):
+            delta.main(['compare', '--diff', path, '--json', target, '--base-root', head['root'],
+                        '--base-report', 'missing.xml', '--base-results', head['runs'][0][1], '--head-root',
+                        head['root'], '--head-report', head['runs'][0][0], '--head-results', head['runs'][0][1]])
+        with open(target, encoding='utf-8') as f:
+            self.assertFalse(json.load(f)['ok'])
 
     def test_a_failed_test_of_the_head_and_an_unreadable_side_are_not_ok(self):
         lines = {5: (0, 3, 0)}
@@ -178,6 +202,12 @@ class SimplifyTest(DeltaTestCase):
                         self.side('head', {3: (1, 0, 0), 5: (2, 0, 0)}, self.CASES))
         self.assertEqual(({SRC: [[3, 3]]}, {SRC: [[5, 5]]}), (r['changed_uncovered'], r['lost_lines']))
         self.assertFalse(r['ok'])
+
+    def test_deleted_code_that_no_test_executed_is_named(self):
+        r = self.result(modified(SRC, '@@ -10,3 +9,0 @@', '-a', '-b', '-c'),
+                        self.side('base', {9: (0, 1, 0), 10: (2, 0, 0), 11: (0, 1, 0), 12: (3, 0, 0)}, self.CASES),
+                        self.side('head', {9: (0, 1, 0)}, self.CASES))
+        self.assertEqual(({SRC: [[10, 10], [12, 12]]}, False), (r['deleted_uncovered'], r['ok']))
 
     def test_a_test_that_no_longer_runs_is_not_ok(self):
         lines = {9: (0, 1, 0)}

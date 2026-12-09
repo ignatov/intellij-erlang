@@ -11,7 +11,8 @@ reports of `./gradlew test -Pcoverage` on the two commits, the results are their
 - `simplify`: every changed file is under src/. The tests are the same on both sides, so they tell whether the
   behaviour changed.
 - `prune`: every changed file is under tests/ or testData/ and no line is added: files are deleted, or lines are
-  deleted from them. src/ is the same on both sides, so its coverage tells what the removed tests were worth.
+  deleted from test classes (`*.java`). src/ is the same on both sides, so its coverage tells what the removed tests
+  were worth.
 - `none`: anything else; nothing is compared.
 
 `compare` prints a short text and writes, with --json, what the two runs differ in:
@@ -19,6 +20,11 @@ reports of `./gradlew test -Pcoverage` on the two commits, the results are their
   lines on which the head takes fewer branches. A line of the base is followed into the head through the diff; lines
   that the diff deletes or replaces have no place in the head and are not compared.
 - `changed_uncovered`: lines of src/ that the diff adds or replaces and that hold code no test of the head executes.
+- `deleted_uncovered`: lines of src/ that the diff deletes or replaces and that held code no test of the base
+  executed, in the line numbers of the base. The tests say nothing about such a change.
+- `untouched_classes` (prune): test classes that the diff deletes or cuts although every test that ran on the base
+  still runs: a class that `test` does not run (the compilation tests), a helper, or lines deleted inside tests that
+  stay, which may be their assertions.
 - `removed_tests`, `added_tests`: test methods (`Class.method`) that ran on one side only.
 - A side may have several runs (repeat --base-report and --base-results, or the head ones). Some lines are executed
   only in some runs of the same commit (2026-12-08: up to 2 lines and 5 branches of src/ between two runs of master).
@@ -98,9 +104,13 @@ def shape(files):
     if all(p.startswith(TEST_ROOTS) for p in paths):
         adds = [f['path'] for f in files
                 if f['status'] == 'added' or f['added'] or (f['binary'] and f['status'] != 'deleted')]
-        if not adds:
-            return 'prune', 'every changed file is under tests/ or testData/ and nothing is added'
-        return 'none', 'tests or test data are added or replaced: %s' % listed(adds)
+        if adds:
+            return 'none', 'tests or test data are added or replaced: %s' % listed(adds)
+        # A line deleted from test data changes what a test that stays expects.
+        cut = [f['path'] for f in files if f['status'] != 'deleted' and not f['path'].endswith('.java')]
+        if cut:
+            return 'none', 'files that are not test classes lose lines but stay: %s' % listed(cut)
+        return 'prune', 'every changed file is under tests/ or testData/ and nothing is added'
     return 'none', 'files under src/ and elsewhere change together, or files outside src/, tests/ and testData/'
 
 
@@ -213,16 +223,36 @@ def compare(files, base, head):
             lost_lines[path] = ranges(gone)
         if fewer:
             lost_branches[path] = ranges(fewer)
-    changed_uncovered = {}
+    changed_uncovered, deleted_uncovered = {}, {}
     for path, f in by_path.items():
-        if not path.startswith(SOURCE_ROOT) or f['status'] == 'deleted' or path not in head:
+        if not path.startswith(SOURCE_ROOT):
+            continue
+        old = [n for start, count, _, _ in f['hunks'] for n in range(start, start + count)]
+        unseen = [n for n in old if base.get(path, {}).get(n, (True, 0))[0] is False]
+        if unseen:
+            deleted_uncovered[path] = ranges(unseen)
+        if f['status'] == 'deleted' or path not in head:
             continue
         new = [n for _, _, start, count in f['hunks'] for n in range(start, start + count)]
         missed = [n for n in new if head[path].get(n, (True, 0))[0] is False]
         if missed:
             changed_uncovered[path] = ranges(missed)
     return {'lost_lines': lost_lines, 'lost_branches': lost_branches, 'changed_uncovered': changed_uncovered,
-            'gained_lines': gained}
+            'deleted_uncovered': deleted_uncovered, 'gained_lines': gained}
+
+
+def untouched_classes(files, removed):
+    """The test classes (`tests/.../X.java`) that the diff deletes or deletes lines from while no test of X is among
+    the removed ones. removed: "package.X.method" names; a test of a nested class is "package.X$Y.method"."""
+    result = []
+    for f in files:
+        path = f['path'] or ''
+        if not (path.startswith('tests/') and path.endswith('.java')):
+            continue
+        simple = path[:-len('.java')].rsplit('/', 1)[-1]
+        if not any(re.search(r'(^|\.)%s(\$[^.]*)?\.[^.]+$' % re.escape(simple), name) for name in removed):
+            result.append(path)
+    return sorted(result)
 
 
 def count(places):
@@ -272,20 +302,26 @@ def result_of(kind, why, files, sides):
         result['problems'].append('%d tests of the head failed' % result['failed_head'])
     for key, what in (('lost_lines', 'lines of src/ are no longer executed'),
                       ('lost_branches', 'lines of src/ have fewer branches taken'),
-                      ('changed_uncovered', 'changed lines of src/ are executed by no test')):
+                      ('changed_uncovered', 'changed lines of src/ are executed by no test'),
+                      ('deleted_uncovered', 'deleted or replaced lines of src/ were executed by no test')):
         if result[key]:
             result['problems'].append('%d %s: %s' % (count(result[key]), what, places_text(result[key])))
     if kind == 'simplify':
         for key, what in (('removed_tests', 'no longer ran'), ('added_tests', 'ran only on the head')):
             if result[key]:
                 result['problems'].append('%d tests %s: %s' % (len(result[key]), what, listed(result[key])))
+    else:
+        result['untouched_classes'] = untouched_classes(files, result['removed_tests'])
+        if result['untouched_classes']:
+            result['problems'].append('%d test classes lose lines or go, but every test of them that ran still runs: '
+                                      '%s' % (len(result['untouched_classes']), listed(result['untouched_classes'])))
     result['ok'] = not result['problems']
     return result
 
 
 def text_of(result):
     lines = ['coverage delta (%s): %s' % (result['shape'], 'ok' if result['ok'] else 'not ok')]
-    if 'tests_head' in result:
+    if 'tests_head' in result and 'tests_base' in result:
         lines.append('tests: %d on the base (%d s), %d on the head (%d s), %d removed, %d added' % (
             result['tests_base'], result['seconds_base'], result['tests_head'], result['seconds_head'],
             len(result.get('removed_tests', [])), len(result.get('added_tests', []))))

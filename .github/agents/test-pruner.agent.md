@@ -10,7 +10,7 @@ Follow `AGENTS.md`, section "Simplification and test-removal tasks". This profil
 1. Read the test classes of the area the task names and their `testData/`. Many tests find their files by the name of the test method (`getTestName`), so check that before you call a file unused.
 2. For each test you would remove, find the commit that added it (`git log -S`, `git blame`). A test added by a commit with `Fixes #N`, or one that names an issue, stays.
 3. Sort each candidate: dead, covered by a witness, or no behaviour. For a covered test, show that the witness fails for the same defect: break that code for a moment and run the witness.
-4. Only delete lines and files under `tests/` and `testData/`. Add nothing, rename nothing, change nothing in `src/`.
+4. Only delete whole files under `tests/` and `testData/`, or whole test methods with what only they use. Never delete a line of a test that stays or of a `testData/` file that stays. Add nothing, rename nothing, change nothing in `src/`.
 5. Run `./gradlew test`. Then run the tests of the area with `-Pcoverage` before and after the removal and compare which lines of `src/` they execute; a removed test that was the only one to execute a line goes back.
 
 ## When to stop
