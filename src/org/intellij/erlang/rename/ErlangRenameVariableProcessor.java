@@ -18,24 +18,39 @@ package org.intellij.erlang.rename;
 
 import com.intellij.openapi.editor.Editor;
 import com.intellij.psi.PsiElement;
+import com.intellij.psi.PsiFile;
+import com.intellij.psi.PsiFileFactory;
 import com.intellij.psi.PsiReference;
+import com.intellij.psi.ResolveResult;
 import com.intellij.psi.search.SearchScope;
 import com.intellij.psi.search.searches.ReferencesSearch;
+import com.intellij.psi.util.PsiTreeUtil;
 import com.intellij.refactoring.listeners.RefactoringElementListener;
 import com.intellij.refactoring.rename.RenamePsiElementProcessor;
+import com.intellij.refactoring.rename.UnresolvableCollisionUsageInfo;
 import com.intellij.usageView.UsageInfo;
 import com.intellij.util.IncorrectOperationException;
+import com.intellij.util.containers.ContainerUtil;
+import org.intellij.erlang.ErlangLanguage;
 import org.intellij.erlang.macrolayer.ErlangMacroLayer;
 import org.intellij.erlang.console.ErlangConsoleView;
+import org.intellij.erlang.psi.ErlangFile;
+import org.intellij.erlang.psi.ErlangFunction;
 import org.intellij.erlang.psi.ErlangQVar;
 import org.intellij.erlang.psi.impl.ErlangElementFactory;
+import org.intellij.erlang.psi.impl.ErlangVariableReferenceImpl;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.TreeSet;
 
 public class ErlangRenameVariableProcessor extends RenamePsiElementProcessor {
   @Override
@@ -70,12 +85,82 @@ public class ErlangRenameVariableProcessor extends RenamePsiElementProcessor {
     return all;
   }
 
-  /** The macro layer's collisions of a variable rename (see {@link ErlangMacroLayerRenameProcessor#variableRenameCollisions}). */
+  /**
+   * A variable of the new name that the renamed one would merge with, and the macro layer's collisions of a variable rename
+   * (see {@link ErlangMacroLayerRenameProcessor#variableRenameCollisions}).
+   */
   @Override
   public void findCollisions(@NotNull PsiElement element, @NotNull String newName, @NotNull Map<? extends PsiElement, String> allRenames,
                              @NotNull List<UsageInfo> result) {
     super.findCollisions(element, newName, allRenames, result);
+    if (element instanceof ErlangQVar var) existingVariableCollisions(var, newName, result);
     ErlangMacroLayerRenameProcessor.variableRenameCollisions(element, newName, result);
+  }
+
+  /**
+   * The variables of the new name in the form of the renamed one that, in a copy of the file with the rename done,
+   * resolve to a renamed occurrence, or that a renamed occurrence resolves to: the rename would merge the two variables (#2154).
+   */
+  private static void existingVariableCollisions(@NotNull ErlangQVar var, @NotNull String newName, @NotNull List<UsageInfo> result) {
+    String oldName = var.getText();
+    PsiFile file = var.getContainingFile();
+    if (newName.equals(oldName) || !(file instanceof ErlangFile) || ErlangConsoleView.isConsoleVariable(var)) return;
+    PsiElement form = var;
+    while (form.getParent() != null && !(form.getParent() instanceof PsiFile)) form = form.getParent();
+    TreeSet<Integer> renamed = new TreeSet<>();
+    renamed.add(var.getTextRange().getStartOffset());
+    for (UsageInfo usage : result) {
+      if (usage instanceof UnresolvableCollisionUsageInfo || !(usage.getElement() instanceof ErlangQVar v)) continue;
+      if (v.getContainingFile() == file && v.getText().equals(oldName)) renamed.add(v.getTextRange().getStartOffset());
+    }
+    List<ErlangQVar> existing = new ArrayList<>();
+    for (ErlangQVar v : PsiTreeUtil.findChildrenOfType(form, ErlangQVar.class)) {
+      if (v.getText().equals(newName)) existing.add(v);
+    }
+    if (existing.isEmpty()) return;
+
+    StringBuilder text = new StringBuilder(file.getText());
+    for (int offset : renamed.descendingSet()) text.replace(offset, offset + oldName.length(), newName);
+    PsiFile copy = PsiFileFactory.getInstance(file.getProject())
+      .createFileFromText(file.getName(), ErlangLanguage.INSTANCE, text, false, false);
+    int delta = newName.length() - oldName.length();
+    Set<ErlangQVar> renamedInCopy = new HashSet<>();
+    for (int offset : renamed) {
+      ContainerUtil.addIfNotNull(renamedInCopy, qVarAt(copy, offset + delta * renamed.headSet(offset).size()));
+    }
+    Map<ErlangQVar, ErlangQVar> existingInCopy = new HashMap<>();
+    for (ErlangQVar v : existing) {
+      int offset = v.getTextRange().getStartOffset();
+      ErlangQVar c = qVarAt(copy, offset + delta * renamed.headSet(offset).size());
+      if (c != null && !renamedInCopy.contains(c)) existingInCopy.put(c, v);
+    }
+
+    Set<ErlangQVar> merged = new LinkedHashSet<>();
+    for (ErlangQVar r : renamedInCopy) {
+      for (PsiElement target : resolveOnMaster(r)) ContainerUtil.addIfNotNull(merged, existingInCopy.get(target));
+    }
+    for (Map.Entry<ErlangQVar, ErlangQVar> e : existingInCopy.entrySet()) {
+      for (PsiElement target : resolveOnMaster(e.getKey())) {
+        if (renamedInCopy.contains(target)) merged.add(e.getValue());
+      }
+    }
+    if (merged.isEmpty()) return;
+    ErlangFunction function = PsiTreeUtil.getParentOfType(var, ErlangFunction.class);
+    String place = function == null ? "" : " in " + function.getName() + "/" + function.getArity();
+    ErlangQVar first = merged.iterator().next();
+    result.add(ErlangMacroLayerRenameProcessor.collision(first, var, "Variable " + newName + " already exists" + place));
+  }
+
+  private static @Nullable ErlangQVar qVarAt(@NotNull PsiFile file, int offset) {
+    return PsiTreeUtil.getParentOfType(file.findElementAt(offset), ErlangQVar.class, false);
+  }
+
+  private static @NotNull List<PsiElement> resolveOnMaster(@NotNull ErlangQVar var) {
+    List<PsiElement> targets = new ArrayList<>();
+    if (var.getReference() instanceof ErlangVariableReferenceImpl ref) {
+      for (ResolveResult r : ref.multiResolveOnMaster()) ContainerUtil.addIfNotNull(targets, r.getElement());
+    }
+    return targets;
   }
 
   @Override

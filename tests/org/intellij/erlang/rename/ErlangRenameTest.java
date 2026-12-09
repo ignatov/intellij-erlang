@@ -148,6 +148,54 @@ public class ErlangRenameTest extends ErlangLightPlatformCodeInsightFixtureTestC
     myFixture.checkResult(text);
   }
 
+  // issue 2154: the new name is bound in the clause around the fun whose argument is renamed
+  public void testFunArgumentToEnclosingVariableIsAConflict() {
+    doConflictTest("f(B) -> fun(<caret>A) -> A + B end.\n", "B", "Variable B already exists in f/1");
+  }
+
+  // issue 2154: the new name is bound in the clause around the comprehension whose generator variable is renamed
+  public void testGeneratorVariableToEnclosingVariableIsAConflict() {
+    doConflictTest("f(B, L) -> [<caret>A + B || A <- L].\n", "B", "Variable B already exists in f/2");
+  }
+
+  // issue 2154: the new name is bound only later in the clause
+  public void testVariableToLaterVariableIsAConflict() {
+    doConflictTest("f(<caret>A) -> B = 1, A + B.\n", "B", "Variable B already exists in f/1");
+  }
+
+  // issue 2154: the same name in another clause, or shadowed by a fun argument, is another variable
+  public void testVariableToNameOfOtherClause() {
+    doNoConflictTest("f(<caret>A) -> A;\nf(B) -> B.\n", "B", "f(B) -> B;\nf(B) -> B.\n");
+  }
+
+  public void testVariableToNameShadowedByFunArgument() {
+    doNoConflictTest("f(<caret>A) -> fun(B) -> B end, A.\n", "B", "f(B) -> fun(B) -> B end, B.\n");
+  }
+
+  public void testVariableToNameOfOtherCaseClause() {
+    doNoConflictTest("f(X) -> case X of 1 -> <caret>A = 1, A; _ -> B = 2, B end.\n", "B",
+                     "f(X) -> case X of 1 -> B = 1, B; _ -> B = 2, B end.\n");
+  }
+
+  private void doConflictTest(String function, String newName, String conflict) {
+    String text = "-module(a).\n" + function;
+    myFixture.configureByText("a.erl", text);
+    try {
+      myFixture.renameElementAtCaret(newName);
+      fail("no conflict: " + myFixture.getEditor().getDocument().getText());
+    }
+    catch (BaseRefactoringProcessor.ConflictsInTestsException e) {
+      assertEquals(List.of(conflict), List.copyOf(e.getMessages()));
+    }
+    myFixture.checkResult(text);
+  }
+
+  private void doNoConflictTest(String function, String newName, String expected) {
+    myFixture.configureByText("a.erl", "-module(a).\n" + function);
+    myFixture.renameElementAtCaret(newName);
+    myFixture.checkResult("-module(a).\n" + expected);
+  }
+
   // issue 1295: a chain of n left-associative operators is a PSI tree n levels deep
   public void testLongOperatorChain() {
     String chain = " + 1".repeat(12000);
