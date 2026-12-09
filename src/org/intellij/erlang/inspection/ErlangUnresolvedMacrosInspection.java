@@ -87,6 +87,12 @@ public class ErlangUnresolvedMacrosInspection extends ErlangInspectionBase {
         if (FEATURE_MACROS.contains(name)) {
           PsiElement nameLeaf = ErlangPsiImplUtil.getNameIdentifier(macrosName);
           if (reference == null || ErlangMacroResolve.firstTarget(reference) == null) {
+            if (isBeforeFeatureMacros(o)) {
+              if (ErlangMacroResolve.isFeatureMacroMissing(nameLeaf, name)) {
+                registerProblem(holder, o, "Unresolved macros " + "'" + o.getText() + "'", new ErlangIntroduceMacroQuickFix());
+              }
+              return;
+            }
             checkFeatureArity(o, nameLeaf, name, null);
             return;
           }
@@ -115,6 +121,12 @@ public class ErlangUnresolvedMacrosInspection extends ErlangInspectionBase {
           TextRange range = TextRange.create(r.getRangeInElement().getStartOffset() - 1, r.getRangeInElement().getEndOffset());
           if (FEATURE_MACROS.contains(name)) {
             if (ErlangMacroResolve.firstTarget(bare) == null) {
+              if (isBeforeFeatureMacros(o)) {
+                if (ErlangMacroResolve.isFeatureMacroMissing(bare.getNameElement(), name)) {
+                  registerProblem(holder, o, "Unresolved macros '?" + name + "'", range, null);
+                }
+                continue;
+              }
               checkFeatureArity(o, bare.getNameElement(), name, range);
               continue;
             }

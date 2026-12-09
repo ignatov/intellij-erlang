@@ -663,6 +663,17 @@ public final class ErlangMacroResolve {
     return undefBefore(file, name, nameLeaf) == UNDEF_SURE && !isInConditional(nameLeaf) && !isTestedByConditional(file, name);
   }
 
+  /**
+   * Epp's "undefined macro" at a use of a feature macro that no -define resolves, with an SDK release that is known to
+   * predefine no feature macros (OTP 24 or older). For a use outside -define bodies, and only where it is certain, as
+   * {@link #isFeatureMacroUndefined}.
+   */
+  public static boolean isFeatureMacroMissing(@NotNull PsiElement nameLeaf, @NotNull String name) {
+    if (!(nameLeaf.getContainingFile() instanceof ErlangFile file) || file.getFileType() == ErlangFileType.HEADER) return false;
+    if (hasFeatureMacros(file) || PsiTreeUtil.getParentOfType(nameLeaf, ErlangMacrosDefinition.class) != null) return false;
+    return allIncludesResolve(file) && !isInConditional(nameLeaf) && !isTestedByConditional(file, name);
+  }
+
   private static final int UNDEF_NONE = 0, UNDEF_SURE = 1, UNDEF_MAYBE = 2;
 
   /**
