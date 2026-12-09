@@ -335,7 +335,14 @@ public class ErlangMacroLayerRenameProcessor extends RenamePsiElementProcessor {
     }
     PsiReference ref = var.getReference();
     if (PsiTreeUtil.getParentOfType(var, ErlangMacrosBody.class) == null && ref instanceof ErlangVariableReferenceImpl v &&
-        isBoundElsewhereByMacro(var, v.resolveOnlyThroughMacroLayer()) && ErlangMacroLayer.argumentBindingByMacro(var) == null) {
+        isBoundElsewhereByMacro(var, v.resolveOnlyThroughMacroLayer())) {
+      ErlangQVar binding = ErlangMacroLayer.argumentBindingByMacro(var);
+      // a binding in a -define body of this file (#2146): the conflicts of a rename started from it
+      ErlangMacrosDefinition bindingDef = binding == null ? null : PsiTreeUtil.getParentOfType(binding, ErlangMacrosDefinition.class);
+      if (bindingDef != null && bindingDef.getName() != null && file instanceof ErlangFile ef) {
+        variableCollisions(ef, bindingDef.getName(), newName, element, result);
+      }
+      if (binding != null) return;
       result.add(collision(var, element, "Variable " + var.getText() + " is bound by a macro, but the " +
                                                                          "rename started before the macro expansion of the file was ready: try again"));
     }

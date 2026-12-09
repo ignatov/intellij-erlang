@@ -161,7 +161,9 @@ public class ErlangExtractFunctionHandler implements RefactoringActionHandler {
 
     String shorten = ErlangRefactoringUtil.shorten(last, "extracted");
     String name = CaseFormat.UPPER_CAMEL.to(CaseFormat.LOWER_UNDERSCORE, shorten);
-    ErlangExtractFunctionDialog dialog = new ErlangExtractFunctionDialog(project, name, inParams);
+    ErlangFile erlangFile = ObjectUtils.tryCast(first.getContainingFile(), ErlangFile.class);
+    name = uniqueName(erlangFile, name, inParams.size());
+    ErlangExtractFunctionDialog dialog = new ErlangExtractFunctionDialog(project, name, inParams, erlangFile);
 
     if (ApplicationManager.getApplication().isUnitTestMode() || dialog.showAndGet()) {
       String functionName = dialog.getFunctionName();
@@ -194,6 +196,19 @@ public class ErlangExtractFunctionHandler implements RefactoringActionHandler {
     }
 
     Disposer.dispose(dialog.getDisposable());
+  }
+
+  static boolean isTaken(@Nullable ErlangFile file, @NotNull String name, int arity) {
+    return file != null && (file.getFunction(name, arity) != null || file.getImportedFunction(name, arity) != null);
+  }
+
+  @NotNull
+  private static String uniqueName(@Nullable ErlangFile file, @NotNull String name, int arity) {
+    String result = name;
+    for (int i = 1; isTaken(file, result, arity); i++) {
+      result = name + i;
+    }
+    return result;
   }
 
   @NotNull

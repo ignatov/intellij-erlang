@@ -59,4 +59,32 @@ public class Erlang18HighlightingTest extends ErlangHighlightingTestBase {
     enableUnresolvedMacroInspection();
     doTest();
   }
+
+  // issue 2128: OTP 24 and older have no predefined FEATURE_ENABLED, so a use without an own -define is undefined
+  public void testUnresolvedMacrosFeatureNoDefineBefore25() {
+    ErlangMacroLayer.setModeForTests(ErlangMacroLayer.Mode.LAYER, getTestRootDisposable());
+    enableUnresolvedMacroInspection();
+    doTest();
+  }
+
+  // issue 2128: the bare-token use, FEATURE_AVAILABLE and any arity are undefined too; not in -define bodies or conditionals
+  public void testUnresolvedMacrosFeatureNoDefineCasesBefore25() {
+    ErlangMacroLayer.setModeForTests(ErlangMacroLayer.Mode.LAYER, getTestRootDisposable());
+    enableUnresolvedMacroInspection();
+    doTest();
+  }
+
+  // issue 2128: a use guarded by -ifdef of the name is not reported
+  public void testUnresolvedMacrosFeatureNoDefineIfdefBefore25() {
+    ErlangMacroLayer.setModeForTests(ErlangMacroLayer.Mode.LAYER, getTestRootDisposable());
+    enableUnresolvedMacroInspection();
+    doTest();
+  }
+
+  // issue 2128: with the macro layer off too, a feature macro without a -define is undefined, whatever its arity
+  public void testUnresolvedMacrosFeatureNoDefineOffBefore25() {
+    ErlangMacroLayer.setModeForTests(ErlangMacroLayer.Mode.OFF, getTestRootDisposable());
+    enableUnresolvedMacroInspection();
+    doTest();
+  }
 }
