@@ -330,8 +330,35 @@ public class ErlangHighlightingTest extends ErlangHighlightingTestBase {
     doTest();
   }
 
-  // issue 2127: expected to fail, the inspection skips predefined macros without looking at an -undef of them
+  // issue 2127
   public void testUnresolvedMacrosPredefinedUndef() {
+    enableUnresolvedMacroInspection();
+    doTest();
+  }
+
+  // epp keeps ?LINE, ?FUNCTION_NAME and ?FUNCTION_ARITY after an -undef of them
+  public void testUnresolvedMacrosPredefinedUndefCases() {
+    enableUnresolvedMacroInspection();
+    doTest();
+  }
+
+  public void testUnresolvedMacrosPredefinedUndefNotReported() {
+    enableUnresolvedMacroInspection();
+    doTest();
+  }
+
+  public void testUnresolvedMacrosPredefinedUndefHeader() {
+    enableUnresolvedMacroInspection();
+    doTest("UnresolvedMacrosPredefinedUndefHeader.erl", "UnresolvedMacrosPredefinedUndefHeader.hrl");
+  }
+
+  public void testUnresolvedMacrosPredefinedUndefBare() {
+    enableUnresolvedMacroInspection();
+    doTest();
+  }
+
+  public void testUnresolvedMacrosPredefinedUndefOff() {
+    ErlangMacroLayer.setModeForTests(ErlangMacroLayer.Mode.OFF, getTestRootDisposable());
     enableUnresolvedMacroInspection();
     doTest();
   }
