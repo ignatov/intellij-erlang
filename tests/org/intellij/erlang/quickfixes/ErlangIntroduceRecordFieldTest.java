@@ -18,6 +18,7 @@ package org.intellij.erlang.quickfixes;
 
 import com.intellij.codeInsight.intention.IntentionAction;
 import com.intellij.openapi.application.WriteAction;
+import com.intellij.openapi.application.impl.NonBlockingReadActionImpl;
 import com.intellij.openapi.fileEditor.FileDocumentManager;
 import com.intellij.openapi.vfs.VirtualFile;
 import com.intellij.openapi.vfs.WritingAccessProvider;
@@ -71,6 +72,17 @@ public class ErlangIntroduceRecordFieldTest extends ErlangQuickFixTestBase {
     assertNotNull(action);
     assertEquals("-record(rec, {old_field, new_field}).\n\nfoo() -> #rec{old_field=10, new_field=100}",
                  myFixture.getIntentionPreviewText(action));
+  }
+
+  public void testWithOtherFieldsPreviewLeavesNoFailingAsyncTask() {
+    myFixture.configureByFile("withOtherFields.erl");
+    IntentionAction action = ContainerUtil.getFirstItem(myFixture.filterAvailableIntentions("Introduce record field"));
+    assertNotNull(action);
+    for (int i = 0; i < 20; i++) {
+      assertEquals("-record(rec, {old_field, new_field}).\n\nfoo() -> #rec{old_field=10, new_field=100}",
+                   myFixture.getIntentionPreviewText(action));
+      NonBlockingReadActionImpl.waitForAsyncTaskCompletion();
+    }
   }
 
   public void testFixAllInHeader() {
