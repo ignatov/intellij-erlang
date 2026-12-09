@@ -186,8 +186,45 @@ public class ErlangMacroLayerRenameProcessor extends RenamePsiElementProcessor {
     String name = StringUtil.unquoteString(newName, '\'');
     for (ErlangFunction f : file.getFunctions()) {
       if (f == function || allRenames.containsKey(f) || f.getArity() != function.getArity() || !name.equals(f.getName())) continue;
+      if (inOtherBranches(file, function, f)) continue;
       result.add(collision(f, function, "Function " + name + "/" + f.getArity() + " already exists in " + file.getName()));
     }
+  }
+
+  /** The two functions are in different branches of the same {@code -if}/{@code -ifdef}/{@code -ifndef} conditional. */
+  private static boolean inOtherBranches(@NotNull ErlangFile file, @NotNull ErlangFunction a, @NotNull ErlangFunction b) {
+    List<int[]> pa = null, pb = null;
+    Deque<int[]> stack = new ArrayDeque<>();
+    for (PsiElement c = file.getFirstChild(); c != null && (pa == null || pb == null); c = c.getNextSibling()) {
+      if (c == a) pa = branchPath(stack);
+      if (c == b) pb = branchPath(stack);
+      if (!(c instanceof ErlangAttribute attribute)) continue;
+      ErlangAtomAttribute atom = attribute.getAtomAttribute();
+      String d = attribute.getIfAtomAttribute() != null ? "if" : attribute.getElseAtomAttribute() != null ? "else" :
+                 atom != null ? atom.getName() : null;
+      if (d == null) continue;
+      switch (d) {
+        case "if", "ifdef", "ifndef" -> stack.push(new int[]{c.getTextRange().getStartOffset(), 0});
+        case "else", "elif" -> {
+          if (!stack.isEmpty()) stack.peek()[1]++;
+        }
+        case "endif" -> stack.poll();
+        default -> {
+        }
+      }
+    }
+    if (pa == null || pb == null) return false;
+    for (int i = 0; i < Math.min(pa.size(), pb.size()); i++) {
+      if (pa.get(i)[0] != pb.get(i)[0]) return false;
+      if (pa.get(i)[1] != pb.get(i)[1]) return true;
+    }
+    return false;
+  }
+
+  private static @NotNull List<int[]> branchPath(@NotNull Deque<int[]> stack) {
+    List<int[]> r = new ArrayList<>();
+    for (Iterator<int[]> it = stack.descendingIterator(); it.hasNext(); ) r.add(it.next().clone());
+    return r;
   }
 
   /** Calls in header macro bodies that rename would change, while the macro's uses also resolve them elsewhere. */

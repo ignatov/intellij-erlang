@@ -85,6 +85,30 @@ public class ErlangRenameTest extends ErlangLightPlatformCodeInsightFixtureTestC
     testFunctionToExistingNameOfOtherArityIsNoConflict();
   }
 
+  public void testFunctionToNameOfAlternativeInOtherConditionalBranchIsNoConflict() {
+    myFixture.configureByText("a.erl", "-module(a).\n-export([foo/0]).\n-ifdef(X).\nbaz() -> one.\n-else.\nf<caret>oo() -> two.\n-endif.\n");
+    myFixture.renameElementAtCaret("baz");
+    myFixture.checkResult("-module(a).\n-export([baz/0]).\n-ifdef(X).\nbaz() -> one.\n-else.\nbaz() -> two.\n-endif.\n");
+  }
+
+  public void testFunctionToNameOfAlternativeInOtherConditionalBranchIsNoConflictWithoutMacroLayer() {
+    ErlangMacroLayer.setModeForTests(ErlangMacroLayer.Mode.OFF, getTestRootDisposable());
+    testFunctionToNameOfAlternativeInOtherConditionalBranchIsNoConflict();
+  }
+
+  public void testFunctionToExistingFunctionInSameConditionalBranchIsAConflict() {
+    String text = "-module(a).\n-export([foo/0]).\n-ifdef(X).\nbaz() -> one.\nf<caret>oo() -> two.\n-else.\nbaz() -> three.\n-endif.\n";
+    myFixture.configureByText("a.erl", text);
+    try {
+      myFixture.renameElementAtCaret("baz");
+      fail("no conflict; the file is now:\n" + myFixture.getFile().getText());
+    }
+    catch (BaseRefactoringProcessor.ConflictsInTestsException e) {
+      assertTrue(e.getMessages().toString(), e.getMessages().toString().contains("baz/0"));
+    }
+    myFixture.checkResult(text.replace("<caret>", ""));
+  }
+
   public void testFunctionToExistingFunctionFromCallInOtherModuleIsAConflict() {
     myFixture.addFileToProject("a.erl", "-module(a).\n-export([foo/0, bar/0]).\nfoo() -> one.\nbar() -> two.\n");
     myFixture.configureByText("c.erl", "-module(c).\n-export([g/0]).\ng() -> {a:f<caret>oo(), a:bar()}.\n");
