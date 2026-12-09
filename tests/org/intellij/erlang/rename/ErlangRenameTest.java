@@ -20,6 +20,7 @@ import com.intellij.codeInsight.daemon.impl.HighlightInfo;
 import com.intellij.lang.annotation.HighlightSeverity;
 import com.intellij.openapi.util.text.StringUtil;
 import com.intellij.psi.PsiFile;
+import com.intellij.refactoring.BaseRefactoringProcessor;
 import com.intellij.refactoring.rename.inplace.MemberInplaceRenameHandler;
 import com.intellij.testFramework.fixtures.CodeInsightTestUtil;
 import com.intellij.util.containers.ContainerUtil;
@@ -132,6 +133,20 @@ public class ErlangRenameTest extends ErlangLightPlatformCodeInsightFixtureTestC
   public void testCompFilterCaseFromTemplate() { doTest("Zz"); } // issue 1668
   public void testCompFilterReceiveFromGenerator() { doTest("Zz"); } // issue 1668
   public void testCompFilterReceiveFromTemplate() { doTest("Zz"); } // issue 1668
+
+  // issue 2154: the new name is already a variable of the clause, so the rename would merge the two variables
+  public void testVariableToExistingVariableIsAConflict() {
+    String text = "-module(a).\n-export([f/2]).\nf(<caret>A, B) -> A + B.\n";
+    myFixture.configureByText("a.erl", text);
+    try {
+      myFixture.renameElementAtCaret("B");
+      fail("no conflict: " + myFixture.getEditor().getDocument().getText());
+    }
+    catch (BaseRefactoringProcessor.ConflictsInTestsException e) {
+      assertTrue(e.getMessages().toString(), e.getMessages().toString().contains("B"));
+    }
+    myFixture.checkResult(text);
+  }
 
   // issue 1295: a chain of n left-associative operators is a PSI tree n levels deep
   public void testLongOperatorChain() {
