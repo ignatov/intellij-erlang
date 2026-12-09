@@ -109,6 +109,50 @@ public class ErlangRenameTest extends ErlangLightPlatformCodeInsightFixtureTestC
     myFixture.checkResult(text.replace("<caret>", ""));
   }
 
+  public void testFunctionToNameOfAlternativeUnderOppositeIfdefIsNoConflict() {
+    myFixture.configureByText("a.erl", "-module(a).\n-export([foo/0]).\n-ifdef(X).\nbaz() -> one.\n-endif.\n-ifndef(X).\nf<caret>oo() -> two.\n-endif.\n");
+    myFixture.renameElementAtCaret("baz");
+    myFixture.checkResult("-module(a).\n-export([baz/0]).\n-ifdef(X).\nbaz() -> one.\n-endif.\n-ifndef(X).\nbaz() -> two.\n-endif.\n");
+  }
+
+  public void testFunctionToNameOfAlternativeUnderOppositeIfdefIsNoConflictWithoutMacroLayer() {
+    ErlangMacroLayer.setModeForTests(ErlangMacroLayer.Mode.OFF, getTestRootDisposable());
+    testFunctionToNameOfAlternativeUnderOppositeIfdefIsNoConflict();
+  }
+
+  public void testFunctionToNameOfAlternativeInIfElifElseIsNoConflict() {
+    myFixture.configureByText("a.erl", "-module(a).\n-export([foo/0]).\n-if(?OTP_RELEASE >= 27).\nbaz() -> one.\n" +
+                                       "-elif(?OTP_RELEASE >= 25).\nf<caret>oo() -> two.\n-else.\nbaz() -> three.\n-endif.\n");
+    myFixture.renameElementAtCaret("baz");
+    myFixture.checkResult("-module(a).\n-export([baz/0]).\n-if(?OTP_RELEASE >= 27).\nbaz() -> one.\n" +
+                          "-elif(?OTP_RELEASE >= 25).\nbaz() -> two.\n-else.\nbaz() -> three.\n-endif.\n");
+  }
+
+  public void testFunctionToExistingFunctionUnderIfdefOfOtherMacroIsAConflict() {
+    assertRenameConflict("-module(a).\n-export([foo/0]).\n-ifdef(A).\nbaz() -> one.\n-endif.\n-ifdef(B).\nf<caret>oo() -> two.\n-endif.\n");
+  }
+
+  public void testFunctionToExistingFunctionUnderOppositeIfdefAfterDefineIsAConflict() {
+    assertRenameConflict("-module(a).\n-export([foo/0]).\n-ifdef(X).\nbaz() -> one.\n-endif.\n-define(X, 1).\n" +
+                         "-ifndef(X).\nf<caret>oo() -> two.\n-endif.\n");
+  }
+
+  public void testFunctionToExistingFunctionInClosedConditionalIsAConflict() {
+    assertRenameConflict("-module(a).\n-export([foo/0]).\n-ifdef(X).\nbaz() -> one.\n-else.\nq() -> 2.\n-endif.\nf<caret>oo() -> two.\n");
+  }
+
+  private void assertRenameConflict(String text) {
+    myFixture.configureByText("a.erl", text);
+    try {
+      myFixture.renameElementAtCaret("baz");
+      fail("no conflict; the file is now:\n" + myFixture.getFile().getText());
+    }
+    catch (BaseRefactoringProcessor.ConflictsInTestsException e) {
+      assertTrue(e.getMessages().toString(), e.getMessages().toString().contains("baz/0"));
+    }
+    myFixture.checkResult(text.replace("<caret>", ""));
+  }
+
   public void testFunctionToExistingFunctionFromCallInOtherModuleIsAConflict() {
     myFixture.addFileToProject("a.erl", "-module(a).\n-export([foo/0, bar/0]).\nfoo() -> one.\nbar() -> two.\n");
     myFixture.configureByText("c.erl", "-module(c).\n-export([g/0]).\ng() -> {a:f<caret>oo(), a:bar()}.\n");

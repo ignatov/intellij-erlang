@@ -215,10 +215,43 @@ public class ErlangMacroLayerRenameProcessor extends RenamePsiElementProcessor {
     }
     if (pa == null || pb == null) return false;
     for (int i = 0; i < Math.min(pa.size(), pb.size()); i++) {
-      if (pa.get(i)[0] != pb.get(i)[0]) return false;
+      if (pa.get(i)[0] != pb.get(i)[0]) return oppositeTests(file, pa.get(i), pb.get(i));
       if (pa.get(i)[1] != pb.get(i)[1]) return true;
     }
     return false;
+  }
+
+  /**
+   * Branches of two conditionals at the same nesting that test the same macro the opposite way ({@code -ifdef(M)} and
+   * {@code -ifndef(M)}, or the same test with one in {@code -else}), with no {@code -define(M} or {@code -undef(M)} between.
+   */
+  private static boolean oppositeTests(@NotNull ErlangFile file, int @NotNull [] a, int @NotNull [] b) {
+    if (a[1] > 1 || b[1] > 1) return false;
+    ErlangAttribute first = PsiTreeUtil.getParentOfType(file.findElementAt(Math.min(a[0], b[0])), ErlangAttribute.class, false);
+    ErlangAttribute second = PsiTreeUtil.getParentOfType(file.findElementAt(Math.max(a[0], b[0])), ErlangAttribute.class, false);
+    String ma = testedMacro(first), mb = testedMacro(second);
+    if (ma == null || !ma.equals(mb)) return false;
+    boolean da = "ifdef".equals(directive(a[0] < b[0] ? first : second)) == (a[1] == 0);
+    boolean db = "ifdef".equals(directive(a[0] < b[0] ? second : first)) == (b[1] == 0);
+    if (da == db) return false;
+    for (PsiElement c = first.getNextSibling(); c != null && c != second; c = c.getNextSibling()) {
+      if (c instanceof ErlangMacrosDefinition d && ma.equals(d.getName())) return false;
+      if (c instanceof ErlangAttribute attribute && "undef".equals(directive(attribute)) && ma.equals(testedMacro(attribute))) return false;
+    }
+    return true;
+  }
+
+  private static @Nullable String directive(@Nullable ErlangAttribute attribute) {
+    ErlangAtomAttribute atom = attribute == null ? null : attribute.getAtomAttribute();
+    return atom == null ? null : atom.getName();
+  }
+
+  /** The macro of {@code -ifdef(M)}, {@code -ifndef(M)} or {@code -undef(M)}. */
+  private static @Nullable String testedMacro(@Nullable ErlangAttribute attribute) {
+    String d = directive(attribute);
+    if (!"ifdef".equals(d) && !"ifndef".equals(d) && !"undef".equals(d)) return null;
+    ErlangMacrosName m = PsiTreeUtil.getChildOfType(attribute.getAtomAttribute(), ErlangMacrosName.class);
+    return m == null ? null : StringUtil.unquoteString(m.getText(), '\'');
   }
 
   private static @NotNull List<int[]> branchPath(@NotNull Deque<int[]> stack) {
