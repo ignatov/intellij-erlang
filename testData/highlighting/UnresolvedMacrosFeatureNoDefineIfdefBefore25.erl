@@ -1,7 +1,5 @@
 -module('UnresolvedMacrosFeatureNoDefineIfdefBefore25').
--export([f/0]).
 -ifdef(FEATURE_ENABLED).
+-export([f/0]).
 f() -> ?FEATURE_ENABLED(maybe_expr).
--else.
-f() -> false.
 -endif.
