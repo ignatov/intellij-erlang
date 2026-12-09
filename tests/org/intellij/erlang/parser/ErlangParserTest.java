@@ -104,6 +104,7 @@ public class ErlangParserTest extends ErlangParserTestBase {
   public void testOptionalCallbacks()                   { doTest(false); }
   public void testComprehensionsRecovery()              { doTest(true);  }
   public void testSendExpressionPriority()              { doTest(false); }
+  public void testAssignmentOfSendExpression()          { doTest(false); }
   public void testLongListExpression632()               { doTest(false); }
   public void testQuotedAtomFollowedByQuote()           { doTest(true);  }
   public void testOptionalCallbacksRecovery()           { doTest(true);  }
