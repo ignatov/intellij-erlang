@@ -64,7 +64,8 @@ public class ErlangRenameVariableProcessor extends RenamePsiElementProcessor {
     if (own == null) return refs;
     List<PsiReference> all = new ArrayList<>(refs);
     all.add(own);
-    for (PsiReference r : ReferencesSearch.search(binding, searchScope).findAll()) {
+    // the binding's own scope: a binding in a -define body is seen by every use of the macro (#2146)
+    for (PsiReference r : ReferencesSearch.search(binding, searchScope.union(binding.getUseScope())).findAll()) {
       if (r.getElement() != element && r.getElement() != binding && !all.contains(r)) all.add(r);
     }
     return all;
