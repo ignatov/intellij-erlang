@@ -59,4 +59,11 @@ public class Erlang18HighlightingTest extends ErlangHighlightingTestBase {
     enableUnresolvedMacroInspection();
     doTest();
   }
+
+  // issue 2128: OTP 24 and older have no predefined FEATURE_ENABLED, so a use without an own -define is undefined
+  public void testUnresolvedMacrosFeatureNoDefineBefore25() {
+    ErlangMacroLayer.setModeForTests(ErlangMacroLayer.Mode.LAYER, getTestRootDisposable());
+    enableUnresolvedMacroInspection();
+    doTest();
+  }
 }
