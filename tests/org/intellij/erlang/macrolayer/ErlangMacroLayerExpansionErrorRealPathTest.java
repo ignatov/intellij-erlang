@@ -217,12 +217,16 @@ public class ErlangMacroLayerExpansionErrorRealPathTest extends ErlangLightPlatf
   }
 
   public void testNoResultOnTheUiThreadWithoutATable() throws Exception {
+    ErlangMacroLayer.setQuietMillisForTests(2000, getTestRootDisposable());
     ErlangFile f = addFile("notable.erl", TEXT.replace("c5", "notable"));
     ErlangMacroLayerExpansionErrorAnnotator a = new ErlangMacroLayerExpansionErrorAnnotator();
     ErlangMacroLayerExpansionErrorAnnotator.Info info = new ErlangMacroLayerExpansionErrorAnnotator.Info(f, f.getModificationStamp());
     int tables = ErlangMacroLayer.TABLES_BUILT.get();
     // on the UI thread the layer builds no table: the pass gives up at once, it does not wait there
+    long t0 = System.currentTimeMillis();
     assertNull(a.doAnnotate(info));
+    long elapsed = System.currentTimeMillis() - t0;
+    assertTrue("gave up without waiting the quiet time: " + elapsed, elapsed < 2000);
     assertEquals("no table built on the UI thread", tables, ErlangMacroLayer.TABLES_BUILT.get());
     ErlangMacroLayerExpansionErrorAnnotator.Result r = annotateOnAPooledThread(a, info);
     assertNotNull("computed on a pooled thread", r);
@@ -230,7 +234,7 @@ public class ErlangMacroLayerExpansionErrorRealPathTest extends ErlangLightPlatf
   }
 
   public void testWaitsTheQuietTimeOnceWhenRefusedWhileTyped() throws Exception {
-    ErlangMacroLayer.setQuietMillisForTests(300, getTestRootDisposable());
+    ErlangMacroLayer.setQuietMillisForTests(2000, getTestRootDisposable());
     ErlangFile f = addFile("retry.erl", TEXT.replace("c5", "retry"));
     type(f);
     ErlangMacroLayerExpansionErrorAnnotator.Info info = new ErlangMacroLayerExpansionErrorAnnotator.Info(f, f.getModificationStamp());
@@ -245,7 +249,7 @@ public class ErlangMacroLayerExpansionErrorRealPathTest extends ErlangLightPlatf
       assertEquals(1, problems.size());
       assertTrue(problems.get(0).message(), problems.get(0).message().contains("circular macro 'A'"));
       assertEquals("refused once while typed", List.of("typing table"), skipped());
-      assertTrue("waited the quiet time: " + elapsed, elapsed >= 300);
+      assertTrue("waited the quiet time: " + elapsed, elapsed >= 2000);
     }
     finally {
       ErlangMacroLayerLog.enableForTests(false);
