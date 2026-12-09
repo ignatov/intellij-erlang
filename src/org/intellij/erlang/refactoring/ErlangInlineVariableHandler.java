@@ -122,7 +122,10 @@ public class ErlangInlineVariableHandler extends InlineActionHandler {
   }
 
   private static PsiElement substituteFunctionCall(Project project, PsiElement variable, ErlangExpression variableValue) {
-    if (!(variableValue instanceof ErlangFunExpression funExpression)) return variable.replace(variableValue);
+    if (!(variableValue instanceof ErlangFunExpression funExpression)) {
+      boolean isMaxExpression = ErlangPsiImplUtil.getExpressionPrecedence(variableValue) >= 12;
+      return variable.replace(isMaxExpression ? variableValue : ErlangPsiImplUtil.wrapWithParentheses(variableValue));
+    }
 
     if (null != funExpression.getFunClauses()) return variable.replace(variableValue);
 
