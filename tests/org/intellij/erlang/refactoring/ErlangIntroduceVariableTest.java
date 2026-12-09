@@ -163,6 +163,14 @@ public class ErlangIntroduceVariableTest extends BasePlatformTestCase {
     myFixture.checkResultByFile(name + ".erl");
   }
 
+  public void testRefactoringOptionsInModalDialogs() {
+    String name = getTestName(true);
+    myFixture.configureByFile(name + ".erl");
+    myFixture.getEditor().getSettings().setVariableInplaceRenameEnabled(false);
+    new ErlangIntroduceVariableHandler(ALL).invoke(myFixture.getProject(), myFixture.getEditor(), myFixture.getFile(), null);
+    myFixture.checkResultByFile(name + "-after.erl");
+  }
+
   private void doTestWithChoice(String choice) {
     UiInterceptors.register(new ChooserInterceptor(null, choice));
     String name = getTestName(true);
