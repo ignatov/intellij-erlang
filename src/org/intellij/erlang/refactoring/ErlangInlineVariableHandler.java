@@ -120,7 +120,8 @@ public class ErlangInlineVariableHandler extends InlineActionHandler {
   private static boolean isStatement(PsiElement expression) {
     PsiElement parent = expression.getParent();
     return parent instanceof ErlangClauseBody || parent instanceof ErlangBeginEndBody ||
-           parent instanceof ErlangTryExpressionsClause || parent instanceof ErlangMaybeMatchExprs;
+           parent instanceof ErlangTryExpressionsClause || parent instanceof ErlangMaybeMatchExprs ||
+           parent instanceof ErlangMacrosBody;
   }
 
   private static boolean needsParentheses(PsiElement usage, ErlangExpression value) {
