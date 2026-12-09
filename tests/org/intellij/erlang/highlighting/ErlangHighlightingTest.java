@@ -130,6 +130,7 @@ public class ErlangHighlightingTest extends ErlangHighlightingTestBase {
   public void testIllegalPatternBinarySegmentListOp() { doTest(); }
   public void testIllegalPatternCatchClassMatch() { doTest(); }
   public void testIllegalPatternQuotedPredefinedMacro() { doTest(); }
+  public void testIllegalPatternBeamMacro() { doTest(); }
   public void testIllegalPatternNestedMapKey() { doTest(); }
   public void testIllegalPatternMapKeyRecordGuard() { doTest(); }
   public void testIllegalPatternGuardMatch() { doTest(); }
@@ -192,6 +193,7 @@ public class ErlangHighlightingTest extends ErlangHighlightingTestBase {
   public void testFunVarArityInConstantMacroArguments() { doTest(); }
   public void testFunVarArityInMacroArgumentsInTypes() { doTest(); }
   public void testFunVarArityInPredefinedMacroArguments() { doTest(); }
+  public void testFunVarArityInBeamMacroArguments() { doTest(); }
   public void test536()               { doTest("536.erl", "536.hrl"); }
   public void testExportPseudoFunctions() { doTest(); }
   public void testBasedIntegers()         { doTest(); }
@@ -330,8 +332,52 @@ public class ErlangHighlightingTest extends ErlangHighlightingTestBase {
     doTest();
   }
 
+  // issue 2127
+  public void testUnresolvedMacrosPredefinedUndef() {
+    enableUnresolvedMacroInspection();
+    doTest();
+  }
+
+  // epp keeps ?LINE, ?FUNCTION_NAME and ?FUNCTION_ARITY after an -undef of them
+  public void testUnresolvedMacrosPredefinedUndefCases() {
+    enableUnresolvedMacroInspection();
+    doTest();
+  }
+
+  public void testUnresolvedMacrosPredefinedUndefNotReported() {
+    enableUnresolvedMacroInspection();
+    doTest();
+  }
+
+  public void testUnresolvedMacrosPredefinedUndefHeader() {
+    enableUnresolvedMacroInspection();
+    doTest("UnresolvedMacrosPredefinedUndefHeader.erl", "UnresolvedMacrosPredefinedUndefHeader.hrl");
+  }
+
+  public void testUnresolvedMacrosPredefinedUndefBare() {
+    enableUnresolvedMacroInspection();
+    doTest();
+  }
+
+  public void testUnresolvedMacrosPredefinedUndefOff() {
+    ErlangMacroLayer.setModeForTests(ErlangMacroLayer.Mode.OFF, getTestRootDisposable());
+    enableUnresolvedMacroInspection();
+    doTest();
+  }
+
   // issue 1596
   public void testUnresolvedMacrosQuotedPredefined() {
+    enableUnresolvedMacroInspection();
+    doTest();
+  }
+
+  // issue 2131
+  public void testUnresolvedMacrosBeam() {
+    enableUnresolvedMacroInspection();
+    doTest();
+  }
+
+  public void testUnresolvedMacrosBeamBare() {
     enableUnresolvedMacroInspection();
     doTest();
   }

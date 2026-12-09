@@ -56,6 +56,8 @@ public class ErlangUnresolvedMacrosInspection extends ErlangInspectionBase {
   private static final Set<String> FEATURE_MACROS = Set.of("FEATURE_ENABLED", "FEATURE_AVAILABLE");
   // epp expands these predefined macros only when written unquoted: ?'FUNCTION_NAME' is an undefined macro
   private static final Set<String> UNQUOTED_ONLY_MACROS = Set.of("FUNCTION_NAME", "FUNCTION_ARITY");
+  // epp keeps these predefined macros after an -undef of them
+  private static final Set<String> KEPT_AFTER_UNDEF_MACROS = Set.of("LINE", "FUNCTION_NAME", "FUNCTION_ARITY");
 
   @NotNull
   @Override
@@ -75,6 +77,9 @@ public class ErlangUnresolvedMacrosInspection extends ErlangInspectionBase {
         String name = unquote(macrosName.getText());
         if (ErlangPsiImplUtil.KNOWN_MACROS.contains(name) &&
             (name.equals(macrosName.getText()) || !UNQUOTED_ONLY_MACROS.contains(name))) {
+          if (isPredefinedMacroUndefined(o.getReference(), ErlangPsiImplUtil.getNameIdentifier(macrosName), name)) {
+            registerProblem(holder, o, "Unresolved macros '?" + name + "'");
+          }
           return;
         }
 
@@ -82,6 +87,12 @@ public class ErlangUnresolvedMacrosInspection extends ErlangInspectionBase {
         if (FEATURE_MACROS.contains(name)) {
           PsiElement nameLeaf = ErlangPsiImplUtil.getNameIdentifier(macrosName);
           if (reference == null || ErlangMacroResolve.firstTarget(reference) == null) {
+            if (isBeforeFeatureMacros(o)) {
+              if (ErlangMacroResolve.isFeatureMacroMissing(nameLeaf, name)) {
+                registerProblem(holder, o, "Unresolved macros " + "'" + o.getText() + "'", new ErlangIntroduceMacroQuickFix());
+              }
+              return;
+            }
             checkFeatureArity(o, nameLeaf, name, null);
             return;
           }
@@ -110,6 +121,12 @@ public class ErlangUnresolvedMacrosInspection extends ErlangInspectionBase {
           TextRange range = TextRange.create(r.getRangeInElement().getStartOffset() - 1, r.getRangeInElement().getEndOffset());
           if (FEATURE_MACROS.contains(name)) {
             if (ErlangMacroResolve.firstTarget(bare) == null) {
+              if (isBeforeFeatureMacros(o)) {
+                if (ErlangMacroResolve.isFeatureMacroMissing(bare.getNameElement(), name)) {
+                  registerProblem(holder, o, "Unresolved macros '?" + name + "'", range, null);
+                }
+                continue;
+              }
               checkFeatureArity(o, bare.getNameElement(), name, range);
               continue;
             }
@@ -118,7 +135,12 @@ public class ErlangUnresolvedMacrosInspection extends ErlangInspectionBase {
               continue;
             }
           }
-          if (ErlangPsiImplUtil.KNOWN_MACROS.contains(name)) continue;
+          if (ErlangPsiImplUtil.KNOWN_MACROS.contains(name)) {
+            if (isPredefinedMacroUndefined(bare, bare.getNameElement(), name)) {
+              registerProblem(holder, o, "Unresolved macros '?" + name + "'", range, null);
+            }
+            continue;
+          }
           if (ErlangMacroResolve.firstTarget(bare) == null) {
             // the conditionals around the use itself: for a file host, the host has no enclosing form
             PsiElement use = bare.getNameElement();
@@ -170,6 +192,15 @@ public class ErlangUnresolvedMacrosInspection extends ErlangInspectionBase {
         if (message != null) registerProblem(holder, target, message, range, null);
       }
     };
+  }
+
+  /**
+   * Epp's "undefined macro" at a use of a predefined macro other than those epp keeps, that no -define resolves, after
+   * an -undef of the name (see {@link ErlangMacroResolve#isFeatureMacroUndefined}), with the macro layer on.
+   */
+  private static boolean isPredefinedMacroUndefined(@Nullable PsiReference reference, @NotNull PsiElement nameLeaf, @NotNull String name) {
+    return !KEPT_AFTER_UNDEF_MACROS.contains(name) && ErlangMacroLayer.isEnabled() &&
+           ErlangMacroResolve.firstTarget(reference) == null && ErlangMacroResolve.isFeatureMacroUndefined(nameLeaf, name);
   }
 
   /** The SDK release is known and has no predefined feature macros (OTP 24 or older): an own -define is the only one. */
