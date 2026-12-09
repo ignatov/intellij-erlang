@@ -74,6 +74,17 @@ public class ErlangRenameTest extends ErlangLightPlatformCodeInsightFixtureTestC
     testFunctionToExistingFunctionIsAConflict();
   }
 
+  public void testFunctionToExistingNameOfOtherArityIsNoConflict() {
+    myFixture.configureByText("a.erl", "-module(a).\n-export([foo/0, bar/1]).\nf<caret>oo() -> one.\nbar(X) -> X.\n");
+    myFixture.renameElementAtCaret("bar");
+    myFixture.checkResult("-module(a).\n-export([bar/0, bar/1]).\nbar() -> one.\nbar(X) -> X.\n");
+  }
+
+  public void testFunctionToExistingNameOfOtherArityIsNoConflictWithoutMacroLayer() {
+    ErlangMacroLayer.setModeForTests(ErlangMacroLayer.Mode.OFF, getTestRootDisposable());
+    testFunctionToExistingNameOfOtherArityIsNoConflict();
+  }
+
   public void testFunctionToExistingFunctionFromCallInOtherModuleIsAConflict() {
     myFixture.addFileToProject("a.erl", "-module(a).\n-export([foo/0, bar/0]).\nfoo() -> one.\nbar() -> two.\n");
     myFixture.configureByText("c.erl", "-module(c).\n-export([g/0]).\ng() -> {a:f<caret>oo(), a:bar()}.\n");

@@ -31,7 +31,8 @@ import java.util.*;
  * ({@link ErlangMacroLayerHeaderTarget}): the references are renamed, then the declaration token, in the real file
  * (for a header variable: every occurrence of the variable in that {@code -define} body). Nothing of a copy is
  * written. For a header, the references in every includer are found by the reference search (its use scope).</li>
- * <li>Conflicts: a header variable whose new name is already a variable of a function that uses the macro, in any
+ * <li>Conflicts: a function whose file already has a function of the new name and the same arity (with the layer
+ * off too); a header variable whose new name is already a variable of a function that uses the macro, in any
  * includer; a header function, record or type whose new name an includer already has; and a function called in a
  * header macro body that the macro's uses resolve to functions of other includers too (renaming the call in the
  * header would break them, leaving it would break this file).</li>
@@ -41,7 +42,7 @@ public class ErlangMacroLayerRenameProcessor extends RenamePsiElementProcessor {
   @Override
   public boolean canProcessElement(@NotNull PsiElement element) {
     return element instanceof ErlangMacroLayerHeaderTarget || ErlangMacroLayer.isNameMadeByMacro(element) ||
-           element instanceof ErlangFunction && ErlangMacroLayer.isEnabled();
+           element instanceof ErlangFunction;
   }
 
   /** The functions of the main tree that a made function name continues are renamed with it (their callers too). */
@@ -146,7 +147,8 @@ public class ErlangMacroLayerRenameProcessor extends RenamePsiElementProcessor {
                              @NotNull List<UsageInfo> result) {
     super.findCollisions(element, newName, allRenames, result);
     if (element instanceof ErlangFunction function) {
-      sharedHeaderBodyCalls(function, result);
+      sameNameAndArity(function, newName, allRenames, result);
+      if (ErlangMacroLayer.isEnabled()) sharedHeaderBodyCalls(function, result);
       return;
     }
     if (!(element instanceof ErlangMacroLayerHeaderTarget target)) return;
@@ -174,6 +176,17 @@ public class ErlangMacroLayerRenameProcessor extends RenamePsiElementProcessor {
         default -> {
         }
       }
+    }
+  }
+
+  /** The file of the function already has another function of the new name and the same arity. */
+  private static void sameNameAndArity(@NotNull ErlangFunction function, @NotNull String newName,
+                                       @NotNull Map<? extends PsiElement, String> allRenames, @NotNull List<UsageInfo> result) {
+    if (!(function.getContainingFile() instanceof ErlangFile file)) return;
+    String name = StringUtil.unquoteString(newName, '\'');
+    for (ErlangFunction f : file.getFunctions()) {
+      if (f == function || allRenames.containsKey(f) || f.getArity() != function.getArity() || !name.equals(f.getName())) continue;
+      result.add(collision(f, function, "Function " + name + "/" + f.getArity() + " already exists in " + file.getName()));
     }
   }
 
