@@ -96,10 +96,10 @@ public class ErlangMacrosReferenceImpl extends PsiReferenceBase<PsiElement> impl
     ErlangAttribute directive = ErlangMacroResolve.directiveOf(myNameElement);
     if (directive != null) return ErlangMacroResolve.directiveTargets(file, directive, myReferenceName).contains(definition);
     // A definition that epp may choose for this use's arity (any conditional branch)
-    List<ErlangMacrosDefinition> m = ErlangMacroResolve.matching(file, myReferenceName,
-                                                                 ErlangMacroResolve.arityAfter(ErlangPsiImplUtil.getNameIdentifier(myNameElement)),
-                                                                 myNameElement);
+    int arity = ErlangMacroResolve.arityAfter(ErlangPsiImplUtil.getNameIdentifier(myNameElement));
+    List<ErlangMacrosDefinition> m = ErlangMacroResolve.matching(file, myReferenceName, arity, myNameElement);
     if (!m.isEmpty()) return m.contains(definition);
+    if (ErlangMacroResolve.isPredefinedFeatureUse(file, myReferenceName, arity, myNameElement)) return false;
     // Not a definition of the same name in an unrelated file (a header may use a macro only its includers define)
     return ErlangMacroResolve.isVisibleOrUnknown(file, definition);
   }

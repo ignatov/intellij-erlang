@@ -19,6 +19,10 @@ package org.intellij.erlang.highlighting;
 import com.intellij.openapi.projectRoots.Sdk;
 import com.intellij.testFramework.LightProjectDescriptor;
 import com.intellij.testFramework.fixtures.DefaultLightProjectDescriptor;
+import com.intellij.psi.PsiReference;
+import com.intellij.psi.util.PsiTreeUtil;
+import org.intellij.erlang.psi.ErlangFile;
+import org.intellij.erlang.psi.ErlangMacros;
 import org.intellij.erlang.macrolayer.ErlangMacroLayer;
 import org.intellij.erlang.sdk.ErlangSdkRelease;
 import org.intellij.erlang.sdk.ErlangSdkType;
@@ -86,5 +90,21 @@ public class Erlang18HighlightingTest extends ErlangHighlightingTestBase {
     ErlangMacroLayer.setModeForTests(ErlangMacroLayer.Mode.OFF, getTestRootDisposable());
     enableUnresolvedMacroInspection();
     doTest();
+  }
+
+  // issue 2051: OTP 24 and older have no predefined FEATURE_ENABLED(F), so the own -define is still the target
+  public void testFeatureMacroOneArgumentResolvesBefore25() {
+    ErlangMacroLayer.setModeForTests(ErlangMacroLayer.Mode.LAYER, getTestRootDisposable());
+    ErlangFile file = (ErlangFile) myFixture.configureByText(
+      "a.erl",
+      "-module(a).\n" +
+      "-export([f/0]).\n" +
+      "-define(FEATURE_ENABLED(A, B), {A, B}).\n" +
+      "f() -> ?FEATURE_ENABLED(maybe_expr).\n");
+    ErlangMacros use = PsiTreeUtil.findChildOfType(file, ErlangMacros.class);
+    assertNotNull(use);
+    PsiReference ref = use.getReference();
+    assertNotNull(ref);
+    assertEquals(file.getMacroses().get(0), ref.resolve());
   }
 }

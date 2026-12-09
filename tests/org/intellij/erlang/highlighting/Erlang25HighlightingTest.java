@@ -23,7 +23,18 @@ import com.intellij.testFramework.LightProjectDescriptor;
 import com.intellij.testFramework.fixtures.DefaultLightProjectDescriptor;
 import org.intellij.erlang.inspection.ErlangIllegalGuardInspection;
 import org.intellij.erlang.inspection.ErlangIllegalPatternInspection;
+import com.intellij.psi.PsiElement;
+import com.intellij.psi.PsiPolyVariantReference;
+import com.intellij.psi.PsiReference;
+import com.intellij.usageView.UsageInfo;
+import org.intellij.erlang.psi.ErlangFile;
+import org.intellij.erlang.psi.ErlangMacros;
+import org.intellij.erlang.psi.ErlangMacrosDefinition;
+import org.intellij.erlang.psi.impl.ErlangBareMacroReference;
 import org.intellij.erlang.macrolayer.ErlangMacroLayer;
+import java.util.List;
+import java.util.Collection;
+import java.util.Arrays;
 import org.intellij.erlang.sdk.ErlangSdkRelease;
 import org.intellij.erlang.sdk.ErlangSdkType;
 
@@ -532,6 +543,86 @@ public class Erlang25HighlightingTest extends ErlangHighlightingTestBase {
     ErlangMacroLayer.setModeForTests(ErlangMacroLayer.Mode.LAYER, getTestRootDisposable());
     enableUnresolvedMacroInspection();
     doTest("UnresolvedMacrosFeatureNestedHeaderUndef.erl", "UnresolvedMacrosFeatureNestedHeaderUndef.hrl", "UnresolvedMacrosFeatureNestedHeaderUndef2.hrl");
+  }
+
+  // issue 2051: predefined ?FEATURE_ENABLED(F) and ?FEATURE_AVAILABLE(F) must not resolve to an own -define of another arity
+  public void testFeatureMacroOneArgumentGoesToNoOwnDefinitionOfOtherArity() {
+    ErlangMacroLayer.setModeForTests(ErlangMacroLayer.Mode.LAYER, getTestRootDisposable());
+    ErlangFile file = (ErlangFile) myFixture.configureByText(
+      "a.erl",
+      "-module(a).\n" +
+      "-export([f/0, g/0, h/0]).\n" +
+      "-define(FEATURE_ENABLED(A, B), {A, B}).\n" +
+      "-define(FEATURE_AVAILABLE, true).\n" +
+      "f() -> {?FEATURE_ENABLED(maybe_expr), ?FEATURE_ENABLED(a, b)}.\n" +
+      "g() -> {?FEATURE_AVAILABLE(maybe_expr), ?FEATURE_AVAILABLE}.\n" +
+      "h() -> is_boolean ?FEATURE_ENABLED(maybe_expr).\n");
+    List<ErlangMacros> uses = List.copyOf(PsiTreeUtil.findChildrenOfType(file, ErlangMacros.class));
+    assertEquals(4, uses.size());
+    // ?FEATURE_ENABLED(maybe_expr): served by predefined macro, no target
+    PsiReference enabledOne = uses.get(0).getReference();
+    assertNotNull(enabledOne);
+    assertNull(enabledOne.resolve());
+    assertEquals(0, ((PsiPolyVariantReference) enabledOne).multiResolve(false).length);
+    // ?FEATURE_ENABLED(a, b): resolves to own 2-arity definition
+    PsiReference enabledTwo = uses.get(1).getReference();
+    assertNotNull(enabledTwo);
+    assertInstanceOf(enabledTwo.resolve(), ErlangMacrosDefinition.class);
+    // ?FEATURE_AVAILABLE(maybe_expr): served by predefined macro, not own parameterless -define
+    PsiReference availOne = uses.get(2).getReference();
+    assertNotNull(availOne);
+    assertNull(availOne.resolve());
+    assertEquals(0, ((PsiPolyVariantReference) availOne).multiResolve(false).length);
+    // ?FEATURE_AVAILABLE: resolves to own parameterless definition
+    PsiReference availZero = uses.get(3).getReference();
+    assertNotNull(availZero);
+    assertInstanceOf(availZero.resolve(), ErlangMacrosDefinition.class);
+    // bare-token ?FEATURE_ENABLED(maybe_expr): also no target
+    PsiReference[] bareRefs = PsiTreeUtil.findChildrenOfType(file, PsiElement.class).stream()
+      .flatMap(e -> Arrays.stream(ErlangBareMacroReference.find(e)))
+      .toArray(PsiReference[]::new);
+    assertEquals(1, bareRefs.length);
+    assertNull(bareRefs[0].resolve());
+    assertEquals(0, ((PsiPolyVariantReference) bareRefs[0]).multiResolve(false).length);
+  }
+
+  // issue 2051: find usages of an own -define of another arity must not include predefined ?FEATURE_ENABLED(F) / ?FEATURE_AVAILABLE(F)
+  public void testFeatureMacroOneArgumentIsNoUsageOfOwnDefinitionOfOtherArity() {
+    ErlangMacroLayer.setModeForTests(ErlangMacroLayer.Mode.LAYER, getTestRootDisposable());
+    ErlangFile file = (ErlangFile) myFixture.configureByText(
+      "a.erl",
+      "-module(a).\n" +
+      "-export([f/0, g/0]).\n" +
+      "-define(FEATURE_ENABLED(A, B), {A, B}).\n" +
+      "-define(FEATURE_AVAILABLE, true).\n" +
+      "f() -> {?FEATURE_ENABLED(maybe_expr), ?FEATURE_ENABLED(a, b)}.\n" +
+      "g() -> {?FEATURE_AVAILABLE(maybe_expr), ?FEATURE_AVAILABLE}.\n");
+    List<ErlangMacrosDefinition> defs = file.getMacroses();
+    assertEquals(2, defs.size());
+    Collection<UsageInfo> enabledUsages = myFixture.findUsages(defs.get(0));
+    assertEquals(1, enabledUsages.size());
+    assertTrue(enabledUsages.iterator().next().getElement().getParent().getParent().getText().contains("a, b"));
+    Collection<UsageInfo> availUsages = myFixture.findUsages(defs.get(1));
+    assertEquals(1, availUsages.size());
+    assertFalse(availUsages.iterator().next().getElement().getParent().getText().contains("maybe_expr"));
+  }
+
+  // issue 2051: after -undef(FEATURE_ENABLED), the predefined macro is gone so own parameterless -define matches
+  public void testFeatureMacroOneArgumentAfterUndefResolvesToOwnDefine() {
+    ErlangMacroLayer.setModeForTests(ErlangMacroLayer.Mode.LAYER, getTestRootDisposable());
+    ErlangFile file = (ErlangFile) myFixture.configureByText(
+      "a.erl",
+      "-module(a).\n" +
+      "-export([f/0, true/1]).\n" +
+      "-undef(FEATURE_ENABLED).\n" +
+      "-define(FEATURE_ENABLED, true).\n" +
+      "f() -> ?FEATURE_ENABLED(maybe_expr).\n" +
+      "true(_) -> ok.\n");
+    ErlangMacros use = PsiTreeUtil.findChildOfType(file, ErlangMacros.class);
+    assertNotNull(use);
+    PsiReference ref = use.getReference();
+    assertNotNull(ref);
+    assertEquals(file.getMacroses().get(0), ref.resolve());
   }
 
   // issue 1506
