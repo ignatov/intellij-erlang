@@ -319,6 +319,10 @@ public class ErlangCompletionTest extends ErlangCompletionTestBase {
         bar(A)-> ?<caret>""", "foo", "buz");
   }
 
+  public void testPredefinedBeamMacro() {
+    doTestInclude("bar() -> ?<caret>", "BEAM", "MACHINE");
+  }
+
   public void testTypesInRecords() {
     doTestInclude(
       """
