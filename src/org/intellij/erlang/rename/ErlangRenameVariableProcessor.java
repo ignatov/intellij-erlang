@@ -36,7 +36,10 @@ import org.intellij.erlang.macrolayer.ErlangMacroLayer;
 import org.intellij.erlang.console.ErlangConsoleView;
 import org.intellij.erlang.psi.ErlangFile;
 import org.intellij.erlang.psi.ErlangFunction;
+import org.intellij.erlang.psi.ErlangIfClause;
 import org.intellij.erlang.psi.ErlangQVar;
+import org.intellij.erlang.psi.ErlangTryClause;
+import org.intellij.erlang.psi.ErlangTypeSig;
 import org.intellij.erlang.psi.impl.ErlangElementFactory;
 import org.intellij.erlang.psi.impl.ErlangVariableReferenceImpl;
 import org.jetbrains.annotations.NotNull;
@@ -104,7 +107,8 @@ public class ErlangRenameVariableProcessor extends RenamePsiElementProcessor {
   private static void existingVariableCollisions(@NotNull ErlangQVar var, @NotNull String newName, @NotNull List<UsageInfo> result) {
     String oldName = var.getText();
     PsiFile file = var.getContainingFile();
-    if (newName.equals(oldName) || !(file instanceof ErlangFile) || ErlangConsoleView.isConsoleVariable(var)) return;
+    // _ never binds, so a rename to it merges nothing
+    if (newName.equals(oldName) || newName.equals("_") || !(file instanceof ErlangFile) || ErlangConsoleView.isConsoleVariable(var)) return;
     PsiElement form = var;
     while (form.getParent() != null && !(form.getParent() instanceof PsiFile)) form = form.getParent();
     TreeSet<Integer> renamed = new TreeSet<>();
@@ -137,11 +141,14 @@ public class ErlangRenameVariableProcessor extends RenamePsiElementProcessor {
 
     Set<ErlangQVar> merged = new LinkedHashSet<>();
     for (ErlangQVar r : renamedInCopy) {
-      for (PsiElement target : resolveOnMaster(r)) ContainerUtil.addIfNotNull(merged, existingInCopy.get(target));
+      for (PsiElement target : resolveOnMaster(r)) {
+        ErlangQVar v = existingInCopy.get(target);
+        if (v != null && !inSiblingClauses(r, target)) merged.add(v);
+      }
     }
     for (Map.Entry<ErlangQVar, ErlangQVar> e : existingInCopy.entrySet()) {
       for (PsiElement target : resolveOnMaster(e.getKey())) {
-        if (renamedInCopy.contains(target)) merged.add(e.getValue());
+        if (renamedInCopy.contains(target) && !inSiblingClauses(e.getKey(), target)) merged.add(e.getValue());
       }
     }
     if (merged.isEmpty()) return;
@@ -149,6 +156,26 @@ public class ErlangRenameVariableProcessor extends RenamePsiElementProcessor {
     String place = function == null ? "" : " in " + function.getName() + "/" + function.getArity();
     ErlangQVar first = merged.iterator().next();
     result.add(ErlangMacroLayerRenameProcessor.collision(first, var, "Variable " + newName + " already exists" + place));
+  }
+
+  /**
+   * The two variables lie in different clauses of one if, of the catch of one try, or of one overloaded spec: the resolver
+   * lets them see each other, but they never bind the same variable.
+   */
+  private static boolean inSiblingClauses(@NotNull PsiElement a, @NotNull PsiElement b) {
+    PsiElement common = PsiTreeUtil.findCommonParent(a, b);
+    if (common == null) return false;
+    PsiElement clauseA = outermostClauseBelow(a, common);
+    PsiElement clauseB = outermostClauseBelow(b, common);
+    return clauseA != null && clauseB != null && clauseA != clauseB && clauseA.getParent() == clauseB.getParent();
+  }
+
+  private static @Nullable PsiElement outermostClauseBelow(@NotNull PsiElement e, @NotNull PsiElement ancestor) {
+    PsiElement clause = null;
+    for (PsiElement p = e; p != null && p != ancestor; p = p.getParent()) {
+      if (p instanceof ErlangIfClause || p instanceof ErlangTryClause || p instanceof ErlangTypeSig) clause = p;
+    }
+    return clause;
   }
 
   private static @Nullable ErlangQVar qVarAt(@NotNull PsiFile file, int offset) {

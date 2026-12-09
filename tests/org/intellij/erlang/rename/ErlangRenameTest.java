@@ -177,6 +177,36 @@ public class ErlangRenameTest extends ErlangLightPlatformCodeInsightFixtureTestC
                      "f(X) -> case X of 1 -> B = 1, B; _ -> B = 2, B end.\n");
   }
 
+  // issue 2154: _ never binds, so renaming to it merges nothing
+  public void testVariableToUnderscoreInHead() {
+    doNoConflictTest("f(<caret>A, _) -> ok.\n", "_", "f(_, _) -> ok.\n");
+  }
+
+  public void testVariableToUnderscoreInBody() {
+    doNoConflictTest("f() -> <caret>A = g(), _ = h(), ok.\n", "_", "f() -> _ = g(), _ = h(), ok.\n");
+  }
+
+  // issue 2154: a variable of another if clause, catch clause or spec clause is another variable
+  public void testVariableToNameOfOtherIfClause() {
+    doNoConflictTest("f(X) -> if X -> <caret>A = 1, A; true -> B = 2, B end.\n", "B",
+                     "f(X) -> if X -> B = 1, B; true -> B = 2, B end.\n");
+  }
+
+  public void testVariableToNameOfOtherCatchClause() {
+    doNoConflictTest("f(X) -> try X of 1 -> ok catch <caret>A -> A; B -> B end.\n", "B",
+                     "f(X) -> try X of 1 -> ok catch B -> B; B -> B end.\n");
+  }
+
+  public void testVariableToNameOfOtherClassCatchClause() {
+    doNoConflictTest("f(X) -> try X of 1 -> ok catch error:<caret>A -> A; throw:B -> B end.\n", "B",
+                     "f(X) -> try X of 1 -> ok catch error:B -> B; throw:B -> B end.\n");
+  }
+
+  public void testTypeVariableToNameOfOtherSpecClause() {
+    doNoConflictTest("-spec f(<caret>A) -> A when A :: integer(); (B) -> B when B :: atom().\n", "B",
+                     "-spec f(B) -> B when B :: integer(); (B) -> B when B :: atom().\n");
+  }
+
   private void doConflictTest(String function, String newName, String conflict) {
     String text = "-module(a).\n" + function;
     myFixture.configureByText("a.erl", text);
