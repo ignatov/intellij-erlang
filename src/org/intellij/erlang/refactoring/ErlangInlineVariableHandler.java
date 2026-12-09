@@ -70,6 +70,11 @@ public class ErlangInlineVariableHandler extends InlineActionHandler {
       return;
     }
 
+    if (ErlangPsiImplUtil.inArgumentDefinition(assignment) || ErlangPsiImplUtil.inLeftPartOfAssignment(assignment)) {
+      CommonRefactoringUtil.showErrorHint(project, editor, "Cannot perform 'inline variable': variable is bound in a pattern.", REFACTORING_NAME, HelpID.INLINE_VARIABLE);
+      return;
+    }
+
     WriteCommandAction.writeCommandAction(project, element.getContainingFile())
       .withName("Inline variable")
       .run(() -> {
@@ -98,6 +103,11 @@ public class ErlangInlineVariableHandler extends InlineActionHandler {
           }
         }
 
+        if (!isStatement(assignment)) {
+          CodeEditUtil.markToReformat(assignment.replace(((ErlangAssignmentExpression) assignment).getRight()).getNode(), true);
+          return;
+        }
+
         PsiElement comma = PsiTreeUtil.getNextSiblingOfType(assignment, LeafPsiElement.class);
         if (comma != null && comma.getNode().getElementType() == ErlangTypes.ERL_COMMA) {
           comma.delete();
@@ -105,6 +115,12 @@ public class ErlangInlineVariableHandler extends InlineActionHandler {
 
         assignment.delete();
       });
+  }
+
+  private static boolean isStatement(PsiElement expression) {
+    PsiElement parent = expression.getParent();
+    return parent instanceof ErlangClauseBody || parent instanceof ErlangBeginEndBody ||
+           parent instanceof ErlangTryExpressionsClause || parent instanceof ErlangMaybeMatchExprs;
   }
 
   private static boolean needsParentheses(PsiElement usage, ErlangExpression value) {
