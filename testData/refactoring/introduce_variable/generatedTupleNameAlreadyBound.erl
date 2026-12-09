@@ -1,0 +1,1 @@
+f(Tuple) -> {Tuple, <selection>{a, b}</selection>}.

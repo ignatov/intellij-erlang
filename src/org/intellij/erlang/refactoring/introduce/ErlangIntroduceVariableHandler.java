@@ -49,8 +49,10 @@ import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Set;
 
 public class ErlangIntroduceVariableHandler implements RefactoringActionHandler {
   private final static Logger LOG = Logger.getInstance(ErlangIntroduceVariableHandler.class);
@@ -188,7 +190,7 @@ public class ErlangIntroduceVariableHandler implements RefactoringActionHandler 
                                            @NotNull List<PsiElement> occurrences) {
     VariableTextBuilder builder = new VariableTextBuilder();
     expression.accept(builder);
-    String newName = builder.result();
+    String newName = uniqueName(builder.result(), expression);
     ErlangExpression initializer = ErlangPsiImplUtil.getNotParenthesizedExpression(expression);
     String newText = initializer != null ? newName + " = " + initializer.getText() : null;
     Project project = expression.getProject();
@@ -216,6 +218,21 @@ public class ErlangIntroduceVariableHandler implements RefactoringActionHandler 
     declaration = CodeInsightUtilCore.forcePsiPostprocessAndRestoreElement(declaration);
 
     return declaration;
+  }
+
+  @NotNull
+  private static String uniqueName(@NotNull String name, @NotNull ErlangExpression expression) {
+    PsiElement scope = PsiTreeUtil.getParentOfType(expression, ErlangFunctionClause.class);
+    if (scope == null) scope = expression.getContainingFile();
+    Set<String> usedNames = new HashSet<>();
+    for (ErlangQVar variable : PsiTreeUtil.findChildrenOfType(scope, ErlangQVar.class)) {
+      usedNames.add(variable.getName());
+    }
+    String result = name;
+    for (int i = 1; usedNames.contains(result); i++) {
+      result = name + i;
+    }
+    return result;
   }
 
   private static void modifyDeclaration(@NotNull PsiElement declaration) {

@@ -95,6 +95,14 @@ public class ErlangIntroduceVariableTest extends BasePlatformTestCase {
                 text.contains("N = 10"));
   }
 
+  public void testGeneratedListNameAlreadyBound()           { doTest(); }
+  public void testGeneratedTupleNameAlreadyBound()          { doTest(); }
+  public void testGeneratedStrNameAlreadyBound()            { doTest(); }
+  public void testGeneratedFloatNameAlreadyBound()          { doTest(); }
+  public void testGeneratedCallNameAlreadyBound()           { doTest(); }
+  public void testGeneratedNameBoundLater()                 { doTest(); }
+  public void testGeneratedNameWithSuffixAlreadyBound()     { doTest(); }
+
   public void testExpressionUsingGeneratorVariableInFilter() { doTestRefused(); }
   public void testExpressionUsingBinaryGeneratorVariable()   { doTestRefused(); }
   public void testExpressionUsingVariableBoundInSameStatement(){ doTestRefused(); }

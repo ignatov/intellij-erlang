@@ -1,0 +1,1 @@
+f(N, N1) -> N + N1 * <selection>10</selection>.

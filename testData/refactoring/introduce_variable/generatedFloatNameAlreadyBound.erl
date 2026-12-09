@@ -1,0 +1,1 @@
+f(F) -> F * <selection>1.5</selection>.
