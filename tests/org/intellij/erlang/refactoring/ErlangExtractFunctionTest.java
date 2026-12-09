@@ -45,6 +45,8 @@ public class ErlangExtractFunctionTest extends ErlangLightPlatformCodeInsightFix
   public void testSelectionOfLeadingWhitespace()     { doTestCannotPerform(); }
   public void testSelectionInLeftPartOfAssignment()  { doTestCannotPerform(); }
   public void testSelectionStartsInsideExpression()  { doTestCannotPerform(); }
+  public void testSelectionInFunctionClauseGuard()   { doTestCannotPerform(); }
+  public void testSelectionInClauseHeadPattern()     { doTestCannotPerform(); }
 
   public void testReadOnlyFile() throws Exception {
     myFixture.configureByText("readOnly.erl", "foo() ->\n    <selection>ok</selection>,\n    not.\n");
