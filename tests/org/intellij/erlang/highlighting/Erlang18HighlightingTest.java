@@ -66,4 +66,25 @@ public class Erlang18HighlightingTest extends ErlangHighlightingTestBase {
     enableUnresolvedMacroInspection();
     doTest();
   }
+
+  // issue 2128: the bare-token use, FEATURE_AVAILABLE and any arity are undefined too; not in -define bodies or conditionals
+  public void testUnresolvedMacrosFeatureNoDefineCasesBefore25() {
+    ErlangMacroLayer.setModeForTests(ErlangMacroLayer.Mode.LAYER, getTestRootDisposable());
+    enableUnresolvedMacroInspection();
+    doTest();
+  }
+
+  // issue 2128: a use guarded by -ifdef of the name is not reported
+  public void testUnresolvedMacrosFeatureNoDefineIfdefBefore25() {
+    ErlangMacroLayer.setModeForTests(ErlangMacroLayer.Mode.LAYER, getTestRootDisposable());
+    enableUnresolvedMacroInspection();
+    doTest();
+  }
+
+  // issue 2128: with the macro layer off, epp's checks of feature macros are not made
+  public void testUnresolvedMacrosFeatureNoDefineOffBefore25() {
+    ErlangMacroLayer.setModeForTests(ErlangMacroLayer.Mode.OFF, getTestRootDisposable());
+    enableUnresolvedMacroInspection();
+    doTest();
+  }
 }
