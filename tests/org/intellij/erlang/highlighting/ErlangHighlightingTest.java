@@ -330,6 +330,12 @@ public class ErlangHighlightingTest extends ErlangHighlightingTestBase {
     doTest();
   }
 
+  // issue 2127: expected to fail, the inspection skips predefined macros without looking at an -undef of them
+  public void testUnresolvedMacrosPredefinedUndef() {
+    enableUnresolvedMacroInspection();
+    doTest();
+  }
+
   // issue 1596
   public void testUnresolvedMacrosQuotedPredefined() {
     enableUnresolvedMacroInspection();
