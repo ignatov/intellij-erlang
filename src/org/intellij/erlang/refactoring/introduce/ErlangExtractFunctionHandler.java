@@ -74,7 +74,7 @@ public class ErlangExtractFunctionHandler implements RefactoringActionHandler {
 
       List<ErlangExpression> selection = getSelectedExpressions(pair.first, pair.second);
 
-      if (selection.isEmpty()) {
+      if (selection.isEmpty() || !isInFunctionBody(selection.getFirst())) {
         showCannotPerformError(project, editor);
       }
       else {
@@ -88,7 +88,7 @@ public class ErlangExtractFunctionHandler implements RefactoringActionHandler {
                                              public boolean checkContext(@NotNull PsiFile file,
                                                                          @NotNull Editor editor,
                                                                          @Nullable PsiElement element) {
-                                               boolean ok = PsiTreeUtil.getParentOfType(element, ErlangClauseBody.class) != null;
+                                               boolean ok = isInFunctionBody(element);
                                                if (!ok) {
                                                  showCannotPerformError(project, editor);
                                                }
@@ -103,6 +103,11 @@ public class ErlangExtractFunctionHandler implements RefactoringActionHandler {
                                            });
     }
     selectionModel.removeSelection();
+  }
+
+  private static boolean isInFunctionBody(@Nullable PsiElement element) {
+    ErlangClauseBody body = PsiTreeUtil.getParentOfType(element, ErlangClauseBody.class);
+    return body != null && PsiTreeUtil.getParentOfType(body, ErlangFunction.class) != null;
   }
 
   @NotNull
