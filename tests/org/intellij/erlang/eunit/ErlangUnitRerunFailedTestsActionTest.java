@@ -16,16 +16,32 @@
 
 package org.intellij.erlang.eunit;
 
+import com.intellij.execution.Executor;
 import com.intellij.execution.configuration.EnvironmentVariablesData;
 import com.intellij.execution.configurations.GeneralCommandLine;
+import com.intellij.execution.configurations.ModuleRunProfile;
+import com.intellij.execution.configurations.RunProfileState;
+import com.intellij.execution.configurations.WrappingRunConfiguration;
+import com.intellij.execution.executors.DefaultRunExecutor;
+import com.intellij.execution.runners.ExecutionEnvironment;
+import com.intellij.execution.runners.ExecutionEnvironmentBuilder;
+import com.intellij.execution.testframework.Filter;
+import com.intellij.execution.testframework.TestConsoleProperties;
+import com.intellij.execution.testframework.TestFrameworkRunningModel;
 import com.intellij.execution.testframework.sm.runner.SMTestProxy;
 import com.intellij.notification.Notification;
 import com.intellij.notification.Notifications;
+import com.intellij.openapi.ui.ComponentContainer;
+import com.intellij.openapi.util.Disposer;
+import com.intellij.psi.search.GlobalSearchScope;
 import com.intellij.testFramework.PlatformTestUtil;
 import com.intellij.testFramework.fixtures.BasePlatformTestCase;
+import org.intellij.erlang.psi.ErlangFunction;
 import org.jetbrains.annotations.NotNull;
 
+import javax.swing.*;
 import java.io.File;
+import java.lang.reflect.Proxy;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -148,6 +164,162 @@ public class ErlangUnitRerunFailedTestsActionTest extends BasePlatformTestCase {
 
     assertEquals("[{\"module 'q_tests'\", [{generator, fun q_tests:'quo-ted_test_'/0}, fun q_tests:plain_test/0]}]",
                  new ErlangUnitRunningState(null, getModule(), rerun).getEntryPoint().getArgsList().get(0));
+  }
+
+  public void testFilterAcceptsFailedAndInterruptedTestsOnly() {
+    Filter filter = createAction().getFilter(getProject(), GlobalSearchScope.allScope(getProject()));
+
+    SMTestProxy passed = startedTest("passed");
+    passed.setFinished();
+    SMTestProxy failed = startedTest("failed");
+    failed.setTestFailed("assertion failed", null, false);
+    SMTestProxy error = startedTest("error");
+    error.setTestFailed("badarg", null, true);
+    SMTestProxy ignored = startedTest("ignored");
+    ignored.setTestIgnored("skipped", null);
+    SMTestProxy terminated = startedTest("terminated");
+    terminated.setTerminated();
+
+    assertFalse(filter.shouldAccept(passed));
+    assertTrue(filter.shouldAccept(failed));
+    assertTrue(filter.shouldAccept(error));
+    assertFalse(filter.shouldAccept(ignored));
+    assertTrue(filter.shouldAccept(terminated));
+  }
+
+  public void testRunProfileWithoutModelIsNull() {
+    assertNull(createAction().getRunProfile(createEnvironment(createModuleConfiguration())));
+  }
+
+  public void testRunProfileWithNothingToRerunIsNull() {
+    configureFixtureModule();
+    ErlangUnitRunConfiguration configuration = createModuleConfiguration();
+    ErlangUnitRerunFailedTestsAction action = createAction();
+    SMTestProxy instantiated = failedTest("-inst_a/1-fun-1-", "q_tests:-inst_a/1-fun-1-:6");
+    instantiated.setStarted();
+    instantiated.setTestFailed("badmatch", null, false);
+    action.setModel(createModel(configuration, suiteOf(instantiated)));
+
+    List<Notification> notifications = collectNotifications();
+    assertNull(action.getRunProfile(createEnvironment(configuration)));
+    assertNotification(notifications, "Failed tests cannot be rerun", "-inst_a/1-fun-1-");
+  }
+
+  public void testRunProfileRerunsFailedTestsOfModel() throws Exception {
+    configureFixtureModule();
+    ErlangUnitRunConfiguration configuration = createModuleConfiguration();
+    ErlangUnitRerunFailedTestsAction action = createAction();
+    SMTestProxy failed = failedTest("plain_test", "q_tests:plain_test:-1");
+    failed.setStarted();
+    failed.setTestFailed("badmatch", null, false);
+    SMTestProxy passed = failedTest("-quo-ted_test_/0-fun-1-", "q_tests:-quo-ted_test_/0-fun-1-:7");
+    passed.setStarted();
+    passed.setFinished();
+    action.setModel(createModel(configuration, suiteOf(failed, passed)));
+    ExecutionEnvironment environment = createEnvironment(configuration);
+
+    ModuleRunProfile profile = action.getRunProfile(environment);
+
+    assertNotNull(profile);
+    assertSame(configuration, assertInstanceOf(profile, WrappingRunConfiguration.class).getPeer());
+    assertSameElements(profile.getModules(), getModule());
+    RunProfileState state = profile.getState(DefaultRunExecutor.getRunExecutorInstance(), environment);
+    assertInstanceOf(state, ErlangUnitRunningState.class);
+    ErlangUnitRunningState runningState = (ErlangUnitRunningState)state;
+    assertSame(getModule(), runningState.getModule());
+    assertEquals("[{\"module 'q_tests'\", [fun q_tests:plain_test/0]}]",
+                 runningState.getEntryPoint().getArgsList().get(0));
+  }
+
+  public void testFailedTestsOfOneFunctionRerunItOnce() {
+    configureFixtureModule();
+
+    List<String> testsNotRerun = new ArrayList<>();
+    List<ErlangFunction> functions = ErlangUnitRerunFailedTestsAction.findTestFunctionsToRerun(getProject(), List.of(
+      failedTest("plain_test", "q_tests:plain_test:-1"),
+      failedTest("-quo-ted_test_/0-fun-1-", "q_tests:-quo-ted_test_/0-fun-1-:7"),
+      failedTest("plain_test", "q_tests:plain_test:-1")), testsNotRerun);
+
+    assertEquals(List.of("plain_test", "quo-ted_test_"), functions.stream().map(ErlangFunction::getName).toList());
+    assertEmpty(testsNotRerun);
+  }
+
+  public void testNotifyWithoutTestNames() {
+    List<Notification> notifications = collectNotifications();
+    ErlangUnitRerunFailedTestsAction.notifyTestsNotRerun(getProject(), List.of(), true);
+
+    assertNotification(notifications, "Failed tests cannot be rerun", "");
+    assertEquals("No test or generator function was found for the failed tests.", notifications.get(0).getContent());
+  }
+
+  public void testNotifyShowsFirstThreeTestNames() {
+    List<Notification> notifications = collectNotifications();
+    ErlangUnitRerunFailedTestsAction.notifyTestsNotRerun(getProject(), List.of("<a>", "b", "c", "d", "e"), false);
+
+    assertNotification(notifications, "Some failed tests cannot be rerun", "");
+    assertEquals("No test or generator function was found for &lt;a&gt;, b, c and 2 more.",
+                 notifications.get(0).getContent());
+  }
+
+  private ErlangUnitRerunFailedTestsAction createAction() {
+    return new ErlangUnitRerunFailedTestsAction(new ComponentContainer() {
+      private final JPanel myPanel = new JPanel();
+
+      @Override
+      public @NotNull JComponent getComponent() {
+        return myPanel;
+      }
+
+      @Override
+      public JComponent getPreferredFocusableComponent() {
+        return myPanel;
+      }
+
+      @Override
+      public void dispose() {
+      }
+    });
+  }
+
+  private ErlangUnitRunConfiguration createModuleConfiguration() {
+    ErlangUnitRunConfiguration configuration =
+      new ErlangUnitRunConfiguration(getProject(), "eunit", ErlangUnitRunConfigurationType.getInstance());
+    configuration.setModule(getModule());
+    return configuration;
+  }
+
+  private ExecutionEnvironment createEnvironment(ErlangUnitRunConfiguration configuration) {
+    return new ExecutionEnvironmentBuilder(getProject(), DefaultRunExecutor.getRunExecutorInstance())
+      .runProfile(configuration)
+      .build();
+  }
+
+  private TestFrameworkRunningModel createModel(ErlangUnitRunConfiguration configuration, SMTestProxy root) {
+    Executor executor = DefaultRunExecutor.getRunExecutorInstance();
+    TestConsoleProperties properties = new ErlangTestConsoleProperties(configuration, executor);
+    Disposer.register(getTestRootDisposable(), properties);
+    return (TestFrameworkRunningModel)Proxy.newProxyInstance(
+      getClass().getClassLoader(), new Class<?>[]{TestFrameworkRunningModel.class}, (proxy, method, args) -> switch (method.getName()) {
+        case "getProperties" -> properties;
+        case "getRoot" -> root;
+        case "isRunning", "hasTestSuites" -> false;
+        default -> null;
+      });
+  }
+
+  private static SMTestProxy suiteOf(SMTestProxy... tests) {
+    SMTestProxy suite = new SMTestProxy("q_tests", true, ErlangUnitRunConfigurationType.PROTOCOL + "://q_tests");
+    suite.setLocator(ErlangTestLocationProvider.INSTANCE);
+    for (SMTestProxy test : tests) {
+      suite.addChild(test);
+    }
+    return suite;
+  }
+
+  private static SMTestProxy startedTest(String name) {
+    SMTestProxy proxy = new SMTestProxy(name, false, null);
+    proxy.setStarted();
+    return proxy;
   }
 
   private void configureFixtureModule() {
