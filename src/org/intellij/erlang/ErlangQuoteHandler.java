@@ -39,4 +39,23 @@ public class ErlangQuoteHandler extends SimpleTokenSetQuoteHandler {
 
     return super.isOpeningQuote(iterator, offset);
   }
+
+  @Override
+  public boolean isClosingQuote(HighlighterIterator iterator, int offset) {
+    if (iterator.getTokenType() == ErlangTypes.ERL_SIGIL_STRING) {
+      return offset == iterator.getEnd() - 1;
+    }
+    return super.isClosingQuote(iterator, offset);
+  }
+
+  @Override
+  public boolean isInsideLiteral(HighlighterIterator iterator) {
+    if (iterator.getTokenType() == ErlangTypes.ERL_SIGIL_STRING) {
+      // a backslash escapes the next character only in the ~, ~b and ~s sigils, not in the verbatim ~B and ~S
+      CharSequence chars = iterator.getDocument().getCharsSequence();
+      int prefix = iterator.getStart() + 1;
+      return prefix >= chars.length() || chars.charAt(prefix) != 'B' && chars.charAt(prefix) != 'S';
+    }
+    return super.isInsideLiteral(iterator);
+  }
 }

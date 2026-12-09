@@ -38,6 +38,16 @@ public class ErlangTypedHandlerTest extends ErlangLightPlatformCodeInsightFixtur
   public void testClosingQuoteOfStringIsTypedOver()            { doTest('"', "foo() -> \"a<caret>\".", "foo() -> \"a\"<caret>."); }
   public void testClosingQuoteOfSigilStringIsTypedOver()       { doTest('"', "foo() -> ~\"a<caret>\".", "foo() -> ~\"a\"<caret>."); }
   public void testClosingQuoteOfSingleQuoteSigilIsTypedOver()  { doTest('\'', "foo() -> ~'a<caret>'.", "foo() -> ~'a'<caret>."); }
+  public void testClosingQuoteOfPrefixedSigilIsTypedOver()      { doTest('"', "foo() -> ~s\"a<caret>\".", "foo() -> ~s\"a\"<caret>."); }
+  public void testClosingQuoteOfVerbatimSigilIsTypedOver()      { doTest('\'', "foo() -> ~B'a\\<caret>'.", "foo() -> ~B'a\\'<caret>."); }
+  public void testClosingQuoteOfEmptySigilIsTypedOver()         { doTest('"', "foo() -> ~b\"<caret>\".", "foo() -> ~b\"\"<caret>."); }
+  public void testClosingQuotesOfTripleQuotedSigilAreTypedOver() {
+    doTest('"', "foo() -> ~\"\"\"\n  a\n  \"\"<caret>\".", "foo() -> ~\"\"\"\n  a\n  \"\"\"<caret>.");
+  }
+  public void testQuoteInsideSigilIsNotPaired()                 { doTest('"', "foo() -> ~\"a<caret>b\".", "foo() -> ~\"a\"<caret>b\"."); }
+  public void testEscapedQuoteInSigilIsTyped()                  { doTest('"', "foo() -> ~\"a\\<caret>\".", "foo() -> ~\"a\\\"<caret>\"."); }
+  public void testClosingQuoteAfterEscapedBackslashIsTypedOver() { doTest('"', "foo() -> ~\"a\\\\<caret>\".", "foo() -> ~\"a\\\\\"<caret>."); }
+  public void testQuoteBeforeClosingParenOfSigilIsTyped()       { doTest('"', "foo() -> ~s(a<caret>).", "foo() -> ~s(a\"<caret>)."); }
   public void testBinaryInTextFileNotPaired() {
     myFixture.configureByText("a.txt", "<caret>");
     myFixture.type("<<");
