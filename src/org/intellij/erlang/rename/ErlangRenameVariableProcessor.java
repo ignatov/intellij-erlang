@@ -140,15 +140,23 @@ public class ErlangRenameVariableProcessor extends RenamePsiElementProcessor {
     }
 
     Set<ErlangQVar> merged = new LinkedHashSet<>();
+    // a pair in sibling clauses is two variables, but the clause of the one that resolves can hold a variable of the other kind
     for (ErlangQVar r : renamedInCopy) {
       for (PsiElement target : resolveOnMaster(r)) {
         ErlangQVar v = existingInCopy.get(target);
-        if (v != null && !inSiblingClauses(r, target)) merged.add(v);
+        if (v == null) continue;
+        PsiElement clause = siblingClauseOf(r, target);
+        if (clause == null) merged.add(v);
+        else for (Map.Entry<ErlangQVar, ErlangQVar> e : existingInCopy.entrySet()) {
+          if (PsiTreeUtil.isAncestor(clause, e.getKey(), false)) merged.add(e.getValue());
+        }
       }
     }
     for (Map.Entry<ErlangQVar, ErlangQVar> e : existingInCopy.entrySet()) {
       for (PsiElement target : resolveOnMaster(e.getKey())) {
-        if (renamedInCopy.contains(target) && !inSiblingClauses(e.getKey(), target)) merged.add(e.getValue());
+        if (!renamedInCopy.contains(target)) continue;
+        PsiElement clause = siblingClauseOf(e.getKey(), target);
+        if (clause == null || ContainerUtil.exists(renamedInCopy, r -> PsiTreeUtil.isAncestor(clause, r, false))) merged.add(e.getValue());
       }
     }
     if (merged.isEmpty()) return;
@@ -159,15 +167,15 @@ public class ErlangRenameVariableProcessor extends RenamePsiElementProcessor {
   }
 
   /**
-   * The two variables lie in different clauses of one if, of the catch of one try, or of one overloaded spec: the resolver
-   * lets them see each other, but they never bind the same variable.
+   * The clause of a, when a and b lie in different clauses of one if, of the catch of one try, or of one overloaded spec:
+   * the resolver lets them see each other, but they never bind the same variable. Otherwise null.
    */
-  private static boolean inSiblingClauses(@NotNull PsiElement a, @NotNull PsiElement b) {
+  private static @Nullable PsiElement siblingClauseOf(@NotNull PsiElement a, @NotNull PsiElement b) {
     PsiElement common = PsiTreeUtil.findCommonParent(a, b);
-    if (common == null) return false;
+    if (common == null) return null;
     PsiElement clauseA = outermostClauseBelow(a, common);
     PsiElement clauseB = outermostClauseBelow(b, common);
-    return clauseA != null && clauseB != null && clauseA != clauseB && clauseA.getParent() == clauseB.getParent();
+    return clauseA != null && clauseB != null && clauseA != clauseB && clauseA.getParent() == clauseB.getParent() ? clauseA : null;
   }
 
   private static @Nullable PsiElement outermostClauseBelow(@NotNull PsiElement e, @NotNull PsiElement ancestor) {

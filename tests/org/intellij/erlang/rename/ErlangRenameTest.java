@@ -207,6 +207,28 @@ public class ErlangRenameTest extends ErlangLightPlatformCodeInsightFixtureTestC
                      "-spec f(B) -> B when B :: integer(); (B) -> B when B :: atom().\n");
   }
 
+  // issue 2154: the renamed variable also occurs in a later sibling clause, which has a variable of the new name
+  public void testVariableOfTwoIfClausesToNameOfLaterClauseIsAConflict() {
+    doConflictTest("f(X, Y) -> if X -> <caret>A = Y, A; true -> A = Y, B = g(), A + B end.\n", "B", "Variable B already exists in f/2");
+  }
+
+  public void testVariableOfTwoCatchClausesToNameOfLaterClauseIsAConflict() {
+    doConflictTest("f(X) -> try X catch {a, <caret>A} -> A; {A, B} -> A + B end.\n", "B", "Variable B already exists in f/1");
+  }
+
+  public void testTypeVariableOfTwoSpecClausesToNameOfLaterClauseIsAConflict() {
+    String text = "-module(a).\n-spec f(<caret>A, integer()) -> A; (A, B) -> {A, B}.\n";
+    myFixture.configureByText("a.erl", text);
+    try {
+      myFixture.renameElementAtCaret("B");
+      fail("no conflict: " + myFixture.getEditor().getDocument().getText());
+    }
+    catch (BaseRefactoringProcessor.ConflictsInTestsException e) {
+      assertEquals(List.of("Variable B already exists"), List.copyOf(e.getMessages()));
+    }
+    myFixture.checkResult(text);
+  }
+
   private void doConflictTest(String function, String newName, String conflict) {
     String text = "-module(a).\n" + function;
     myFixture.configureByText("a.erl", text);
