@@ -660,10 +660,10 @@ public final class ErlangMacroResolve {
    */
   public static boolean isFeatureMacroUndefined(@NotNull PsiElement nameLeaf, @NotNull String name) {
     if (!(nameLeaf.getContainingFile() instanceof ErlangFile file) || file.getFileType() == ErlangFileType.HEADER) return false;
-    if (!allIncludesResolve(file)) return false;
+    if (!allIncludesResolve(file) || undefBefore(file, name, nameLeaf) != UNDEF_SURE) return false;
+    if (isInConditional(nameLeaf) || isTestedByConditional(file, name)) return false;
     ErlangMacrosDefinition body = PsiTreeUtil.getParentOfType(nameLeaf, ErlangMacrosDefinition.class);
-    if (body != null && !isUsedAfter(body, body)) return false;
-    return undefBefore(file, name, nameLeaf) == UNDEF_SURE && !isInConditional(nameLeaf) && !isTestedByConditional(file, name);
+    return body == null || isUsedAfter(body, body);
   }
 
   /**
