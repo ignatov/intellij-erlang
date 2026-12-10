@@ -57,6 +57,14 @@ public class ErlangTypedHandlerTest extends ErlangLightPlatformCodeInsightFixtur
     doTest('\'', "foo() -> {<caret>'b c'}.", "foo() -> {'<caret>'b c'}.");
   }
 
+  public void testQuoteTypedBeforeQuotedAtomAfterQuotedAtomIsInserted() {
+    doTest('\'', "foo() -> ['a', <caret>'b c'].", "foo() -> ['a', '<caret>'b c'].");
+  }
+
+  public void testQuoteTypedOverClosingQuoteOfAtomStepsOver() {
+    doTest('\'', "foo() -> {'b c<caret>'}.", "foo() -> {'b c'<caret>}.");
+  }
+
   public void testAutoPopupOnColon() {
     PsiFile file = myFixture.configureByText("a.erl", "foo() -> lists<caret>");
     assertEquals(Result.STOP, new ErlangTypedHandler().checkAutoPopup(':', getProject(), myFixture.getEditor(), file));
