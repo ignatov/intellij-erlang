@@ -336,6 +336,8 @@ public class ErlangFormattingTest extends ErlangLightPlatformCodeInsightFixtureT
   public void testTry3() throws Exception { doEnterTest(); }
   public void testTry4() throws Exception { doEnterTest(); }
   public void testTry5() throws Exception { doEnterTest(); }
+  public void testTryOfTwoClausesCatch() throws Exception { doEnterTest(); }
+  public void testTryOfCatchAfter() throws Exception { doEnterTest(); }
   public void testTryBodyComma() throws Exception { doEnterTest(); }
   public void testEndAfterCommaEnter()                     throws Exception { doEnterTest(); }
   public void testEndAfterCommaNotRelativeEnter__IR_OFF()  throws Exception { doEnterTest(); }
@@ -451,6 +453,7 @@ public class ErlangFormattingTest extends ErlangLightPlatformCodeInsightFixtureT
   public void testReceive5() throws Exception { doEnterTest(); }
   public void testReceive6() throws Exception { doEnterTest(); }
   public void testReceive7() throws Exception { doEnterTest(); }
+  public void testReceiveThreeClausesAfter() throws Exception { doEnterTest(); }
 
   public void testReceiveParasite1() throws Exception { doEnterTest(); }
   public void testReceiveParasite2() throws Exception { doEnterTest(); }
