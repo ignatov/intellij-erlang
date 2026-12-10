@@ -477,6 +477,34 @@ public class Erlang25HighlightingTest extends ErlangHighlightingTestBase {
     doTest();
   }
 
+  // issue 2175: erlc says "undefined macro 'FEATURE_ENABLED/1'" in the -else branch of an -ifdef after the -undef
+  public void testUnresolvedMacrosFeatureUndefNoDefineIfdefElse() {
+    ErlangMacroLayer.setModeForTests(ErlangMacroLayer.Mode.LAYER, getTestRootDisposable());
+    enableUnresolvedMacroInspection();
+    doTest();
+  }
+
+  // issue 2175: erlc says "undefined macro 'FEATURE_ENABLED/1'"; a later -ifdef of the name does not change that
+  public void testUnresolvedMacrosFeatureUndefNoDefineIfdefAfter() {
+    ErlangMacroLayer.setModeForTests(ErlangMacroLayer.Mode.LAYER, getTestRootDisposable());
+    enableUnresolvedMacroInspection();
+    doTest();
+  }
+
+  // issue 2175: after the -undef an -ifdef/-ifndef of the name is decided; other conditions stay unknown
+  public void testUnresolvedMacrosFeatureUndefNoDefineIfdefCases() {
+    ErlangMacroLayer.setModeForTests(ErlangMacroLayer.Mode.LAYER, getTestRootDisposable());
+    enableUnresolvedMacroInspection();
+    doTest();
+  }
+
+  // issue 2175: epp does not evaluate an -elif condition after a taken branch
+  public void testUnresolvedMacrosFeatureUndefNoDefineElifAfterTaken() {
+    ErlangMacroLayer.setModeForTests(ErlangMacroLayer.Mode.LAYER, getTestRootDisposable());
+    enableUnresolvedMacroInspection();
+    doTest();
+  }
+
   public void testUnresolvedMacrosFeatureUndefNoDefineHeader() {
     ErlangMacroLayer.setModeForTests(ErlangMacroLayer.Mode.LAYER, getTestRootDisposable());
     enableUnresolvedMacroInspection();
