@@ -1,0 +1,6 @@
+-ifndef(H).
+-define(H, 1).
+-ifdef(NEVER).
+-undef(FEATURE_ENABLED).
+-endif.
+-endif.
