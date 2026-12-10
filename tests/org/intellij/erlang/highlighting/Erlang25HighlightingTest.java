@@ -471,6 +471,34 @@ public class Erlang25HighlightingTest extends ErlangHighlightingTestBase {
     doTest();
   }
 
+  // issue 2174: erlc says "undefined macro 'FEATURE_ENABLED/1'" at the use of ?B
+  public void testUnresolvedMacrosFeatureUndefNoDefineInDefineBody() {
+    ErlangMacroLayer.setModeForTests(ErlangMacroLayer.Mode.LAYER, getTestRootDisposable());
+    enableUnresolvedMacroInspection();
+    doTest();
+  }
+
+  // issue 2174: only bodies of macros used later outside conditionals, also through another body; any arity, ?MODULE
+  public void testUnresolvedMacrosFeatureUndefNoDefineInDefineBodyCases() {
+    ErlangMacroLayer.setModeForTests(ErlangMacroLayer.Mode.LAYER, getTestRootDisposable());
+    enableUnresolvedMacroInspection();
+    doTest();
+  }
+
+  // issue 2174: a use counts only when it expands that body: not after an -undef of its macro, not an overload of another arity
+  public void testUnresolvedMacrosFeatureUndefNoDefineInDefineBodyRedefined() {
+    ErlangMacroLayer.setModeForTests(ErlangMacroLayer.Mode.LAYER, getTestRootDisposable());
+    enableUnresolvedMacroInspection();
+    doTest();
+  }
+
+  // issue 2174: only a use after the -undef counts, and not one in the arguments of another macro
+  public void testUnresolvedMacrosFeatureUndefNoDefineInDefineBodyExpandedBefore() {
+    ErlangMacroLayer.setModeForTests(ErlangMacroLayer.Mode.LAYER, getTestRootDisposable());
+    enableUnresolvedMacroInspection();
+    doTest();
+  }
+
   public void testUnresolvedMacrosFeatureUndefNoDefineConditional() {
     ErlangMacroLayer.setModeForTests(ErlangMacroLayer.Mode.LAYER, getTestRootDisposable());
     enableUnresolvedMacroInspection();

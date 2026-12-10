@@ -158,11 +158,11 @@ public class ErlangUnresolvedMacrosInspection extends ErlangInspectionBase {
        * (see {@link ErlangMacroResolve#isFeatureMacroUndefined}), with the macro layer on.
        */
       private void checkFeatureArity(@NotNull PsiElement target, @NotNull PsiElement nameLeaf, @NotNull String name, @Nullable TextRange range) {
-        if (PsiTreeUtil.getParentOfType(nameLeaf, ErlangMacrosDefinition.class) != null) return;
         if (ErlangMacroLayer.isEnabled() && ErlangMacroResolve.isFeatureMacroUndefined(nameLeaf, name)) {
           registerProblem(holder, target, "Unresolved macros '?" + name + "'", range, null);
           return;
         }
+        if (PsiTreeUtil.getParentOfType(nameLeaf, ErlangMacrosDefinition.class) != null) return;
         int arity = ErlangMacroResolve.arityAfter(nameLeaf);
         if (arity != 1 && arity != ErlangMacroResolve.UNKNOWN) {
           registerProblem(holder, target, "Argument mismatch for macro '?" + name + "'", range, null);
