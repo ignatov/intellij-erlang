@@ -52,7 +52,7 @@ public class ErlangFormattingModelBuilder implements FormattingModelBuilder {
     TokenSet rules = TokenSet.create(ERL_RULE, ERL_RECORD_DEFINITION, ERL_INCLUDE, ERL_MACROS_DEFINITION, ERL_ATTRIBUTE);
     TokenSet keywords = TokenSet.create(
       ERL_AFTER, ERL_WHEN, ERL_BEGIN, ERL_END, ERL_OF, ERL_CASE, ERL_CATCH, ERL_ELSE, ERL_IF, ERL_RECEIVE,
-      ERL_TRY, ERL_MAYBE, ERL_DIV, ERL_REM, ERL_OR, ERL_XOR, ERL_BOR, ERL_BXOR, ERL_BSL, ERL_BSR, ERL_AND, ERL_BAND);
+      ERL_TRY, ERL_MAYBE, ERL_DIV, ERL_REM, ERL_OR, ERL_ANDALSO, ERL_ORELSE, ERL_XOR, ERL_BOR, ERL_BXOR, ERL_BSL, ERL_BSR, ERL_AND, ERL_BAND);
 
     //noinspection SuspiciousNameCombination
     return new SpacingBuilder(settings.getRootSettings(), ErlangLanguage.INSTANCE)
@@ -93,9 +93,6 @@ public class ErlangFormattingModelBuilder implements FormattingModelBuilder {
       .around(ERL_OP_GT).spaceIf(settings.SPACE_AROUND_LOGICAL_OPERATORS)
       .around(ERL_OP_GT_EQ).spaceIf(settings.SPACE_AROUND_LOGICAL_OPERATORS)
       .around(ERL_OR_OR).spaceIf(settings.SPACE_AROUND_LOGICAL_OPERATORS)
-      .around(ERL_OR).spaceIf(settings.SPACE_AROUND_LOGICAL_OPERATORS)
-      .around(ERL_ANDALSO).spaceIf(settings.SPACE_AROUND_LOGICAL_OPERATORS)
-      .around(ERL_ORELSE).spaceIf(settings.SPACE_AROUND_LOGICAL_OPERATORS)
 
       .after(ERL_BRACKET_LEFT).none()
       .before(ERL_BRACKET_RIGHT).none()
