@@ -753,7 +753,7 @@ public final class ErlangMacroResolve {
         List<ErlangFile> headers = include != null ? ErlangPsiImplUtil.getDirectlyIncludedFiles(include, file)
                                                    : ErlangPsiImplUtil.getDirectlyIncludedFiles(includeLib, file);
         for (ErlangFile h : headers) {
-          if (surelyUndefines(h, name, new HashSet<>(seen))) undef = true;
+          if (surelyUndefines(file, h, name, new HashSet<>(seen))) undef = true;
           else if (undefines(h, name, new HashSet<>(seen))) r = UNDEF_MAYBE;
         }
       }
@@ -827,29 +827,63 @@ public final class ErlangMacroResolve {
     return false;
   }
 
-  /** The header, or a header it includes, has an {@code -undef} of the name outside every conditional of the include chain. */
-  private static boolean surelyUndefines(@NotNull ErlangFile file, @NotNull String name, @NotNull Set<ErlangFile> seen) {
+  /**
+   * The header, or a header it includes, has an {@code -undef} of the name outside every conditional of the include chain.
+   * The branch of an include guard of a header ({@link #takenIncludeGuard}) up to its {@code -else} counts as outside.
+   */
+  private static boolean surelyUndefines(@NotNull ErlangFile module, @NotNull ErlangFile file, @NotNull String name,
+                                         @NotNull Set<ErlangFile> seen) {
     if (!seen.add(file)) return false;
+    ErlangAttribute guard = takenIncludeGuard(module, file);
+    boolean inGuard = false;
     int depth = 0;
     for (PsiElement c = file.getFirstChild(); c != null; c = c.getNextSibling()) {
       ProgressManager.checkCanceled();
+      int open = inGuard ? depth - 1 : depth;
       ErlangInclude include = c instanceof ErlangInclude i ? i : PsiTreeUtil.getChildOfType(c, ErlangInclude.class);
       ErlangIncludeLib includeLib = c instanceof ErlangIncludeLib i ? i : PsiTreeUtil.getChildOfType(c, ErlangIncludeLib.class);
       if (include != null || includeLib != null) {
-        if (depth > 0) continue;
+        if (open > 0) continue;
         List<ErlangFile> headers = include != null ? ErlangPsiImplUtil.getDirectlyIncludedFiles(include, file)
                                                    : ErlangPsiImplUtil.getDirectlyIncludedFiles(includeLib, file);
-        for (ErlangFile h : headers) if (surelyUndefines(h, name, seen)) return true;
+        for (ErlangFile h : headers) if (surelyUndefines(module, h, name, seen)) return true;
       }
       else if (c instanceof ErlangAttribute attribute) {
         ErlangAtomAttribute atom = attribute.getAtomAttribute();
         String a = attribute.getIfAtomAttribute() != null ? "if" : atom != null ? atom.getName() : null;
+        if (c == guard) inGuard = true;
+        if (inGuard && depth == 1 && (attribute.getElseAtomAttribute() != null || "elif".equals(a))) inGuard = false;
         if ("if".equals(a) || "ifdef".equals(a) || "ifndef".equals(a)) depth++;
-        else if ("endif".equals(a)) depth = Math.max(0, depth - 1);
-        else if (depth == 0 && isUndefOf(atom, name)) return true;
+        else if ("endif".equals(a)) {
+          depth = Math.max(0, depth - 1);
+          if (depth == 0) inGuard = false;
+        }
+        else if (open == 0 && isUndefOf(atom, name)) return true;
       }
     }
     return false;
+  }
+
+  /**
+   * The {@code -ifndef(G)} of an include guard of the header that epp takes when the module includes it first: the first
+   * form of the header, directly followed by a {@code -define} of G, where G is not predefined and the module sees no
+   * other definition of G (in itself or in any header it includes).
+   */
+  private static @Nullable ErlangAttribute takenIncludeGuard(@NotNull ErlangFile module, @NotNull ErlangFile header) {
+    if (!(nextForm(header.getFirstChild()) instanceof ErlangAttribute attribute)) return null;
+    ErlangAtomAttribute atom = attribute.getAtomAttribute();
+    if (atom == null || !"ifndef".equals(atom.getName())) return null;
+    ErlangMacrosName m = PsiTreeUtil.getChildOfType(atom, ErlangMacrosName.class);
+    String guard = m != null ? StringUtil.unquoteString(m.getText(), '\'') : null;
+    if (guard == null || ErlangMacroExpander.PREDEFINED.contains(guard)) return null;
+    if (!(nextForm(attribute.getNextSibling()) instanceof ErlangMacrosDefinition d) || !guard.equals(d.getName())) return null;
+    List<ErlangMacrosDefinition> all = candidates(module, guard);
+    return all.size() == 1 && all.get(0) == d ? attribute : null;
+  }
+
+  private static @Nullable PsiElement nextForm(@Nullable PsiElement e) {
+    while (e instanceof PsiWhiteSpace || e instanceof PsiComment) e = e.getNextSibling();
+    return e;
   }
 
   private static boolean isUndefOf(@Nullable ErlangAtomAttribute atom, @NotNull String name) {

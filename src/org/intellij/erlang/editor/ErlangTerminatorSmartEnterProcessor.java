@@ -7,10 +7,14 @@ import com.intellij.codeInsight.template.*;
 import com.intellij.openapi.editor.Editor;
 import com.intellij.openapi.editor.LogicalPosition;
 import com.intellij.openapi.project.Project;
+import com.intellij.psi.PsiComment;
 import com.intellij.psi.PsiElement;
 import com.intellij.psi.PsiFile;
 import com.intellij.psi.PsiWhiteSpace;
+import com.intellij.psi.tree.IElementType;
 import com.intellij.psi.util.PsiTreeUtil;
+import com.intellij.psi.util.PsiUtilCore;
+import org.intellij.erlang.ErlangTypes;
 import org.intellij.erlang.psi.ErlangClauseBody;
 import org.jetbrains.annotations.NotNull;
 
@@ -40,6 +44,12 @@ public class ErlangTerminatorSmartEnterProcessor extends SmartEnterProcessor {
 
     if (clauseBody == null) return false;
 
+    if (lineEndsWithTerminator(editor, psiFile)) {
+      // Returning false lets the platform fall back to a plain Enter at the end of the line.
+      moveCaretToEndOfLine(editor);
+      return false;
+    }
+
     TemplateManager templateManager = TemplateManager.getInstance(project);
     Template template = createTerminatorTemplate(templateManager);
 
@@ -47,6 +57,20 @@ public class ErlangTerminatorSmartEnterProcessor extends SmartEnterProcessor {
     templateManager.startTemplate(editor, template);
 
     return true;
+  }
+
+  private static boolean lineEndsWithTerminator(Editor editor, PsiFile psiFile) {
+    int lineNumber = editor.getCaretModel().getLogicalPosition().line;
+    int lineStartOffset = editor.getDocument().getLineStartOffset(lineNumber);
+    int lineEndOffset = editor.getDocument().getLineEndOffset(lineNumber);
+    if (lineEndOffset <= lineStartOffset) return false;
+    PsiElement leaf = psiFile.findElementAt(lineEndOffset - 1);
+    while (leaf instanceof PsiWhiteSpace || leaf instanceof PsiComment) {
+      leaf = PsiTreeUtil.prevLeaf(leaf);
+    }
+    if (leaf == null || leaf.getTextRange().getStartOffset() < lineStartOffset) return false;
+    IElementType type = PsiUtilCore.getElementType(leaf);
+    return type == ErlangTypes.ERL_COMMA || type == ErlangTypes.ERL_SEMI || type == ErlangTypes.ERL_DOT;
   }
 
   private static void moveCaretToEndOfLine(Editor editor) {
