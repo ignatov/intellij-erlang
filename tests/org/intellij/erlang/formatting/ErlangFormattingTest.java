@@ -649,6 +649,7 @@ public class ErlangFormattingTest extends ErlangLightPlatformCodeInsightFixtureT
   public void testComprehensionsAligned() throws Exception { alignBlocks(); doTest(); }
 
   public void testDivContinuationIndent() throws Exception { doTest(); }
+  public void testDivContinuationIndentEnter() throws Exception { doEnterTest(); }
 
   public void testFunctionClausesAlignedNewLineAfterArrow() throws Exception {
     getErlangSettings().ALIGN_FUNCTION_CLAUSES = true;
