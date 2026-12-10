@@ -654,12 +654,15 @@ public final class ErlangMacroResolve {
   /**
    * Epp's "undefined macro" at a use of a predefined macro that no -define resolves: an {@code -undef} of the
    * name comes before it outside every conditional, both of the module and, for an {@code -undef} in a header, of every
-   * file along the include chain ({@link #undefBefore}). For a use outside -define bodies, and only
+   * file along the include chain ({@link #undefBefore}). In a -define body, which epp checks where the macro is expanded,
+   * only when a use of that macro outside -define bodies and conditionals follows the body ({@link #isUsedAfter}). Only
    * where it is certain, as {@link #argumentMismatch}; in a header the modules that include it are unknown.
    */
   public static boolean isFeatureMacroUndefined(@NotNull PsiElement nameLeaf, @NotNull String name) {
     if (!(nameLeaf.getContainingFile() instanceof ErlangFile file) || file.getFileType() == ErlangFileType.HEADER) return false;
-    if (PsiTreeUtil.getParentOfType(nameLeaf, ErlangMacrosDefinition.class) != null || !allIncludesResolve(file)) return false;
+    if (!allIncludesResolve(file)) return false;
+    ErlangMacrosDefinition body = PsiTreeUtil.getParentOfType(nameLeaf, ErlangMacrosDefinition.class);
+    if (body != null && !isUsedAfter(body, body)) return false;
     return undefBefore(file, name, nameLeaf) == UNDEF_SURE && !isInConditional(nameLeaf) && !isTestedByConditional(file, name);
   }
 
