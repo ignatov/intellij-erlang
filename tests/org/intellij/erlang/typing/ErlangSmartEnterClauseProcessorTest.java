@@ -153,6 +153,77 @@ public class ErlangSmartEnterClauseProcessorTest extends ErlangLightPlatformCode
     );
   }
 
+  public void testTerminatorProcessorOnLineEndingWithSemicolonInIf() {
+    doTest(
+      """
+        foo(X) ->
+          if
+            X > 0 -> p<caret>os;
+            true -> neg
+          end.""",
+      """
+        foo(X) ->
+          if
+            X > 0 -> pos;<caret>
+            true -> neg
+          end."""
+    );
+  }
+
+  public void testTerminatorProcessorOnLineEndingWithSemicolonInFun() {
+    doTest(
+      """
+        foo() ->
+          fun(1) -> o<caret>ne;
+             (_) -> other
+          end.""",
+      """
+        foo() ->
+          fun(1) -> one;<caret>
+             (_) -> other
+          end."""
+    );
+  }
+
+  public void testTerminatorProcessorOnLineEndingWithTerminatorAndComment() {
+    doTest(
+      """
+        foo() ->
+          ba<caret>r(), % comment
+          baz().""",
+      """
+        foo() ->
+          bar(), % comment<caret>
+          baz()."""
+    );
+  }
+
+  public void testTerminatorProcessorOnLineEndingWithFullStopMovesCaret() {
+    doTest(
+      """
+        foo() ->
+          bar(),
+          baz(<caret>).""",
+      """
+        foo() ->
+          bar(),
+          baz().<caret>"""
+    );
+  }
+
+  public void testTerminatorProcessorOnArgumentListContinuedOnNextLine() {
+    doTest(
+      """
+        foo() ->
+          bar(a,<caret>
+              b).""",
+      """
+        foo() ->
+          bar(a,<caret>
+              b)."""
+    );
+  }
+
   private void doTest(@NotNull String before, @NotNull String after, String... popupStrings) {
     if (popupStrings.length > 0) {
       TemplateManagerImpl.setTemplateTesting(getTestRootDisposable());
