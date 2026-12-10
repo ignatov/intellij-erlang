@@ -86,6 +86,8 @@ public class ErlangIntroduceVariableTest extends BasePlatformTestCase {
   public void testExpressionUsingBinaryGeneratorVariable()   { doTestRefused(); }
   public void testExpressionUsingVariableBoundInSameStatement(){ doTestRefused(); }
   public void testExpressionUsingVariableBoundInBeginBlock()  { doTest(); }
+  public void testOccurrencesInsideAndAfterBeginBlock()      { doTest(); }
+  public void testBeginBlockInCaseClause()                   { doTest(); }
   public void testGeneratorSourceExtracted()                 { doTest(); }
   public void testFunClauseVariable()                        { doTest(); }
 
