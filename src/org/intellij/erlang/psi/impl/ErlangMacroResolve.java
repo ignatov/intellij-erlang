@@ -653,14 +653,93 @@ public final class ErlangMacroResolve {
 
   /**
    * Epp's "undefined macro" at a use of a predefined macro that no -define resolves: an {@code -undef} of the
-   * name comes before it outside every conditional, both of the module and, for an {@code -undef} in a header, of every
-   * file along the include chain ({@link #undefBefore}). For a use outside -define bodies, and only
-   * where it is certain, as {@link #argumentMismatch}; in a header the modules that include it are unknown.
+   * name comes before it, and epp surely takes both ({@link #isUndefinedAt}). For a use outside -define bodies, with
+   * every include resolved; in a header the modules that include it are unknown.
    */
   public static boolean isFeatureMacroUndefined(@NotNull PsiElement nameLeaf, @NotNull String name) {
     if (!(nameLeaf.getContainingFile() instanceof ErlangFile file) || file.getFileType() == ErlangFileType.HEADER) return false;
     if (PsiTreeUtil.getParentOfType(nameLeaf, ErlangMacrosDefinition.class) != null || !allIncludesResolve(file)) return false;
-    return undefBefore(file, name, nameLeaf) == UNDEF_SURE && !isInConditional(nameLeaf) && !isTestedByConditional(file, name);
+    return isUndefinedAt(file, name, nameLeaf);
+  }
+
+  /**
+   * Epp surely reaches the use with the name undefined. Walking the file's top-level forms up to the use, an
+   * {@code -undef} of the name (in the file, or outside every conditional of a header it includes) comes outside every
+   * conditional or only in branches that epp takes, and so does the use. After the {@code -undef} an {@code -ifdef} or
+   * {@code -ifndef} of the name is decided, other conditions are unknown. A {@code -define} of the name after it, or a
+   * header after it that defines or tests the name, makes nothing certain.
+   */
+  private static boolean isUndefinedAt(@NotNull ErlangFile file, @NotNull String name, @NotNull PsiElement use) {
+    int at = use.getTextRange().getStartOffset();
+    boolean undefined = false;
+    Deque<Integer> stack = new ArrayDeque<>();
+    for (PsiElement c = file.getFirstChild(); c != null && c.getTextRange().getEndOffset() <= at; c = c.getNextSibling()) {
+      ProgressManager.checkCanceled();
+      boolean taken = isTaken(stack);
+      if (c instanceof ErlangMacrosDefinition d) {
+        if (undefined && name.equals(d.getName())) return false;
+        continue;
+      }
+      ErlangInclude include = c instanceof ErlangInclude i ? i : PsiTreeUtil.getChildOfType(c, ErlangInclude.class);
+      ErlangIncludeLib includeLib = c instanceof ErlangIncludeLib i ? i : PsiTreeUtil.getChildOfType(c, ErlangIncludeLib.class);
+      if (include != null || includeLib != null) {
+        List<ErlangFile> headers = include != null ? ErlangPsiImplUtil.getDirectlyIncludedFiles(include, file)
+                                                   : ErlangPsiImplUtil.getDirectlyIncludedFiles(includeLib, file);
+        for (ErlangFile h : headers) {
+          boolean undefines = taken && surelyUndefines(h, name, new HashSet<>(Set.of(file)));
+          if ((undefined || undefines) && (isTestedByConditional(h, name) || defines(h, name, new HashSet<>()))) return false;
+          if (undefines) undefined = true;
+        }
+        continue;
+      }
+      if (!(c instanceof ErlangAttribute attribute)) continue;
+      if (attribute.getElseAtomAttribute() != null) {
+        Integer top = stack.poll();
+        if (top != null) stack.push(top == BRANCH_SKIPPED ? BRANCH_TAKEN : top == BRANCH_TAKEN ? BRANCH_AFTER_TAKEN : top);
+        continue;
+      }
+      if (attribute.getIfAtomAttribute() != null) {
+        stack.push(BRANCH_UNRELATED);
+        continue;
+      }
+      ErlangAtomAttribute atom = attribute.getAtomAttribute();
+      if (atom == null) continue;
+      ErlangMacrosName m = PsiTreeUtil.getChildOfType(atom, ErlangMacrosName.class);
+      boolean decided = undefined && m != null && name.equals(StringUtil.unquoteString(m.getText(), '\''));
+      switch (atom.getName()) {
+        case "ifdef" -> stack.push(decided ? BRANCH_SKIPPED : BRANCH_UNRELATED);
+        case "ifndef" -> stack.push(decided ? BRANCH_TAKEN : BRANCH_UNRELATED);
+        case "elif" -> {
+          Integer top = stack.poll();
+          if (top != null) stack.push(top == BRANCH_TAKEN || top == BRANCH_AFTER_TAKEN ? BRANCH_AFTER_TAKEN : BRANCH_UNRELATED);
+        }
+        case "endif" -> stack.poll();
+        case "undef" -> {
+          if (taken && isUndefOf(atom, name)) undefined = true;
+        }
+        default -> {
+        }
+      }
+    }
+    return undefined && isTaken(stack);
+  }
+
+  private static boolean isTaken(@NotNull Deque<Integer> stack) {
+    for (Integer b : stack) if (b != BRANCH_TAKEN) return false;
+    return true;
+  }
+
+  /** The header, or a header it includes, has a {@code -define} of the name. */
+  private static boolean defines(@NotNull ErlangFile file, @NotNull String name, @NotNull Set<ErlangFile> seen) {
+    if (!seen.add(file)) return false;
+    for (ErlangMacrosDefinition d : file.getMacroses()) if (name.equals(d.getName())) return true;
+    for (ErlangInclude inc : file.getIncludes()) {
+      for (ErlangFile h : ErlangPsiImplUtil.getDirectlyIncludedFiles(inc, file)) if (defines(h, name, seen)) return true;
+    }
+    for (ErlangIncludeLib inc : file.getIncludeLibs()) {
+      for (ErlangFile h : ErlangPsiImplUtil.getDirectlyIncludedFiles(inc, file)) if (defines(h, name, seen)) return true;
+    }
+    return false;
   }
 
   /**
