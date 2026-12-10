@@ -278,6 +278,11 @@ public class ErlangFormattingTest extends ErlangLightPlatformCodeInsightFixtureT
     doTest();
   }
 
+  public void testLogicalSpacesOffKeepsWordOperatorsApart() throws Exception {
+    getCommonSettings().SPACE_AROUND_LOGICAL_OPERATORS = false;
+    doTest();
+  }
+
   public void testUniformBinaryExpressionsOperatorSpacing() throws Exception {
     getErlangSettings().UNIFORM_BINARY_EXPRESSIONS = true;
     doTest();
