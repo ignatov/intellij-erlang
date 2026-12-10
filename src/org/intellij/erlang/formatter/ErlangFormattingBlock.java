@@ -602,7 +602,8 @@ public class ErlangFormattingBlock extends AbstractBlock {
       type == ERL_MAYBE_EXPRESSION && (newChildIndex == 1 || newChildIndex == 3 || newChildIndex == 5) ||
       type == ERL_FUN_EXPRESSION && newChildIndex == 1 ||
       type == ERL_RECEIVE_EXPRESSION && (newChildIndex == 1 || newChildIndex == 3 || newChildIndex == 5) ||
-      type == ERL_TRY_EXPRESSION && (newChildIndex == 1 || newChildIndex == 3 || newChildIndex == 5)) {
+      type == ERL_TRY_EXPRESSION && (newChildIndex == 1 || newChildIndex == 3 || newChildIndex == 5) ||
+      (type == ERL_RECEIVE_EXPRESSION || type == ERL_TRY_EXPRESSION) && isAfterClauseKeyword(newChildIndex)) {
       return Indent.getNormalIndent(myErlangSettings.INDENT_RELATIVE);
     }
 
@@ -638,6 +639,19 @@ public class ErlangFormattingBlock extends AbstractBlock {
     }
 
     return null;
+  }
+
+  /**
+   * The clauses and the {@code ;} between them are children of a receive or try expression, so the index of a new
+   * child after {@code of}, {@code catch} or {@code after} depends on the number of clauses before the keyword.
+   */
+  private boolean isAfterClauseKeyword(int newChildIndex) {
+    List<Block> subBlocks = getSubBlocks();
+    if (newChildIndex <= 0 || newChildIndex > subBlocks.size()) return false;
+    Block previous = subBlocks.get(newChildIndex - 1);
+    if (!(previous instanceof ErlangFormattingBlock)) return false;
+    IElementType type = ((ErlangFormattingBlock) previous).getNode().getElementType();
+    return type == ERL_OF || type == ERL_CATCH || type == ERL_AFTER;
   }
 
   private static boolean startsLine(@NotNull ASTNode node) {
