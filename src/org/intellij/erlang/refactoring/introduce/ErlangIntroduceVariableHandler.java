@@ -356,7 +356,7 @@ public class ErlangIntroduceVariableHandler implements RefactoringActionHandler 
     PsiElement anchor = occurrences.getFirst();
     next:
     do {
-      ErlangCompositeElement clause = PsiTreeUtil.getParentOfType(anchor, ErlangClauseBody.class, ErlangTryExpressionsClause.class);
+      ErlangCompositeElement clause = PsiTreeUtil.getParentOfType(anchor, ErlangClauseBody.class, ErlangTryExpressionsClause.class, ErlangBeginEndBody.class);
 
       int minOffset = Integer.MAX_VALUE;
       for (PsiElement element : occurrences) {
