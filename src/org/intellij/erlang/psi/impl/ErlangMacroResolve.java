@@ -424,6 +424,16 @@ public final class ErlangMacroResolve {
     return r.isEmpty() ? candidates(file, name) : r;
   }
 
+  /**
+   * No definition of the file or its headers is in force at a use outside -define bodies ({@link #inForceAt}), so the
+   * use resolves only through the fallback of {@link #candidatesAt}, to definitions that come after it.
+   */
+  public static boolean isNothingInForceAt(@NotNull PsiElement nameLeaf, @NotNull String name) {
+    if (!(nameLeaf.getContainingFile() instanceof ErlangFile file)) return false;
+    if (PsiTreeUtil.getParentOfType(nameLeaf, ErlangMacrosDefinition.class) != null) return false;
+    return inForceAt(file, name, nameLeaf).isEmpty();
+  }
+
   /** The definitions of the name in force at a use of the file outside -define bodies, as {@link #candidatesAt}, without its fallback. */
   private static @NotNull List<ErlangMacrosDefinition> inForceAt(@NotNull ErlangFile file, @NotNull String name, @NotNull PsiElement use) {
     int at = use.getTextRange().getStartOffset();
