@@ -477,6 +477,20 @@ public class Erlang25HighlightingTest extends ErlangHighlightingTestBase {
     doTest();
   }
 
+  // issue 2175: erlc says "undefined macro 'FEATURE_ENABLED/1'" in the -else branch of an -ifdef after the -undef
+  public void testUnresolvedMacrosFeatureUndefNoDefineIfdefElse() {
+    ErlangMacroLayer.setModeForTests(ErlangMacroLayer.Mode.LAYER, getTestRootDisposable());
+    enableUnresolvedMacroInspection();
+    doTest();
+  }
+
+  // issue 2175: erlc says "undefined macro 'FEATURE_ENABLED/1'"; a later -ifdef of the name does not change that
+  public void testUnresolvedMacrosFeatureUndefNoDefineIfdefAfter() {
+    ErlangMacroLayer.setModeForTests(ErlangMacroLayer.Mode.LAYER, getTestRootDisposable());
+    enableUnresolvedMacroInspection();
+    doTest();
+  }
+
   public void testUnresolvedMacrosFeatureUndefNoDefineHeader() {
     ErlangMacroLayer.setModeForTests(ErlangMacroLayer.Mode.LAYER, getTestRootDisposable());
     enableUnresolvedMacroInspection();
