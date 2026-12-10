@@ -721,6 +721,10 @@ public final class ErlangMacroResolve {
         }
       }
     }
+    // epp does not evaluate the condition of an -elif after a taken branch
+    ErlangAttribute directive = PsiTreeUtil.getParentOfType(use, ErlangAttribute.class);
+    ErlangAtomAttribute atom = directive != null ? directive.getAtomAttribute() : null;
+    if (atom != null && "elif".equals(atom.getName()) && Integer.valueOf(BRANCH_TAKEN).equals(stack.peek())) return false;
     return undefined && isTaken(stack);
   }
 
