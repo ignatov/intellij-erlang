@@ -503,6 +503,13 @@ public class Erlang25HighlightingTest extends ErlangHighlightingTestBase {
            "UnresolvedMacrosFeatureUndefNoDefineHeaderConditionalInclude.hrl", "UnresolvedMacrosFeatureUndefNoDefineHeader.hrl");
   }
 
+  // #2171: the -undef is inside an include guard, which is always taken on the first include
+  public void testUnresolvedMacrosFeatureUndefHeaderIncludeGuard() {
+    ErlangMacroLayer.setModeForTests(ErlangMacroLayer.Mode.LAYER, getTestRootDisposable());
+    enableUnresolvedMacroInspection();
+    doTest("UnresolvedMacrosFeatureUndefHeaderIncludeGuard.erl", "UnresolvedMacrosFeatureUndefHeaderIncludeGuard.hrl");
+  }
+
   // with the macro layer off, epp's checks of feature macros after an -undef are not made
   public void testUnresolvedMacrosFeatureUndefNoDefineOff() {
     ErlangMacroLayer.setModeForTests(ErlangMacroLayer.Mode.OFF, getTestRootDisposable());
