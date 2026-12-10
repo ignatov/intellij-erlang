@@ -141,6 +141,25 @@ public class ErlangRenameTest extends ErlangLightPlatformCodeInsightFixtureTestC
     assertRenameConflict("-module(a).\n-export([foo/0]).\n-ifdef(X).\nbaz() -> one.\n-else.\nq() -> 2.\n-endif.\nf<caret>oo() -> two.\n");
   }
 
+  // issue 2187: "Search in comments and strings" must reach Erlang comments and sigil strings
+  public void testFunctionRenameWithSearchInCommentsUpdatesComment() {
+    myFixture.configureByText("a.erl", "-module(a).\n-export([foo/0]).\n%% foo does it\nf<caret>oo() -> ok.\n");
+    myFixture.renameElement(myFixture.getElementAtCaret(), "bar", true, false);
+    assertEquals("-module(a).\n-export([bar/0]).\n%% bar does it\nbar() -> ok.\n", myFixture.getFile().getText());
+  }
+
+  public void testFunctionRenameWithSearchInCommentsUpdatesSigilString() {
+    myFixture.configureByText("a.erl", "-module(a).\n-export([foo/0]).\nf<caret>oo() -> ~\"foo\".\n");
+    myFixture.renameElement(myFixture.getElementAtCaret(), "bar", true, false);
+    assertEquals("-module(a).\n-export([bar/0]).\nbar() -> ~\"bar\".\n", myFixture.getFile().getText());
+  }
+
+  public void testFunctionRenameWithSearchInCommentsUpdatesString() {
+    myFixture.configureByText("a.erl", "-module(a).\n-export([foo/0]).\nf<caret>oo() -> \"foo\".\n");
+    myFixture.renameElement(myFixture.getElementAtCaret(), "bar", true, false);
+    assertEquals("-module(a).\n-export([bar/0]).\nbar() -> \"bar\".\n", myFixture.getFile().getText());
+  }
+
   private void assertRenameConflict(String text) {
     myFixture.configureByText("a.erl", text);
     try {
