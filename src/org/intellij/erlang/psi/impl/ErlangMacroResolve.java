@@ -37,6 +37,7 @@ import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.*;
+import java.util.function.Predicate;
 
 /**
  * The {@code -define} a macro use names, chosen by arity as {@code epp} does: the definition with as many
@@ -655,23 +656,25 @@ public final class ErlangMacroResolve {
    * Epp's "undefined macro" at a use of a predefined macro that no -define resolves: an {@code -undef} of the
    * name comes before it outside every conditional, both of the module and, for an {@code -undef} in a header, of every
    * file along the include chain ({@link #undefBefore}). In a -define body, which epp checks where the macro is expanded,
-   * only when a later use outside -define bodies and conditionals expands that very definition ({@link #isExpandedAfter}).
-   * Only where it is certain, as {@link #argumentMismatch}; in a header the modules that include it are unknown.
+   * only when a later use outside -define bodies and conditionals, itself after such an {@code -undef}, expands that very
+   * definition ({@link #isExpandedAfter}). Only where it is certain, as {@link #argumentMismatch}; in a header the modules that include it are unknown.
    */
   public static boolean isFeatureMacroUndefined(@NotNull PsiElement nameLeaf, @NotNull String name) {
     if (!(nameLeaf.getContainingFile() instanceof ErlangFile file) || file.getFileType() == ErlangFileType.HEADER) return false;
     if (!allIncludesResolve(file) || undefBefore(file, name, nameLeaf) != UNDEF_SURE) return false;
     if (isInConditional(nameLeaf) || isTestedByConditional(file, name)) return false;
     ErlangMacrosDefinition body = PsiTreeUtil.getParentOfType(nameLeaf, ErlangMacrosDefinition.class);
-    return body == null || isExpandedAfter(body);
+    return body == null || isExpandedAfter(body, use -> undefBefore(file, name, use) == UNDEF_SURE);
   }
 
   /**
    * A use outside every -define body and conditional, after the definition and before any {@code -undef} of its name,
    * expands the definition: directly, its argument count selecting it among the definitions in force there, or through
-   * the bodies of other definitions, each selected in the same way at that use.
+   * the bodies of other definitions, each selected in the same way at that use. Only uses that the condition accepts
+   * count. A use in the arguments of another macro use does not count: epp expands it only where the body of that macro
+   * uses the parameter.
    */
-  private static boolean isExpandedAfter(@NotNull ErlangMacrosDefinition definition) {
+  private static boolean isExpandedAfter(@NotNull ErlangMacrosDefinition definition, @NotNull Predicate<PsiElement> condition) {
     String name = definition.getName();
     if (name == null || !(definition.getContainingFile() instanceof ErlangFile file)) return false;
     int depth = 0;
@@ -686,7 +689,7 @@ public final class ErlangMacroResolve {
       }
       if (depth > 0 || c instanceof ErlangMacrosDefinition) continue;
       for (ErlangMacros m : PsiTreeUtil.findChildrenOfType(c, ErlangMacros.class)) {
-        if (expands(file, m, m, definition, new HashSet<>())) return true;
+        if (!isInMacroArguments(m, c) && expands(file, m, m, definition, new HashSet<>()) && condition.test(m)) return true;
       }
     }
     return false;
@@ -710,9 +713,38 @@ public final class ErlangMacroResolve {
     if (d == target) return true;
     if (!seen.add(d) || isInConditional(d)) return false;
     for (ErlangMacros m : PsiTreeUtil.findChildrenOfType(d, ErlangMacros.class)) {
-      if (expands(file, m, at, target, seen)) return true;
+      if (!isInMacroArguments(m, d) && expands(file, m, at, target, seen)) return true;
     }
     return false;
+  }
+
+  /** The macro use is in the argument list of an earlier macro use of the container. */
+  private static boolean isInMacroArguments(@NotNull ErlangMacros use, @NotNull PsiElement container) {
+    int at = use.getTextRange().getStartOffset();
+    for (ErlangMacros m : PsiTreeUtil.findChildrenOfType(container, ErlangMacros.class)) {
+      ErlangMacrosName n = m.getMacrosName();
+      if (m == use || n == null || m.getTextRange().getStartOffset() >= at) continue;
+      if (argumentsEnd(ErlangPsiImplUtil.getNameIdentifier(n)) > at) return true;
+    }
+    return false;
+  }
+
+  /**
+   * The end offset of the argument list after a macro name token, as {@link #arityAfter} reads it: -1 without one,
+   * {@link Integer#MAX_VALUE} when it is not closed.
+   */
+  private static int argumentsEnd(@NotNull PsiElement name) {
+    PsiElement next = nextToken(name);
+    if (next != null && next.getNode().getElementType() == ErlangTypes.ERL_SINGLE_QUOTE && name.getNode().getElementType() == ErlangTypes.ERL_ATOM_NAME) {
+      next = nextToken(next);
+    }
+    if (next == null || next.getNode().getElementType() != ErlangTypes.ERL_PAR_LEFT) return -1;
+    ErlangMacroArgSplitter splitter = new ErlangMacroArgSplitter();
+    for (PsiElement t = nextToken(next); t != null; t = nextToken(t)) {
+      if (t.getNode().getElementType() == ErlangTypes.ERL_DOT) return Integer.MAX_VALUE;
+      if (splitter.next(t.getNode().getElementType(), t.getText()) == ErlangMacroArgSplitter.Step.CLOSE) return t.getTextRange().getEndOffset();
+    }
+    return Integer.MAX_VALUE;
   }
 
   /**
