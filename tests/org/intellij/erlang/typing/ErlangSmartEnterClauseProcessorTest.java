@@ -127,6 +127,32 @@ public class ErlangSmartEnterClauseProcessorTest extends ErlangLightPlatformCode
     );
   }
 
+  public void testTerminatorProcessorOnLineEndingWithComma() {
+    doTest(
+      """
+        foo() ->
+          bar(),<caret>
+          baz().""",
+      """
+        foo() ->
+          bar(),
+          baz()."""
+    );
+  }
+
+  public void testTerminatorProcessorOnLineEndingWithFullStop() {
+    doTest(
+      """
+        foo() ->
+          bar(),
+          baz(<caret>).""",
+      """
+        foo() ->
+          bar(),
+          baz()."""
+    );
+  }
+
   private void doTest(@NotNull String before, @NotNull String after, String... popupStrings) {
     if (popupStrings.length > 0) {
       TemplateManagerImpl.setTemplateTesting(getTestRootDisposable());
