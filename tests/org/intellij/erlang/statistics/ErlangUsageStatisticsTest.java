@@ -55,7 +55,9 @@ import com.intellij.openapi.projectRoots.impl.ProjectJdkImpl;
 import com.intellij.openapi.roots.ProjectRootManager;
 import com.intellij.openapi.util.io.FileUtil;
 import com.intellij.openapi.util.JDOMUtil;
+import com.intellij.testFramework.DumbModeTestUtils;
 import com.intellij.testFramework.LightVirtualFile;
+import com.intellij.testFramework.LoggedErrorProcessor;
 import com.intellij.testFramework.PlatformTestUtil;
 import com.intellij.util.TimeoutUtil;
 import com.intellij.util.concurrency.AppExecutorUtil;
@@ -515,6 +517,32 @@ public class ErlangUsageStatisticsTest extends ErlangLightPlatformCodeInsightFix
     statistics.tickForTests();
     PlatformTestUtil.waitWithEventsDispatching("the timer did not start a question", () -> statistics.getScheduledForTests() == 1, 10);
     assertTrue(ErlangUsageStatistics.isErlangProject(getProject()));
+  }
+
+  // #2210: while a project without Erlang files stays in dumb mode, every tick of the timer submitted one more check of
+  // it, and the checks waited for the smart mode side by side, until the platform logged "too many non-blocking read
+  // actions" (more than 100 pending in all, more than 10 of them from the same place); one pending check per project is
+  // enough
+  public void testTicksInDumbModeDoNotPileUpChecksOfAProject() {
+    ErlangUsageStatistics statistics = ErlangUsageStatistics.getInstance();
+    statistics.setSchedulerForTests(new FakeScheduler());
+    ErlangUsageStatistics.setErlangProjectForTests(getProject(), false);
+    assertTrue(collector().shouldAsk());
+    assertFalse(collector().isCounting());
+    DumbModeTestUtils.EternalTaskShutdownToken dumb = DumbModeTestUtils.startEternalDumbModeTask(getProject());
+    Throwable logged;
+    try {
+      // 113 ticks are 85 hours of the 45-minute timer; more open projects or other pending read actions need fewer
+      logged = LoggedErrorProcessor.executeAndReturnLoggedError(() -> {
+        for (int i = 0; i < 120; i++) {
+          statistics.tickForTests();
+        }
+      });
+    }
+    finally {
+      DumbModeTestUtils.endEternalDumbModeTaskAndWaitForSmartMode(getProject(), dumb);
+    }
+    assertNull("the ticks piled up checks of the project: " + logged, logged);
   }
 
   // review point 8: an Error, not only an Exception, would end the timer for the rest of the session
