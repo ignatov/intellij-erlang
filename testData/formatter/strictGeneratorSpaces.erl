@@ -3,3 +3,6 @@ strict(L) ->
 
 loose(L) ->
   [A || A<- L].
+
+strict_binary(B) ->
+  [A || <<A>><:= B].
