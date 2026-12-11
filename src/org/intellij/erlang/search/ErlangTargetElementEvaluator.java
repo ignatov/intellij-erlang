@@ -23,6 +23,8 @@ import com.intellij.psi.PsiElement;
 import com.intellij.psi.PsiFile;
 import com.intellij.psi.PsiReference;
 import com.intellij.psi.impl.source.resolve.reference.impl.PsiMultiReference;
+import com.intellij.psi.util.PsiUtilCore;
+import org.intellij.erlang.ErlangTypes;
 import org.intellij.erlang.macrolayer.ErlangMacroLayer;
 import org.intellij.erlang.psi.ErlangQAtom;
 import org.intellij.erlang.psi.impl.ErlangBareMacroReference;
@@ -36,10 +38,12 @@ public class ErlangTargetElementEvaluator extends TargetElementEvaluatorEx2 impl
   /**
    * The name that a macro makes is its own declaration, so the identifier highlighting with
    * the caret on it (the argument of {@code ?HGEN(hfoo).}, a name in a {@code -define} body) paints it and its uses.
+   * The name of a second or later clause of a function names that function, as the name of its first clause does (#2094).
    */
   @Override
   public @Nullable PsiElement getNamedElement(@NotNull PsiElement element) {
-    return ErlangMacroLayer.isMadeNameDeclaration(element) ? element : null;
+    if (ErlangMacroLayer.isMadeNameDeclaration(element)) return element;
+    return PsiUtilCore.getElementType(element) == ErlangTypes.ERL_ATOM_NAME ? ErlangPsiImplUtil.getFunctionOfLaterClauseName(element) : null;
   }
 
   @Override
