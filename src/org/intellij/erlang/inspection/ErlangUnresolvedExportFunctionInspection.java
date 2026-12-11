@@ -18,9 +18,13 @@ package org.intellij.erlang.inspection;
 
 import com.intellij.codeInspection.LocalInspectionToolSession;
 import com.intellij.codeInspection.ProblemsHolder;
+import com.intellij.psi.PsiElement;
 import com.intellij.psi.PsiReference;
+import org.intellij.erlang.macrolayer.ErlangMacroLayer;
 import org.intellij.erlang.psi.ErlangAtom;
 import org.intellij.erlang.psi.ErlangExportFunction;
+import org.intellij.erlang.psi.ErlangFile;
+import org.intellij.erlang.psi.ErlangFunction;
 import org.intellij.erlang.psi.ErlangVisitor;
 import org.intellij.erlang.psi.impl.ErlangPsiImplUtil;
 import org.intellij.erlang.quickfixes.ErlangCreateFunctionQuickFix;
@@ -35,7 +39,8 @@ public class ErlangUnresolvedExportFunctionInspection extends ErlangInspectionBa
       @Override
       public void visitExportFunction(@NotNull ErlangExportFunction o) {
         PsiReference reference = o.getReference();
-        if (reference.resolve() != null) return;
+        PsiElement target = reference.resolve();
+        if (target != null && !isOnlyARecoveryFunction(target)) return;
 
         int arity = ErlangPsiImplUtil.getArity(o.getInteger());
         ErlangAtom atom = o.getQAtom().getAtom();
@@ -49,5 +54,12 @@ public class ErlangUnresolvedExportFunctionInspection extends ErlangInspectionBa
                         new ErlangCreateFunctionQuickFix(fixMessage, name, arity));
       }
     };
+  }
+
+  // the rest of a split form (setup?PAR, hello().) is no function of the source, and no header defines one (#2201)
+  private static boolean isOnlyARecoveryFunction(@NotNull PsiElement target) {
+    return target instanceof ErlangFunction f && target.getContainingFile() instanceof ErlangFile file &&
+           ErlangMacroLayer.isOnlyARecoveryFunction(f) &&
+           ErlangPsiImplUtil.getErlangFunctionsFromIncludes(file, false, f.getName(), f.getArity()).isEmpty();
   }
 }

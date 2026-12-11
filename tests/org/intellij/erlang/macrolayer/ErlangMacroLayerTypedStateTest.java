@@ -130,4 +130,13 @@ public class ErlangMacroLayerTypedStateTest extends ErlangLightPlatformCodeInsig
     List<String> got = highlights(f);
     assertTrue(got.toString(), got.contains(export + "-" + (export + "hello/0".length()) + " Unresolved function hello/0"));
   }
+
+  /** #2201: a header that defines hello/0 still resolves the export entry after a split form. */
+  public void testExportOfAFunctionOfAHeaderCalledAfterASplitForm() {
+    myFixture.addFileToProject("hdr/h.hrl", "hello() -> ok.\n");
+    PsiFile f = myFixture.addFileToProject("hdr/u.erl", "-module(u).\n-include(\"h.hrl\").\n-export([start/0, hello/0]).\n" +
+                                                        "-define(PAR, ()).\nsetup() -> ok.\nstart() -> setup?PAR, hello().\n");
+    myFixture.configureFromExistingVirtualFile(f.getVirtualFile());
+    for (String h : highlights(f)) assertFalse(h, h.contains("hello/0"));
+  }
 }
