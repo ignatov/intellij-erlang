@@ -83,6 +83,7 @@ import org.jetbrains.annotations.Nullable;
 
 import javax.swing.*;
 import java.io.File;
+import java.io.IOException;
 import java.util.*;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -1255,7 +1256,11 @@ public class ErlangPsiImplUtil {
       try {
         String ext = FileUtilRt.getExtension(virtualFile.getName());
         virtualFile.rename(o, StringUtil.replace(newName, "'", "") + "." + ext);
-        renameQAtom(o.getQAtom(), newName);
+      } catch (IOException e) {
+        throw new IncorrectOperationException(e.getMessage(), (Throwable) e);
+      }
+      try {
+        renameQAtom(o.getQAtom(), RESERVED_WORDS.contains(newName) ? '\'' + newName + '\'' : newName);
       } catch (Exception ignored) {
       }
     }
