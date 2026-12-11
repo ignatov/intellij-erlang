@@ -100,11 +100,13 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.TreeSet;
 import java.util.concurrent.Delayed;
 import java.util.concurrent.Future;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 
 public class ErlangUsageStatisticsTest extends ErlangLightPlatformCodeInsightFixtureTestCase {
   private static final String MODULE = """
@@ -530,10 +532,17 @@ public class ErlangUsageStatisticsTest extends ErlangLightPlatformCodeInsightFix
     assertTrue(collector().shouldAsk());
     assertFalse(collector().isCounting());
     DumbModeTestUtils.EternalTaskShutdownToken dumb = DumbModeTestUtils.startEternalDumbModeTask(getProject());
-    Throwable logged;
+    AtomicReference<Throwable> logged = new AtomicReference<>();
     try {
       // 113 ticks are 85 hours of the 45-minute timer; more open projects or other pending read actions need fewer
-      logged = LoggedErrorProcessor.executeAndReturnLoggedError(() -> {
+      LoggedErrorProcessor.executeWith(new LoggedErrorProcessor() {
+        @Override
+        public @NotNull Set<Action> processError(@NotNull String category, @NotNull String message, String @NotNull [] details,
+                                                 @Nullable Throwable t) {
+          logged.compareAndSet(null, t != null ? t : new Throwable(message));
+          return Action.NONE;
+        }
+      }, () -> {
         for (int i = 0; i < 120; i++) {
           statistics.tickForTests();
         }
@@ -542,7 +551,30 @@ public class ErlangUsageStatisticsTest extends ErlangLightPlatformCodeInsightFix
     finally {
       DumbModeTestUtils.endEternalDumbModeTaskAndWaitForSmartMode(getProject(), dumb);
     }
-    assertNull("the ticks piled up checks of the project: " + logged, logged);
+    assertNull("the ticks piled up checks of the project: " + logged.get(), logged.get());
+  }
+
+  // #2210: the check that replaced the earlier ones still runs, once, when the indexing ends
+  public void testCheckReplacedInDumbModeRunsOnceInSmartMode() {
+    ErlangUsageStatistics statistics = ErlangUsageStatistics.getInstance();
+    statistics.setSchedulerForTests(new FakeScheduler());
+    ErlangUsageStatistics.setErlangProjectForTests(getProject(), false);
+    DumbModeTestUtils.EternalTaskShutdownToken dumb = DumbModeTestUtils.startEternalDumbModeTask(getProject());
+    try {
+      for (int i = 0; i < 5; i++) {
+        statistics.tickForTests();
+      }
+      myFixture.addFileToProject("first.erl", "-module(first).\n");
+      statistics.tickForTests();
+      assertFalse(ErlangUsageStatistics.isErlangProject(getProject()));
+    }
+    finally {
+      DumbModeTestUtils.endEternalDumbModeTaskAndWaitForSmartMode(getProject(), dumb);
+    }
+    PlatformTestUtil.waitWithEventsDispatching("the check did not run after the indexing", () -> statistics.getScheduledForTests() == 1, 10);
+    assertTrue(ErlangUsageStatistics.isErlangProject(getProject()));
+    PlatformTestUtil.dispatchAllEventsInIdeEventQueue();
+    assertEquals(1, statistics.getScheduledForTests());
   }
 
   // review point 8: an Error, not only an Exception, would end the timer for the rest of the session
