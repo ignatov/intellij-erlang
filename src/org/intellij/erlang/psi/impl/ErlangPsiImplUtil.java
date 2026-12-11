@@ -2104,8 +2104,9 @@ public class ErlangPsiImplUtil {
 
   @NotNull
   public static ErlangStringLiteral updateText(@NotNull ErlangStringLiteral o, @NotNull String text) {
-    ErlangExpression expression = ErlangElementFactory.createExpressionFromText(o.getProject(), text);
-    return (ErlangStringLiteralImpl)o.replace(expression);
+    ErlangStringLiteral literal = ErlangElementFactory.createStringLiteralFromText(o.getProject(), text);
+    if (literal == null) throw new IncorrectOperationException("Not a string literal: " + text);
+    return (ErlangStringLiteral)o.replace(literal);
   }
 
   @NotNull
