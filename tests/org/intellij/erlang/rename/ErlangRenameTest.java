@@ -74,6 +74,27 @@ public class ErlangRenameTest extends ErlangLightPlatformCodeInsightFixtureTestC
     testFunctionToExistingFunctionIsAConflict();
   }
 
+  // issue 2199: the call hello() after setup?PAR, is no function of the source; rename from it renames the real hello/0
+  public void testFunctionFromCallAfterSplitForm() {
+    myFixture.configureByText("greet.erl", """
+      -module(greet).
+      -export([start/0, setup/0, hello/0]).
+      -define(PAR, ()).
+      start() -> setup?PAR, hel<caret>lo().
+      setup() -> ok.
+      hello() -> ok.
+      """);
+    myFixture.renameElementAtCaret("bye");
+    myFixture.checkResult("""
+      -module(greet).
+      -export([start/0, setup/0, bye/0]).
+      -define(PAR, ()).
+      start() -> setup?PAR, bye().
+      setup() -> ok.
+      bye() -> ok.
+      """);
+  }
+
   public void testFunctionToExistingNameOfOtherArityIsNoConflict() {
     myFixture.configureByText("a.erl", "-module(a).\n-export([foo/0, bar/1]).\nf<caret>oo() -> one.\nbar(X) -> X.\n");
     myFixture.renameElementAtCaret("bar");
