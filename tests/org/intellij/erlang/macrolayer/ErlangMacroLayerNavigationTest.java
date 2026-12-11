@@ -283,4 +283,16 @@ public class ErlangMacroLayerNavigationTest extends ErlangLightPlatformCodeInsig
     assertNotNull(target);
     assertFalse("pm.erl was parsed", ((com.intellij.psi.impl.source.PsiFileImpl)pm).isContentsLoaded());
   }
+
+  /** #2200: the remote call {@code greet3:hello()} goes to the real {@code hello() -> ok.}, not to the call in start/0 after {@code setup?PAR,}. */
+  public void testRemoteCallOfRealFunctionAfterFragmentMacro() throws Exception {
+    for (String n : List.of("greet3.erl", "caller3.erl")) {
+      myFiles.put(n, myFixture.addFileToProject("nav/" + n, read(Paths.get("testData/macroLayer/nav", n))));
+    }
+    for (String n : List.of("greet3.erl", "caller3.erl")) {
+      myFixture.configureFromExistingVirtualFile(myFiles.get(n).getVirtualFile());
+      myFixture.doHighlighting();
+    }
+    assertEquals("greet3.erl:13:hello", navigate("caller3.erl", "hello()", 0));
+  }
 }
