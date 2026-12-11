@@ -147,4 +147,15 @@ public class ErlangMacroLayerTypedStateTest extends ErlangLightPlatformCodeInsig
     myFixture.configureFromExistingVirtualFile(f.getVirtualFile());
     for (String h : highlights(f)) assertFalse(h, h.contains("module_info/0"));
   }
+
+  /** #2201: a macro of an included header may make hello/0, which the plugin cannot tell, so the export entry is not reported. */
+  public void testExportOfAFunctionMadeByAMacroOfAHeaderCalledAfterASplitForm() {
+    myFixture.addFileToProject("hdrmacro/h.hrl", "-define(DEF(N), N() -> ok).\n?DEF(hello).\n");
+    PsiFile f = myFixture.addFileToProject("hdrmacro/u.erl", "-module(u).\n-export([start/0, hello/0]).\n-include(\"h.hrl\").\n" +
+                                                             "-define(PAR, ()).\nsetup() -> ok.\nstart() -> setup?PAR, hello().\n");
+    myFixture.configureFromExistingVirtualFile(f.getVirtualFile());
+    int export = f.getText().indexOf("hello/0");
+    List<String> got = highlights(f);
+    assertFalse(got.toString(), got.contains(export + "-" + (export + "hello/0".length()) + " Unresolved function hello/0"));
+  }
 }
