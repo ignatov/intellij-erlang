@@ -20,6 +20,7 @@ import com.intellij.codeInspection.LocalInspectionToolSession;
 import com.intellij.codeInspection.ProblemsHolder;
 import com.intellij.psi.PsiElement;
 import com.intellij.psi.PsiReference;
+import org.intellij.erlang.bif.ErlangBifTable;
 import org.intellij.erlang.macrolayer.ErlangMacroLayer;
 import org.intellij.erlang.psi.ErlangAtom;
 import org.intellij.erlang.psi.ErlangExportFunction;
@@ -56,9 +57,11 @@ public class ErlangUnresolvedExportFunctionInspection extends ErlangInspectionBa
     };
   }
 
-  // the rest of a split form (setup?PAR, hello().) is no function of the source, and no header defines one (#2201)
+  // the rest of a split form (setup?PAR, hello().) is no function of the source, no header defines one and the
+  // compiler does not generate it (module_info/0,1) (#2201)
   private static boolean isOnlyARecoveryFunction(@NotNull PsiElement target) {
     return target instanceof ErlangFunction f && target.getContainingFile() instanceof ErlangFile file &&
+           !ErlangBifTable.isBif("", f.getName(), f.getArity()) &&
            ErlangMacroLayer.isOnlyARecoveryFunction(f) &&
            ErlangPsiImplUtil.getErlangFunctionsFromIncludes(file, false, f.getName(), f.getArity()).isEmpty();
   }
