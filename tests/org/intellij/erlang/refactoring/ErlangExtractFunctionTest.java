@@ -40,6 +40,8 @@ public class ErlangExtractFunctionTest extends ErlangLightPlatformCodeInsightFix
   public void testAtom()   { doTest(); }
   public void testQuotedAtom() { doTest(); }
   public void testQuotedAtomNotAWord() { doTest(); }
+  public void testQuotedAtomReservedWordIf() { doTest(); }
+  public void testQuotedAtomReservedWordCase() { doTest(); }
   public void testCaretInExpression() { doTest(); }
   public void testSelectionEndsWithSemicolon() { doTest(); }
   public void testSelectionEndsWithDot() { doTest(); }
