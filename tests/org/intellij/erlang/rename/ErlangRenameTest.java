@@ -95,6 +95,48 @@ public class ErlangRenameTest extends ErlangLightPlatformCodeInsightFixtureTestC
       """);
   }
 
+  // issue 2199: rename from the real hello/0 renames the call after setup?PAR, too
+  public void testFunctionFromDeclarationAfterSplitForm() {
+    myFixture.configureByText("greet.erl", """
+      -module(greet).
+      -export([start/0, setup/0, hello/0]).
+      -define(PAR, ()).
+      start() -> setup?PAR, hello().
+      setup() -> ok.
+      hel<caret>lo() -> ok.
+      """);
+    myFixture.renameElementAtCaret("bye");
+    myFixture.checkResult("""
+      -module(greet).
+      -export([start/0, setup/0, bye/0]).
+      -define(PAR, ()).
+      start() -> setup?PAR, bye().
+      setup() -> ok.
+      bye() -> ok.
+      """);
+  }
+
+  // issue 2199: in-place rename from the call after setup?PAR, renames the real hello/0
+  public void testFunctionFromCallAfterSplitFormInplace() {
+    myFixture.configureByText("greet.erl", """
+      -module(greet).
+      -export([start/0, setup/0, hello/0]).
+      -define(PAR, ()).
+      start() -> setup?PAR, hel<caret>lo().
+      setup() -> ok.
+      hello() -> ok.
+      """);
+    CodeInsightTestUtil.doInlineRename(new MemberInplaceRenameHandler(), "bye", myFixture);
+    myFixture.checkResult("""
+      -module(greet).
+      -export([start/0, setup/0, bye/0]).
+      -define(PAR, ()).
+      start() -> setup?PAR, bye().
+      setup() -> ok.
+      bye() -> ok.
+      """);
+  }
+
   public void testFunctionToExistingNameOfOtherArityIsNoConflict() {
     myFixture.configureByText("a.erl", "-module(a).\n-export([foo/0, bar/1]).\nf<caret>oo() -> one.\nbar(X) -> X.\n");
     myFixture.renameElementAtCaret("bar");
