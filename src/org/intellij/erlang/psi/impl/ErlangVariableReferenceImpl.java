@@ -48,7 +48,8 @@ public class ErlangVariableReferenceImpl extends ErlangPsiPolyVariantCachingRefe
     return multiResolveOnMaster().length == 0 ? ErlangMacroLayer.multiResolveFallback(this) : ResolveResult.EMPTY_ARRAY;
   }
 
-  private ResolveResult @NotNull [] multiResolveOnMaster() {
+  /** The variables this one resolves to without the macro layer (not cached). */
+  public ResolveResult @NotNull [] multiResolveOnMaster() {
     List<ErlangQVar> result = processVariables(myElement, new ErlangVarProcessor(myElement.getText(), myElement));
     return result.isEmpty() ? ResolveResult.EMPTY_ARRAY : PsiElementResolveResult.createResults(result);
   }

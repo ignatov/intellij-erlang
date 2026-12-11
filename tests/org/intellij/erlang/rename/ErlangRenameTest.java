@@ -245,6 +245,120 @@ public class ErlangRenameTest extends ErlangLightPlatformCodeInsightFixtureTestC
   public void testCompFilterReceiveFromGenerator() { doTest("Zz"); } // issue 1668
   public void testCompFilterReceiveFromTemplate() { doTest("Zz"); } // issue 1668
 
+  // issue 2154: the new name is already a variable of the clause, so the rename would merge the two variables
+  public void testVariableToExistingVariableIsAConflict() {
+    String text = "-module(a).\n-export([f/2]).\nf(<caret>A, B) -> A + B.\n";
+    myFixture.configureByText("a.erl", text);
+    try {
+      myFixture.renameElementAtCaret("B");
+      fail("no conflict: " + myFixture.getEditor().getDocument().getText());
+    }
+    catch (BaseRefactoringProcessor.ConflictsInTestsException e) {
+      assertTrue(e.getMessages().toString(), e.getMessages().toString().contains("B"));
+    }
+    myFixture.checkResult(text);
+  }
+
+  // issue 2154: the new name is bound in the clause around the fun whose argument is renamed
+  public void testFunArgumentToEnclosingVariableIsAConflict() {
+    doConflictTest("f(B) -> fun(<caret>A) -> A + B end.\n", "B", "Variable B already exists in f/1");
+  }
+
+  // issue 2154: the new name is bound in the clause around the comprehension whose generator variable is renamed
+  public void testGeneratorVariableToEnclosingVariableIsAConflict() {
+    doConflictTest("f(B, L) -> [<caret>A + B || A <- L].\n", "B", "Variable B already exists in f/2");
+  }
+
+  // issue 2154: the new name is bound only later in the clause
+  public void testVariableToLaterVariableIsAConflict() {
+    doConflictTest("f(<caret>A) -> B = 1, A + B.\n", "B", "Variable B already exists in f/1");
+  }
+
+  // issue 2154: the same name in another clause, or shadowed by a fun argument, is another variable
+  public void testVariableToNameOfOtherClause() {
+    doNoConflictTest("f(<caret>A) -> A;\nf(B) -> B.\n", "B", "f(B) -> B;\nf(B) -> B.\n");
+  }
+
+  public void testVariableToNameShadowedByFunArgument() {
+    doNoConflictTest("f(<caret>A) -> fun(B) -> B end, A.\n", "B", "f(B) -> fun(B) -> B end, B.\n");
+  }
+
+  public void testVariableToNameOfOtherCaseClause() {
+    doNoConflictTest("f(X) -> case X of 1 -> <caret>A = 1, A; _ -> B = 2, B end.\n", "B",
+                     "f(X) -> case X of 1 -> B = 1, B; _ -> B = 2, B end.\n");
+  }
+
+  // issue 2154: _ never binds, so renaming to it merges nothing
+  public void testVariableToUnderscoreInHead() {
+    doNoConflictTest("f(<caret>A, _) -> ok.\n", "_", "f(_, _) -> ok.\n");
+  }
+
+  public void testVariableToUnderscoreInBody() {
+    doNoConflictTest("f() -> <caret>A = g(), _ = h(), ok.\n", "_", "f() -> _ = g(), _ = h(), ok.\n");
+  }
+
+  // issue 2154: a variable of another if clause, catch clause or spec clause is another variable
+  public void testVariableToNameOfOtherIfClause() {
+    doNoConflictTest("f(X) -> if X -> <caret>A = 1, A; true -> B = 2, B end.\n", "B",
+                     "f(X) -> if X -> B = 1, B; true -> B = 2, B end.\n");
+  }
+
+  public void testVariableToNameOfOtherCatchClause() {
+    doNoConflictTest("f(X) -> try X of 1 -> ok catch <caret>A -> A; B -> B end.\n", "B",
+                     "f(X) -> try X of 1 -> ok catch B -> B; B -> B end.\n");
+  }
+
+  public void testVariableToNameOfOtherClassCatchClause() {
+    doNoConflictTest("f(X) -> try X of 1 -> ok catch error:<caret>A -> A; throw:B -> B end.\n", "B",
+                     "f(X) -> try X of 1 -> ok catch error:B -> B; throw:B -> B end.\n");
+  }
+
+  public void testTypeVariableToNameOfOtherSpecClause() {
+    doNoConflictTest("-spec f(<caret>A) -> A when A :: integer(); (B) -> B when B :: atom().\n", "B",
+                     "-spec f(B) -> B when B :: integer(); (B) -> B when B :: atom().\n");
+  }
+
+  // issue 2154: the renamed variable also occurs in a later sibling clause, which has a variable of the new name
+  public void testVariableOfTwoIfClausesToNameOfLaterClauseIsAConflict() {
+    doConflictTest("f(X, Y) -> if X -> <caret>A = Y, A; true -> A = Y, B = g(), A + B end.\n", "B", "Variable B already exists in f/2");
+  }
+
+  public void testVariableOfTwoCatchClausesToNameOfLaterClauseIsAConflict() {
+    doConflictTest("f(X) -> try X catch {a, <caret>A} -> A; {A, B} -> A + B end.\n", "B", "Variable B already exists in f/1");
+  }
+
+  public void testTypeVariableOfTwoSpecClausesToNameOfLaterClauseIsAConflict() {
+    String text = "-module(a).\n-spec f(<caret>A, integer()) -> A; (A, B) -> {A, B}.\n";
+    myFixture.configureByText("a.erl", text);
+    try {
+      myFixture.renameElementAtCaret("B");
+      fail("no conflict: " + myFixture.getEditor().getDocument().getText());
+    }
+    catch (BaseRefactoringProcessor.ConflictsInTestsException e) {
+      assertEquals(List.of("Variable B already exists"), List.copyOf(e.getMessages()));
+    }
+    myFixture.checkResult(text);
+  }
+
+  private void doConflictTest(String function, String newName, String conflict) {
+    String text = "-module(a).\n" + function;
+    myFixture.configureByText("a.erl", text);
+    try {
+      myFixture.renameElementAtCaret(newName);
+      fail("no conflict: " + myFixture.getEditor().getDocument().getText());
+    }
+    catch (BaseRefactoringProcessor.ConflictsInTestsException e) {
+      assertEquals(List.of(conflict), List.copyOf(e.getMessages()));
+    }
+    myFixture.checkResult(text);
+  }
+
+  private void doNoConflictTest(String function, String newName, String expected) {
+    myFixture.configureByText("a.erl", "-module(a).\n" + function);
+    myFixture.renameElementAtCaret(newName);
+    myFixture.checkResult("-module(a).\n" + expected);
+  }
+
   // issue 1295: a chain of n left-associative operators is a PSI tree n levels deep
   public void testLongOperatorChain() {
     String chain = " + 1".repeat(12000);
