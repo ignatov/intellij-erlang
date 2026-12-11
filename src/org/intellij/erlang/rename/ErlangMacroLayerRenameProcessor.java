@@ -1,5 +1,6 @@
 package org.intellij.erlang.rename;
 
+import com.intellij.openapi.editor.Editor;
 import com.intellij.openapi.util.TextRange;
 import com.intellij.openapi.util.text.StringUtil;
 import com.intellij.psi.*;
@@ -43,6 +44,15 @@ public class ErlangMacroLayerRenameProcessor extends RenamePsiElementProcessor {
   public boolean canProcessElement(@NotNull PsiElement element) {
     return element instanceof ErlangMacroLayerHeaderTarget || ErlangMacroLayer.isNameMadeByMacro(element) ||
            element instanceof ErlangFunction;
+  }
+
+  /** A function that the recovery made from a call after a split form ({@code setup?PAR, hello().}): the real one (#2199). */
+  @Override
+  public @Nullable PsiElement substituteElementToRename(@NotNull PsiElement element, @Nullable Editor editor) {
+    if (element instanceof ErlangFunction function && function.getContainingFile() instanceof ErlangFile file) {
+      return ErlangMacroLayer.preferSourceFunction(file, function);
+    }
+    return element;
   }
 
   /** The functions of the main tree that a made function name continues are renamed with it (their callers too). */
