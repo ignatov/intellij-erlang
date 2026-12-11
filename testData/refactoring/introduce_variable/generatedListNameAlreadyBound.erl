@@ -1,0 +1,1 @@
+f(List) -> length(List) + length(<selection>[1, 2]</selection>).
