@@ -117,4 +117,17 @@ public class ErlangMacroLayerTypedStateTest extends ErlangLightPlatformCodeInsig
     myFixture.configureFromExistingVirtualFile(f.getVirtualFile());
     assertEquals(List.of(), highlights(f));
   }
+
+  /**
+   * #2201: after {@code setup?PAR,} the recovery makes {@code hello().} a function, but the source defines no hello/0.
+   * erlc reports "function hello/0 undefined" for the export entry, so it is an unresolved function here too.
+   */
+  public void testExportOfAnUndefinedFunctionCalledAfterASplitForm() {
+    PsiFile f = myFixture.addFileToProject("undef/u.erl", "-module(u).\n-export([start/0, hello/0]).\n-define(PAR, ()).\n" +
+                                                          "setup() -> ok.\nstart() -> setup?PAR, hello().\n");
+    myFixture.configureFromExistingVirtualFile(f.getVirtualFile());
+    int export = f.getText().indexOf("hello/0");
+    List<String> got = highlights(f);
+    assertTrue(got.toString(), got.contains(export + "-" + (export + "hello/0".length()) + " Unresolved function hello/0"));
+  }
 }
