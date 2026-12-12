@@ -204,6 +204,36 @@ public class RebarEunitRerunFailedTestsActionTest extends BasePlatformTestCase {
     assertTrue(notifications.get(0).getContent(), notifications.get(0).getContent().endsWith("Tests failed: c:with1"));
   }
 
+  public void testGeneratedTestsNotificationShowsThreeNames() throws ExecutionException {
+    useRebar("rebar3");
+    myFixture.addFileToProject("g.erl", """
+      -module(g).
+      -include_lib("eunit/include/eunit.hrl").
+      g_test_() -> {with, 1, [fun w1/1, fun w2/1, fun w3/1, fun w4/1, fun w5/1]}.
+      w1(_) -> error(bad).
+      w2(_) -> error(bad).
+      w3(_) -> error(bad).
+      w4(_) -> error(bad).
+      w5(_) -> error(bad).
+      """);
+    RebarEunitRunConfiguration configuration = new RebarEunitRunConfiguration(getProject(), "eunit");
+    configuration.setCommand("eunit");
+    configuration.setModule(getModule());
+    SMTestProxy.SMRootTestProxy root = new SMTestProxy.SMRootTestProxy();
+    for (int i = 1; i <= 5; i++) {
+      root.addChild(finishedTest("eunit://g:w" + i + ":-1", true));
+    }
+    List<Notification> notifications = collectNotifications(ApplicationManager.getApplication().getMessageBus());
+
+    getRerunConfiguration(configuration, root);
+
+    PlatformTestUtil.dispatchAllInvocationEventsInIdeEventQueue();
+    assertSize(1, notifications);
+    assertEquals("Some tests cannot be rerun directly", notifications.get(0).getTitle());
+    assertTrue(notifications.get(0).getContent(),
+               notifications.get(0).getContent().endsWith("Tests failed: g:w1, g:w2, g:w3 and 2 more"));
+  }
+
   public void testRebar2RunProfileReportsTestsThatCannotBeRerun() throws ExecutionException {
     useRebar("rebar");
     myFixture.addFileToProject("a.erl", A);

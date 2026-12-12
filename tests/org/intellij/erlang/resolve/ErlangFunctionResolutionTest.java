@@ -29,6 +29,7 @@ import org.intellij.erlang.psi.ErlangExportFunction;
 import org.intellij.erlang.psi.ErlangFunction;
 import org.intellij.erlang.psi.ErlangFunctionCallExpression;
 import org.intellij.erlang.psi.ErlangFunctionWithArity;
+import org.intellij.erlang.psi.ErlangImportFunction;
 import org.intellij.erlang.psi.ErlangQAtom;
 import org.intellij.erlang.psi.impl.ErlangPsiImplUtil;
 import org.intellij.erlang.sdk.ErlangSdkRelease;
@@ -109,6 +110,17 @@ public class ErlangFunctionResolutionTest extends ErlangLightPlatformCodeInsight
     assertResolvesTo(getElementAtCaret(ErlangFunctionWithArity.class).getReference(), "test.erl", "g", 10);
   }
 
+  // issue 2043: ?'MODULE' is the module macro, as ?MODULE
+  public void testFunQualifiedWithQuotedModuleMacro() {
+    myFixture.configureByText("test.erl", """
+      -module(test).
+      g(_) -> ok.
+      g() -> ok.
+      h() -> fun ?'MODULE':<caret>g/1.
+      """);
+    assertResolvesTo(getElementAtCaret(ErlangFunctionWithArity.class).getReference(), "test.erl", "g", 1);
+  }
+
   // issue 1609: the call hello() after setup?PAR, is no function of the source; the export names the real hello/0
   public void testExportOfFunctionAfterSplitForm() {
     myFixture.configureByText("greet.erl", """
@@ -140,6 +152,47 @@ public class ErlangFunctionResolutionTest extends ErlangLightPlatformCodeInsight
     Collection<UsageInfo> usages = myFixture.findUsages(function);
     assertEquals(1, usages.size());
     assertInstanceOf(ContainerUtil.getFirstItem(usages).getElement(), ErlangExportFunction.class);
+  }
+
+  // issue 1735: an -import entry without a module (erlc rejects it) must not resolve through itself
+  public void testImportWithoutModule() {
+    myFixture.configureByText("attr_19.erl", """
+      -module(attr_19).
+      -export([f/0]).
+      -import([<caret>map/2]).
+      -record(after_attr, {a}).
+      f() -> #after_attr{}.
+      """);
+    PsiReference reference = getElementAtCaret(ErlangImportFunction.class).getReference();
+    assertNotNull(reference);
+    assertNull(reference.resolve());
+  }
+
+  public void testCallOfImportWithoutModule() {
+    myFixture.configureByText("attr_19.erl", """
+      -module(attr_19).
+      -export([f/0]).
+      -import([map/2]).
+      f() -> <caret>map(1, 2).
+      """);
+    PsiReference reference = getElementAtCaret(ErlangFunctionCallExpression.class).getReference();
+    assertNotNull(reference);
+    assertNull(reference.resolve());
+    assertNotNull(((PsiPolyVariantReference) reference).multiResolve(true));
+  }
+
+  public void testImportWithMacroModule() {
+    myFixture.configureByText("attr_19.erl", """
+      -module(attr_19).
+      -export([f/0]).
+      -define(M, lists).
+      -import(?M, [<caret>map/2]).
+      f() -> map(1, 2).
+      """);
+    PsiReference reference = getElementAtCaret(ErlangImportFunction.class).getReference();
+    assertNotNull(reference);
+    assertNull(reference.resolve());
+    assertNotNull(((PsiPolyVariantReference) reference).multiResolve(true));
   }
 
   private void doExportTest(@NotNull String focusedFile, @NotNull String expectedFile, @NotNull String... otherFiles) {

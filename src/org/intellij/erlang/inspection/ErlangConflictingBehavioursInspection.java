@@ -21,10 +21,10 @@ import com.intellij.openapi.util.Pair;
 import com.intellij.util.SmartList;
 import com.intellij.util.containers.ContainerUtil;
 import com.intellij.util.containers.MultiMap;
-import org.intellij.erlang.psi.ErlangBehaviour;
-import org.intellij.erlang.psi.ErlangFile;
-import org.intellij.erlang.psi.ErlangModule;
+import org.intellij.erlang.psi.*;
 import org.intellij.erlang.psi.impl.ErlangPsiImplUtil;
+import org.intellij.erlang.sdk.ErlangSdkRelease;
+import org.intellij.erlang.sdk.ErlangSdkType;
 import org.jetbrains.annotations.NotNull;
 
 import java.util.*;
@@ -71,6 +71,8 @@ public class ErlangConflictingBehavioursInspection extends ErlangInspectionBase 
   private static List<Pair<String, List<String>>> computeCallbacksRequiredByMultipleModules(@NotNull ErlangFile file) {
     List<String> orderedCallbacks = new SmartList<>();
     final MultiMap<String, String> callbacksToOwners = MultiMap.create();
+    ErlangSdkRelease release = ErlangSdkType.getRelease(file);
+    boolean supportOptionalCallbacks = release == null || !ErlangSdkRelease.V_18_0.isNewerThan(release);
 
     Set<String> distinctBehaviours = new HashSet<>();
     for (ErlangBehaviour behaviour : file.getBehaviours()) {
@@ -80,7 +82,10 @@ public class ErlangConflictingBehavioursInspection extends ErlangInspectionBase 
       ErlangFile behaviourModule = ErlangPsiImplUtil.resolveToFile(behaviour.getModuleRef());
       if (behaviourModule == null) continue;
 
-      for (String callback : behaviourModule.getCallbackMap().keySet()) {
+      for (Map.Entry<String, ErlangCallbackSpec> entry : behaviourModule.getCallbackMap().entrySet()) {
+        String callback = entry.getKey();
+        ErlangCallbackSpec spec = entry.getValue();
+        if (supportOptionalCallbacks && spec.isOptional() && !isExported(file, spec)) continue;
         if (!callbacksToOwners.containsKey(callback)) {
           orderedCallbacks.add(callback);
         }
@@ -93,5 +98,11 @@ public class ErlangConflictingBehavioursInspection extends ErlangInspectionBase 
       return callbackOwners.size() < 2 ? null :
              Pair.create(callback, new ArrayList<>(callbackOwners));
     });
+  }
+
+  private static boolean isExported(@NotNull ErlangFile file, @NotNull ErlangCallbackSpec spec) {
+    String name = ErlangPsiImplUtil.getCallbackSpecName(spec);
+    ErlangFunction function = name != null ? file.getFunction(name, ErlangPsiImplUtil.getCallbackSpecArity(spec)) : null;
+    return function != null && function.isExported();
   }
 }

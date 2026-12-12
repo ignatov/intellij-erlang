@@ -18,13 +18,17 @@ package org.intellij.erlang.refactoring;
 
 import com.intellij.codeInsight.template.impl.TemplateManagerImpl;
 import com.intellij.codeInsight.template.impl.TemplateState;
+import com.intellij.openapi.application.WriteAction;
 import com.intellij.openapi.command.WriteCommandAction;
 import com.intellij.openapi.util.TextRange;
+import com.intellij.psi.PsiElement;
 import com.intellij.refactoring.util.CommonRefactoringUtil;
 import com.intellij.testFramework.fixtures.BasePlatformTestCase;
 import com.intellij.ui.ChooserInterceptor;
 import com.intellij.ui.UiInterceptors;
 import org.intellij.erlang.refactoring.introduce.ErlangIntroduceVariableHandler;
+
+import java.io.IOException;
 
 import static org.intellij.erlang.refactoring.introduce.ErlangIntroduceVariableHandler.ReplaceStrategy;
 import static org.intellij.erlang.refactoring.introduce.ErlangIntroduceVariableHandler.ReplaceStrategy.ALL;
@@ -62,6 +66,7 @@ public class ErlangIntroduceVariableTest extends BasePlatformTestCase {
   public void testSelectedFunPattern() { doTest(); }
   public void testQuotedAtom()              { doTest(); }
   public void testQuotedAtomWithoutLetters() { doTest(); }
+  public void testUpperCaseQuotedAtom()     { doTest(); }
   public void testQuotedFunctionCall()      { doTest(); }
 
   public void testExpressionUsingGeneratorVariable() {
@@ -81,6 +86,9 @@ public class ErlangIntroduceVariableTest extends BasePlatformTestCase {
   public void testExpressionUsingGeneratorVariableInFilter() { doTestRefused(); }
   public void testExpressionUsingBinaryGeneratorVariable()   { doTestRefused(); }
   public void testExpressionUsingVariableBoundInSameStatement(){ doTestRefused(); }
+  public void testExpressionUsingVariableBoundInBeginBlock()  { doTest(); }
+  public void testOccurrencesInsideAndAfterBeginBlock()      { doTest(); }
+  public void testBeginBlockInCaseClause()                   { doTest(); }
   public void testGeneratorSourceExtracted()                 { doTest(); }
   public void testFunClauseVariable()                        { doTest(); }
 
@@ -122,6 +130,87 @@ public class ErlangIntroduceVariableTest extends BasePlatformTestCase {
 
   public void testSelectionInFunctionClauseGuard() {
     doTestCannotPerform();
+  }
+
+  public void testSelectionOfTrailingWhitespace() { doTestCannotPerform(); }
+  public void testSelectionOutsideExpression()    { doTestCannotPerform(); }
+  public void testCaretOutsideClauseBody()        { doTestCannotPerform(); }
+  public void testOccurrenceInNestedClauseFirst() { doTest(); }
+  public void testAllOccurrencesChosen()          { doTestWithChoice("ALL"); }
+  public void testThisOccurrenceOnlyChosen()      { doTestWithChoice("NO"); }
+
+  public void testSelectionWithErrors() {
+    String name = getTestName(true);
+    myFixture.configureByFile(name + ".erl");
+    try {
+      new ErlangIntroduceVariableHandler(ALL).invoke(myFixture.getProject(), myFixture.getEditor(), myFixture.getFile(), null);
+      fail("Expected the Selected expression contains errors hint");
+    }
+    catch (CommonRefactoringUtil.RefactoringErrorHintException e) {
+      assertEquals("Selected expression contains errors", e.getMessage());
+    }
+    myFixture.checkResultByFile(name + ".erl");
+  }
+
+  public void testReadOnlyFile() throws IOException {
+    String name = getTestName(true);
+    myFixture.configureByFile(name + ".erl");
+    WriteAction.runAndWait(() -> myFixture.getFile().getVirtualFile().setWritable(false));
+    new ErlangIntroduceVariableHandler(ALL).invoke(myFixture.getProject(), myFixture.getEditor(), myFixture.getFile(), null);
+    myFixture.checkResultByFile(name + ".erl");
+  }
+
+  public void testInvokeOnElements() {
+    String name = getTestName(true);
+    myFixture.configureByFile(name + ".erl");
+    new ErlangIntroduceVariableHandler(ALL).invoke(myFixture.getProject(), new PsiElement[]{myFixture.getFile()}, null);
+    myFixture.checkResultByFile(name + ".erl");
+  }
+
+  public void testRefactoringOptionsInModalDialogs() {
+    String name = getTestName(true);
+    myFixture.configureByFile(name + ".erl");
+    myFixture.getEditor().getSettings().setVariableInplaceRenameEnabled(false);
+    new ErlangIntroduceVariableHandler(ALL).invoke(myFixture.getProject(), myFixture.getEditor(), myFixture.getFile(), null);
+    myFixture.checkResultByFile(name + "-after.erl");
+  }
+
+  public void testRefactoringOptionsInModalDialogsCaret() {
+    TemplateManagerImpl.setTemplateTesting(getTestRootDisposable());
+    myFixture.configureByFile("simple.erl");
+    myFixture.getEditor().getSettings().setVariableInplaceRenameEnabled(false);
+    new ErlangIntroduceVariableHandler(ALL).invoke(myFixture.getProject(), myFixture.getEditor(), myFixture.getFile(), null);
+    assertNull(TemplateManagerImpl.getTemplateState(myFixture.getEditor()));
+    myFixture.checkResultByFile("simple-after.erl");
+  }
+
+  public void testRefactoringOptionsInModalDialogsThisOccurrenceOnly() {
+    UiInterceptors.register(new ChooserInterceptor(null, "NO"));
+    myFixture.configureByFile("thisOccurrenceOnlyChosen.erl");
+    myFixture.getEditor().getSettings().setVariableInplaceRenameEnabled(false);
+    new ErlangIntroduceVariableHandler().invoke(myFixture.getProject(), myFixture.getEditor(), myFixture.getFile(), null);
+    myFixture.checkResultByFile("thisOccurrenceOnlyChosen-after.erl");
+  }
+
+  public void testRefactoringOptionsInModalDialogsCannotPerform() {
+    myFixture.configureByFile("selectionOutsideExpression.erl");
+    myFixture.getEditor().getSettings().setVariableInplaceRenameEnabled(false);
+    try {
+      new ErlangIntroduceVariableHandler(ALL).invoke(myFixture.getProject(), myFixture.getEditor(), myFixture.getFile(), null);
+      fail("Expected the Cannot Perform Refactoring hint");
+    }
+    catch (CommonRefactoringUtil.RefactoringErrorHintException e) {
+      assertEquals("Cannot Perform Refactoring", e.getMessage());
+    }
+    myFixture.checkResultByFile("selectionOutsideExpression.erl");
+  }
+
+  private void doTestWithChoice(String choice) {
+    UiInterceptors.register(new ChooserInterceptor(null, choice));
+    String name = getTestName(true);
+    myFixture.configureByFile(name + ".erl");
+    new ErlangIntroduceVariableHandler().invoke(myFixture.getProject(), myFixture.getEditor(), myFixture.getFile(), null);
+    myFixture.checkResultByFile(name + "-after.erl");
   }
 
   private void doTestCannotPerform() { doTestCannotPerform(ALL); }

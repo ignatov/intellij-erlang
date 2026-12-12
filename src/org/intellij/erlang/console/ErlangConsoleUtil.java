@@ -26,11 +26,15 @@ import com.intellij.openapi.roots.CompilerModuleExtension;
 import com.intellij.openapi.roots.ModuleRootManager;
 import com.intellij.openapi.roots.ProjectRootManager;
 import com.intellij.openapi.util.io.FileUtil;
+import com.intellij.openapi.util.text.StringUtil;
 import com.intellij.openapi.vfs.VfsUtilCore;
 import com.intellij.openapi.vfs.VirtualFile;
 import com.intellij.util.ObjectUtils;
 import org.intellij.erlang.configuration.ErlangCompilerSettings;
+import org.intellij.erlang.jps.model.JpsErlangSdkType;
 import org.intellij.erlang.jps.rebar.RebarBuilder;
+import org.intellij.erlang.sdk.ErlangSdkType;
+import org.intellij.erlang.sdk.ErlangSystemUtil;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
@@ -76,7 +80,8 @@ public final class ErlangConsoleUtil {
       ModuleRootManager moduleRootManager = ModuleRootManager.getInstance(codePathModule);
       CompilerModuleExtension compilerModuleExt =
         moduleRootManager.getModuleExtension(CompilerModuleExtension.class);
-      VirtualFile buildOutput = useTestOutputPath && codePathModule == module ?
+      VirtualFile buildOutput = compilerModuleExt == null ? null :
+        useTestOutputPath && codePathModule == module ?
         getCompilerOutputPathForTests(compilerModuleExt) : 
         compilerModuleExt.getCompilerOutputPath();
       if (buildOutput != null) {
@@ -137,7 +142,7 @@ public final class ErlangConsoleUtil {
   }
 
   @Nullable
-  private static VirtualFile getCompilerOutputPathForTests(CompilerModuleExtension module) {
+  private static VirtualFile getCompilerOutputPathForTests(@NotNull CompilerModuleExtension module) {
     VirtualFile testPath = module.getCompilerOutputPathForTests();
     return testPath == null || !testPath.exists() ? module.getCompilerOutputPath() : testPath;
   }
@@ -152,17 +157,21 @@ public final class ErlangConsoleUtil {
 
   @NotNull
   static String getErlPath(@NotNull Project project, @Nullable Module module) throws ExecutionException {
-    Sdk sdk;
-    if (module != null) {
-      sdk = ModuleRootManager.getInstance(module).getSdk();
+    String homePath;
+    if (ErlangSystemUtil.isSmallIde()) {
+      homePath = ErlangSdkType.getSdkPath(project);
+      if (StringUtil.isEmpty(homePath)) {
+        throw new ExecutionException("Erlang SDK path is not set in Settings | Erlang External Tools.");
+      }
     }
     else {
-      sdk = ProjectRootManager.getInstance(project).getProjectSdk();
+      Sdk sdk = module != null ? ModuleRootManager.getInstance(module).getSdk()
+                               : ProjectRootManager.getInstance(project).getProjectSdk();
+      homePath = sdk != null && sdk.getSdkType() == ErlangSdkType.getInstance() ? sdk.getHomePath() : null;
+      if (homePath == null) {
+        throw new ExecutionException("Erlang SDK is not configured");
+      }
     }
-    if (sdk == null) {
-      throw new ExecutionException("Erlang SDK is not configured");
-    }
-    return sdk.getHomePath() + File.separator + "bin" + File.separator + "erl";
+    return JpsErlangSdkType.getByteCodeInterpreterExecutable(homePath).getAbsolutePath();
   }
 }
-

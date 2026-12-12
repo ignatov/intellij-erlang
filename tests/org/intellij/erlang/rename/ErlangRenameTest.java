@@ -20,6 +20,7 @@ import com.intellij.codeInsight.daemon.impl.HighlightInfo;
 import com.intellij.lang.annotation.HighlightSeverity;
 import com.intellij.openapi.util.text.StringUtil;
 import com.intellij.psi.PsiFile;
+import com.intellij.refactoring.BaseRefactoringProcessor;
 import com.intellij.refactoring.rename.inplace.MemberInplaceRenameHandler;
 import com.intellij.testFramework.fixtures.CodeInsightTestUtil;
 import com.intellij.util.containers.ContainerUtil;
@@ -54,6 +55,117 @@ public class ErlangRenameTest extends ErlangLightPlatformCodeInsightFixtureTestC
     myFixture.checkResultByFile("importedFunctionInExportUser.erl", "importedFunctionInExportUser-after.erl", false);
   }
 
+  // issue 2151: a function of the new name and the same arity already exists
+  public void testFunctionToExistingFunctionIsAConflict() {
+    String text = "-module(a).\n-export([foo/0, bar/0]).\nf<caret>oo() -> one.\nbar() -> two.\n";
+    myFixture.configureByText("a.erl", text);
+    try {
+      myFixture.renameElementAtCaret("bar");
+      fail("no conflict; the file is now:\n" + myFixture.getFile().getText());
+    }
+    catch (BaseRefactoringProcessor.ConflictsInTestsException e) {
+      assertTrue(e.getMessages().toString(), e.getMessages().toString().contains("bar/0"));
+    }
+    myFixture.checkResult(text.replace("<caret>", ""));
+  }
+
+  public void testFunctionToExistingFunctionIsAConflictWithoutMacroLayer() {
+    ErlangMacroLayer.setModeForTests(ErlangMacroLayer.Mode.OFF, getTestRootDisposable());
+    testFunctionToExistingFunctionIsAConflict();
+  }
+
+  public void testFunctionToExistingNameOfOtherArityIsNoConflict() {
+    myFixture.configureByText("a.erl", "-module(a).\n-export([foo/0, bar/1]).\nf<caret>oo() -> one.\nbar(X) -> X.\n");
+    myFixture.renameElementAtCaret("bar");
+    myFixture.checkResult("-module(a).\n-export([bar/0, bar/1]).\nbar() -> one.\nbar(X) -> X.\n");
+  }
+
+  public void testFunctionToExistingNameOfOtherArityIsNoConflictWithoutMacroLayer() {
+    ErlangMacroLayer.setModeForTests(ErlangMacroLayer.Mode.OFF, getTestRootDisposable());
+    testFunctionToExistingNameOfOtherArityIsNoConflict();
+  }
+
+  public void testFunctionToNameOfAlternativeInOtherConditionalBranchIsNoConflict() {
+    myFixture.configureByText("a.erl", "-module(a).\n-export([foo/0]).\n-ifdef(X).\nbaz() -> one.\n-else.\nf<caret>oo() -> two.\n-endif.\n");
+    myFixture.renameElementAtCaret("baz");
+    myFixture.checkResult("-module(a).\n-export([baz/0]).\n-ifdef(X).\nbaz() -> one.\n-else.\nbaz() -> two.\n-endif.\n");
+  }
+
+  public void testFunctionToNameOfAlternativeInOtherConditionalBranchIsNoConflictWithoutMacroLayer() {
+    ErlangMacroLayer.setModeForTests(ErlangMacroLayer.Mode.OFF, getTestRootDisposable());
+    testFunctionToNameOfAlternativeInOtherConditionalBranchIsNoConflict();
+  }
+
+  public void testFunctionToExistingFunctionInSameConditionalBranchIsAConflict() {
+    String text = "-module(a).\n-export([foo/0]).\n-ifdef(X).\nbaz() -> one.\nf<caret>oo() -> two.\n-else.\nbaz() -> three.\n-endif.\n";
+    myFixture.configureByText("a.erl", text);
+    try {
+      myFixture.renameElementAtCaret("baz");
+      fail("no conflict; the file is now:\n" + myFixture.getFile().getText());
+    }
+    catch (BaseRefactoringProcessor.ConflictsInTestsException e) {
+      assertTrue(e.getMessages().toString(), e.getMessages().toString().contains("baz/0"));
+    }
+    myFixture.checkResult(text.replace("<caret>", ""));
+  }
+
+  public void testFunctionToNameOfAlternativeUnderOppositeIfdefIsNoConflict() {
+    myFixture.configureByText("a.erl", "-module(a).\n-export([foo/0]).\n-ifdef(X).\nbaz() -> one.\n-endif.\n-ifndef(X).\nf<caret>oo() -> two.\n-endif.\n");
+    myFixture.renameElementAtCaret("baz");
+    myFixture.checkResult("-module(a).\n-export([baz/0]).\n-ifdef(X).\nbaz() -> one.\n-endif.\n-ifndef(X).\nbaz() -> two.\n-endif.\n");
+  }
+
+  public void testFunctionToNameOfAlternativeUnderOppositeIfdefIsNoConflictWithoutMacroLayer() {
+    ErlangMacroLayer.setModeForTests(ErlangMacroLayer.Mode.OFF, getTestRootDisposable());
+    testFunctionToNameOfAlternativeUnderOppositeIfdefIsNoConflict();
+  }
+
+  public void testFunctionToNameOfAlternativeInIfElifElseIsNoConflict() {
+    myFixture.configureByText("a.erl", "-module(a).\n-export([foo/0]).\n-if(?OTP_RELEASE >= 27).\nbaz() -> one.\n" +
+                                       "-elif(?OTP_RELEASE >= 25).\nf<caret>oo() -> two.\n-else.\nbaz() -> three.\n-endif.\n");
+    myFixture.renameElementAtCaret("baz");
+    myFixture.checkResult("-module(a).\n-export([baz/0]).\n-if(?OTP_RELEASE >= 27).\nbaz() -> one.\n" +
+                          "-elif(?OTP_RELEASE >= 25).\nbaz() -> two.\n-else.\nbaz() -> three.\n-endif.\n");
+  }
+
+  public void testFunctionToExistingFunctionUnderIfdefOfOtherMacroIsAConflict() {
+    assertRenameConflict("-module(a).\n-export([foo/0]).\n-ifdef(A).\nbaz() -> one.\n-endif.\n-ifdef(B).\nf<caret>oo() -> two.\n-endif.\n");
+  }
+
+  public void testFunctionToExistingFunctionUnderOppositeIfdefAfterDefineIsAConflict() {
+    assertRenameConflict("-module(a).\n-export([foo/0]).\n-ifdef(X).\nbaz() -> one.\n-endif.\n-define(X, 1).\n" +
+                         "-ifndef(X).\nf<caret>oo() -> two.\n-endif.\n");
+  }
+
+  public void testFunctionToExistingFunctionInClosedConditionalIsAConflict() {
+    assertRenameConflict("-module(a).\n-export([foo/0]).\n-ifdef(X).\nbaz() -> one.\n-else.\nq() -> 2.\n-endif.\nf<caret>oo() -> two.\n");
+  }
+
+  private void assertRenameConflict(String text) {
+    myFixture.configureByText("a.erl", text);
+    try {
+      myFixture.renameElementAtCaret("baz");
+      fail("no conflict; the file is now:\n" + myFixture.getFile().getText());
+    }
+    catch (BaseRefactoringProcessor.ConflictsInTestsException e) {
+      assertTrue(e.getMessages().toString(), e.getMessages().toString().contains("baz/0"));
+    }
+    myFixture.checkResult(text.replace("<caret>", ""));
+  }
+
+  public void testFunctionToExistingFunctionFromCallInOtherModuleIsAConflict() {
+    myFixture.addFileToProject("a.erl", "-module(a).\n-export([foo/0, bar/0]).\nfoo() -> one.\nbar() -> two.\n");
+    myFixture.configureByText("c.erl", "-module(c).\n-export([g/0]).\ng() -> {a:f<caret>oo(), a:bar()}.\n");
+    try {
+      myFixture.renameElementAtCaret("bar");
+      fail("no conflict; c.erl is now:\n" + myFixture.getFile().getText());
+    }
+    catch (BaseRefactoringProcessor.ConflictsInTestsException e) {
+      assertTrue(e.getMessages().toString(), e.getMessages().toString().contains("bar/0"));
+    }
+    myFixture.checkResult("c.erl", "-module(c).\n-export([g/0]).\ng() -> {a:foo(), a:bar()}.\n", false);
+  }
+
   // issue 1561: ?MOD:t() names the type t of another module
   public void testTypeQualifiedWithOtherMacro() {
     myFixture.addFileToProject("other.erl", "-module(other).\n-export_type([t/0]).\n-type t() :: atom().\n");
@@ -78,6 +190,10 @@ public class ErlangRenameTest extends ErlangLightPlatformCodeInsightFixtureTestC
   public void testCaseHeadVariable()  { doTest("Renamed"); }
   public void testCaseHeadRematch()            { doTest("New"); }
   public void testCaseHeadRematchArgument()    { doTest("New"); }
+  // #1649: the generator X is a new variable that shadows the parameter X
+  public void testGeneratorVariableShadowsParameter() { doTest("New"); }
+  public void testGeneratorVariableShadowsParameterMap()    { doTest("New"); } // issue 1649
+  public void testGeneratorVariableShadowsParameterBinary() { doTest("New"); } // issue 1649
   public void testCaseHeadRematchFromClause()  { doTest("New"); }
   public void testCaseHeadRematchInLaterCase() { doTest("New"); }
   public void testCaseHeadPattern()            { doTest("New"); }
@@ -97,6 +213,7 @@ public class ErlangRenameTest extends ErlangLightPlatformCodeInsightFixtureTestC
   public void testMapKeyInFunHeadGuard()          { doTest("Key2"); }
   public void testMapKeyInNestedFunHeads()        { doTest("Key2"); }
   public void testMapKeyInNestedFunHeadsFromOuter() { doTest("Key2"); }
+  public void testComputedBinarySize()            { doTest("Sz"); } // issue 1736
 
   public void testNamedFunName()                  { doTest("Fact"); }
   public void testNamedFunShadowingArgument()     { doTest("Arg"); }
@@ -204,6 +321,25 @@ public class ErlangRenameTest extends ErlangLightPlatformCodeInsightFixtureTestC
     myFixture.configureByText("a.erl", "-type <caret>foo() :: [].\n-type t() :: foo | {foo} | foo().\n");
     myFixture.renameElementAtCaret("bar");
     myFixture.checkResult("-type bar() :: [].\n-type t() :: foo | {foo} | bar().\n");
+  }
+
+  // issue 1992: rename started on an atom inside a type renames the atom, as it does when started in a body
+  public void testAtomInType() {
+    myFixture.configureByText("a.erl", "-type t() :: o<caret>k | {ok}.\nf() -> ok.\n");
+    myFixture.renameElementAtCaret("done");
+    myFixture.checkResult("-type t() :: done | {done}.\nf() -> done.\n");
+  }
+
+  public void testAtomInTypeWithTheNameOfAType() {
+    myFixture.configureByText("a.erl", "-type foo() :: [].\n-type t() :: f<caret>oo | {foo} | foo().\nf() -> foo.\n");
+    myFixture.renameElementAtCaret("bar");
+    myFixture.checkResult("-type foo() :: [].\n-type t() :: bar | {bar} | foo().\nf() -> bar.\n");
+  }
+
+  public void testAtomInBodyRenamesAtomsInType() {
+    myFixture.configureByText("a.erl", "-type t() :: ok | {ok}.\nf() -> o<caret>k.\n");
+    myFixture.renameElementAtCaret("done");
+    myFixture.checkResult("-type t() :: done | {done}.\nf() -> done.\n");
   }
 
   public void testModuleToQuotedName() { doTest("'moduleToQuotedName-after'", true); }

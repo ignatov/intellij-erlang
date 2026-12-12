@@ -126,6 +126,7 @@ public class ErlangParserTest extends ErlangParserTestBase {
   public void testHexEscapeInBraceSigilErrors()         { doTest(true);  }
   public void testTripleQuotes()                        { doTest(true);  }
   public void testSigils()                              { doTest(true);  }
+  public void testVerbatimSigilBackslash()              { doTest(false); }
   public void testTripleQuotesMoreThanThree()           { doTest(false); }
   public void testOtp28Generators()                     { doTest(false); }
   public void testBasedFloats()                         { doTest(false); }
@@ -165,6 +166,17 @@ public class ErlangParserTest extends ErlangParserTestBase {
     assertFalse(unknown.getViewProvider().getFileType() instanceof ErlangFileType);
     assertSame(ErlangFileType.MODULE, unknown.getFileType());
     assertSame(ErlangFileType.HEADER, createFile("y.HRL", "-define(A, 1).\n").getFileType());
+  }
+
+  public void testDeeplyNestedMapsParseWithoutBacktracking() {
+    int depth = 20;
+    String text = "f() -> " + "#{a => ".repeat(depth) + "1" + "}".repeat(depth) + ".\n";
+    long start = System.nanoTime();
+    PsiFile file = createPsiFile("nested", text);
+    boolean hasErrors = PsiTreeUtil.hasErrorElements(file);
+    long millis = (System.nanoTime() - start) / 1_000_000;
+    assertFalse("PsiFile contains error elements", hasErrors);
+    assertTrue("Parsing took " + millis + " ms", millis < 5000);
   }
 
   public void testTypedMacroBody()                      { doTest(false); }
@@ -345,6 +357,18 @@ public class ErlangParserTest extends ErlangParserTestBase {
     List<String> rejected = new ArrayList<>();
     for (String module : modules) {
       if (PsiTreeUtil.hasErrorElements(parseText("-module(t).\n" + module))) rejected.add(module);
+    }
+    assertEmpty("Parsed with a syntax error", rejected);
+  }
+
+  // #2042: erlc accepts a macro with arguments as the module of a remote type.
+  public void testArgumentMacroQualifiedType() {
+    String[] types = {"?M(1):t()", "?M(1):t(integer())", "?Z():t()"};
+    List<String> rejected = new ArrayList<>();
+    for (String type : types) {
+      PsiFile file = parseText("-module(t).\n-define(M(X), t).\n-define(Z(), t).\n-type t() :: ok.\n-type t(X) :: X.\n" +
+                               "-type a() :: " + type + ".\n");
+      if (PsiTreeUtil.hasErrorElements(file)) rejected.add(type);
     }
     assertEmpty("Parsed with a syntax error", rejected);
   }

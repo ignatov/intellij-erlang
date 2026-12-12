@@ -32,7 +32,7 @@ class ErlangBitStringXValue extends ErlangArrayXValueBase<OtpErlangBitstr> {
 
   @Override
   protected void computeChild(XValueChildrenList children, int childIdx) {
-    addIndexedChild(children, getValue().binaryValue()[childIdx], childIdx);
+    addIndexedChild(children, getValue().binaryValue()[childIdx] & 0xFF, childIdx);
   }
 
   @Nullable

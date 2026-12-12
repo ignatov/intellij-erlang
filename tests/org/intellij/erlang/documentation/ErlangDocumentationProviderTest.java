@@ -16,26 +16,40 @@
 
 package org.intellij.erlang.documentation;
 
+import com.intellij.codeInsight.lookup.LookupElement;
 import com.intellij.codeInsight.navigation.CtrlMouseHandler;
 import com.intellij.navigation.ItemPresentation;
 import com.intellij.navigation.NavigationItem;
 import com.intellij.openapi.application.ApplicationManager;
+import com.intellij.openapi.application.WriteAction;
+import com.intellij.openapi.projectRoots.ProjectJdkTable;
 import com.intellij.openapi.projectRoots.Sdk;
 import com.intellij.openapi.projectRoots.SdkModificator;
 import com.intellij.openapi.roots.JavadocOrderRootType;
+import com.intellij.openapi.roots.LibraryOrderEntry;
+import com.intellij.openapi.roots.ModuleRootManager;
+import com.intellij.openapi.roots.ModuleRootModificationUtil;
+import com.intellij.openapi.roots.OrderEntry;
 import com.intellij.openapi.roots.OrderRootType;
+import com.intellij.openapi.roots.ProjectRootManager;
+import com.intellij.openapi.roots.libraries.Library;
 import com.intellij.openapi.util.Computable;
 import com.intellij.openapi.vfs.LocalFileSystem;
 import com.intellij.openapi.vfs.VirtualFile;
 import com.intellij.psi.ElementDescriptionUtil;
 import com.intellij.psi.PsiElement;
 import com.intellij.psi.PsiReference;
+import com.intellij.psi.util.PsiTreeUtil;
 import com.intellij.testFramework.LightProjectDescriptor;
 import com.intellij.testFramework.fixtures.DefaultLightProjectDescriptor;
 import com.intellij.usageView.UsageViewTypeLocation;
+import com.sun.net.httpserver.HttpServer;
+import org.intellij.erlang.psi.ErlangFile;
 import org.intellij.erlang.psi.ErlangFunction;
+import org.intellij.erlang.psi.ErlangMacrosDefinition;
 import org.intellij.erlang.psi.ErlangModule;
 import org.intellij.erlang.psi.ErlangTypeDefinition;
+import org.intellij.erlang.psi.impl.ErlangMacroResolve;
 import org.intellij.erlang.sdk.ErlangSdkRelease;
 import org.intellij.erlang.sdk.ErlangSdkType;
 import org.intellij.erlang.utils.ErlangLightPlatformCodeInsightFixtureTestCase;
@@ -44,7 +58,12 @@ import org.jetbrains.annotations.Nullable;
 
 import java.io.BufferedReader;
 import java.io.IOException;
+import java.io.OutputStream;
 import java.io.StringReader;
+import java.net.InetSocketAddress;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 
 @SuppressWarnings("ConstantConditions")
@@ -65,6 +84,123 @@ public class ErlangDocumentationProviderTest extends ErlangLightPlatformCodeInsi
                     test() ->
                         lists:for<caret>each(foo, bar).
                     """);
+  }
+
+  // #2107: the Erlang SDK is the SDK of the module only, the project has none
+  public void testSdkFunctionHasExternalDocWithModuleSdkOnly() {
+    runWithModuleSdk(null, () -> {
+      PsiElement element = resolveElementAtCaret("""
+                                                   -module(test).
+                                                   test() ->
+                                                       lists:for<caret>each(foo, bar).
+                                                   """);
+      assertInstanceOf(element, ErlangFunction.class);
+      assertEquals("lists.erl", element.getContainingFile().getName());
+      assertTrue("an OTP function must have the OTP documentation when the Erlang SDK is the module SDK",
+                 myErlangDocProvider.hasDocumentationFor(element, null));
+      assertEquals(List.of("https://www.erlang.org/doc/apps/stdlib/lists.html#foreach/2"),
+                   myErlangDocProvider.getUrlFor(element, null));
+    });
+  }
+
+  // #2107: the popup shows this local documentation when the OTP page cannot be fetched
+  public void testGenerateDocSdkFunctionFromSourceWithModuleSdkOnly() {
+    runWithModuleSdk(null, () -> {
+      PsiElement element = resolveElementAtCaret("""
+                                                   -module(test).
+                                                   test() ->
+                                                       lists:for<caret>each(foo, bar).
+                                                   """);
+      assertInstanceOf(element, ErlangFunction.class);
+      assertTrue(myErlangDocProvider.hasDocumentationFor(element, null));
+      String doc = myErlangDocProvider.generateDoc(element, null);
+      assertNotNull(doc);
+      assertTrue(doc, doc.startsWith("<pre><b>Specification:</b><br/> foreach(Fun, List) -> ok when"));
+    });
+  }
+
+  // #2107: without a specification and a comment there is no local documentation, so the popup says so
+  public void testGenerateDocSdkFunctionWithoutSpecAndComment() {
+    PsiElement element = resolveElementAtCaret("""
+                                                 -module(test).
+                                                 test() ->
+                                                     lists:for<caret>each(foo, bar).
+                                                 """);
+    assertInstanceOf(element, ErlangFunction.class);
+    String doc = myErlangDocProvider.generateDoc(element, null);
+    assertNotNull(doc);
+    assertTrue(doc, doc.startsWith("<pre><b>Specification:</b><br/> foreach(Fun, List) -> ok when"));
+    ErlangFunction seqLoop = ((ErlangFile)element.getContainingFile()).getFunction("seq_loop", 3);
+    assertNotNull(seqLoop);
+    assertNull(myErlangDocProvider.generateDoc(seqLoop, null));
+  }
+
+  // #2107: the popup shows the module comment when the OTP page cannot be fetched
+  public void testGenerateDocSdkModuleFromSource() {
+    PsiElement element = resolveElementAtCaret("""
+                                                 -module(test).
+                                                 test() ->
+                                                     probe_d<caret>oc:bar().
+                                                 """);
+    assertInstanceOf(element, ErlangModule.class);
+    assertTrue(myErlangDocProvider.hasDocumentationFor(element, null));
+    assertEquals("<pre> Probes the documentation of a module.</pre>", myErlangDocProvider.generateDoc(element, null));
+  }
+
+  public void testExternalUrlSdkModuleWithModuleSdkOnly() {
+    runWithModuleSdk(null, () -> doTestGetUrls("https://www.erlang.org/doc/apps/stdlib/lists.html",
+                                               """
+                                                 -module(test).
+                                                 test() ->
+                                                     lis<caret>ts:foreach(foo, bar).
+                                                 """));
+  }
+
+  public void testExternalUrlSdkTypeWithModuleSdkOnly() {
+    runWithModuleSdk(null, () -> doTestGetUrls("https://www.erlang.org/doc/apps/kernel/file.html#t:file_info/0",
+                                               """
+                                                 -module(test).
+                                                 -spec test(file:fil<caret>e_info()) -> ok.
+                                                 test(_FileInfo) -> ok.
+                                                 """));
+  }
+
+  // #2107: the project SDK is another Erlang SDK, of a release with another documentation URL
+  public void testExternalUrlSdkFunctionUsesReleaseOfModuleSdk() {
+    Sdk otherSdk = ErlangSdkType.createMockSdk("testData/mockSdk-R27/", ErlangSdkRelease.V_27_0);
+    WriteAction.run(() -> ProjectJdkTable.getInstance().addJdk(otherSdk));
+    runWithModuleSdk(otherSdk, () -> doTestGetUrls("https://www.erlang.org/doc/apps/stdlib/lists.html#foreach/2",
+                                                   """
+                                                     -module(test).
+                                                     test() ->
+                                                         lists:for<caret>each(foo, bar).
+                                                     """));
+  }
+
+  /**
+   * Runs the test with the Erlang SDK of the class as the SDK of the module and the given project SDK.
+   */
+  private void runWithModuleSdk(@Nullable Sdk projectSdk, @NotNull Runnable test) {
+    ProjectRootManager projectRootManager = ProjectRootManager.getInstance(getProject());
+    Sdk erlangSdk = projectRootManager.getProjectSdk();
+    assertNotNull(erlangSdk);
+    Sdk originalModuleSdk = ModuleRootManager.getInstance(getModule()).getSdk();
+    boolean moduleSdkInherited = ModuleRootManager.getInstance(getModule()).isSdkInherited();
+    ModuleRootModificationUtil.setModuleSdk(getModule(), erlangSdk);
+    WriteAction.run(() -> projectRootManager.setProjectSdk(projectSdk));
+    try {
+      assertSame(erlangSdk, ModuleRootManager.getInstance(getModule()).getSdk());
+      test.run();
+    }
+    finally {
+      WriteAction.run(() -> projectRootManager.setProjectSdk(erlangSdk));
+      if (moduleSdkInherited) {
+        ModuleRootModificationUtil.setSdkInherited(getModule());
+      }
+      else {
+        ModuleRootModificationUtil.setModuleSdk(getModule(), originalModuleSdk);
+      }
+    }
   }
 
   public void testExternalUrlSdkBif() {
@@ -137,6 +273,103 @@ public class ErlangDocumentationProviderTest extends ErlangLightPlatformCodeInsi
                     -spec test(httpc:request<caret>_id()) -> ok.
                     test(_RequestId) -> ok.
                     """);
+  }
+
+  // #1955: the anchor of a type with parameters names its arity, not /0
+  public void testExternalUrlSdkTypeWithParameters() {
+    doTestGetUrls("https://www.erlang.org/doc/apps/stdlib/queue.html#t:queue/1",
+                  """
+                    -module(test).
+                    -spec test(queue:que<caret>ue(integer())) -> ok.
+                    test(_Queue) -> ok.
+                    """);
+  }
+
+  public void testExternalUrlSdkTypeWithoutParametersNextToOneWithParameters() {
+    doTestGetUrls("https://www.erlang.org/doc/apps/stdlib/queue.html#t:queue/0",
+                  """
+                    -module(test).
+                    -spec test(queue:que<caret>ue()) -> ok.
+                    test(_Queue) -> ok.
+                    """);
+  }
+
+  // #1993: OTP publishes no page for modules below <app>/examples/<dir>, such as wx/examples/demo/ex_button.erl
+  public void testNoExternalUrlSdkExampleModuleInSubdirectory() {
+    doTestNoUrls("""
+                   -module(test).
+                   test() ->
+                       ex_button:sta<caret>rt(c).
+                   """);
+  }
+
+  // #1993: an example module with a -moduledoc, such as stdlib/examples/erl_id_trans.erl, has a page
+  public void testExternalUrlSdkExampleModuleWithModuleDoc() {
+    doTestGetUrls("https://www.erlang.org/doc/apps/stdlib/erl_id_trans.html#parse_transform/2",
+                  """
+                    -module(test).
+                    test() ->
+                        erl_id_trans:parse_<caret>transform([], []).
+                    """);
+  }
+
+  public void testNoExternalUrlSdkExampleModuleWithModuleDocFalse() {
+    doTestNoUrls("""
+                   -module(test).
+                   test() ->
+                       erl_hidden_example:r<caret>un().
+                   """);
+  }
+
+  // #1993: an application that keeps its sources outside src, as hipe kept hipe.erl in main
+  public void testExternalUrlSdkFunctionInNonSrcDir() {
+    doTestGetUrls("https://www.erlang.org/doc/apps/hipe/hipe.html#c/1",
+                  """
+                    -module(test).
+                    test() ->
+                        hipe:<caret>c(m).
+                    """);
+  }
+
+  // #1993: an SDK source root above the lib folder, as an attached Erlang home
+  public void testExternalUrlSdkFunctionUnderRootAboveLib() {
+    doTestGetUrls("https://www.erlang.org/doc/apps/kernel/probe_mod.html#foo/0",
+                  """
+                    -module(test).
+                    test() ->
+                        probe_mod:f<caret>oo().
+                    """);
+  }
+
+  public void testNoExternalUrlSdkExampleModuleInSubdirectoryUnderRootAboveLib() {
+    doTestNoUrls("""
+                   -module(test).
+                   test() ->
+                       ex_home_demo:st<caret>art().
+                   """);
+  }
+
+  public void testNoExternalUrlSdkExampleModule() {
+    doTestNoUrls("""
+                   -module(test).
+                   test() ->
+                       et_demo:sim_<caret>trans().
+                   """);
+  }
+
+  public void testGenerateDocSdkExampleModuleFromSource() {
+    doTestGenerateDoc("<pre><b>Specification:</b><br/> sim_trans() -> ok<br/><br/><b>Comment:</b><br/> Simulates a transaction.</pre>",
+                      """
+                        -module(test).
+                        test() ->
+                            et_demo:sim_<caret>trans().
+                        """);
+  }
+
+  private void doTestNoUrls(@NotNull String text) {
+    PsiElement element = resolveElementAtCaret(text);
+    List<String> urls = myErlangDocProvider.getUrlFor(element, null);
+    assertTrue("Expected no documentation URLs, got " + urls, urls == null || urls.isEmpty());
   }
 
   public void testGenerateDocSdkFunctionInNestedSourceDir() {
@@ -275,6 +508,35 @@ public class ErlangDocumentationProviderTest extends ErlangLightPlatformCodeInsi
                              modernFunctionSection("file_info/1", "file_info(Name)", "", "<p>A function.</p>"));
     assertEquals("<h1 class=\"signature\" translate=\"no\">file_info()</h1>\n" +
                  "<p>File information.</p>\n",
+                 doc);
+  }
+
+  // #1954: queue:queue/0 and queue:queue/1 are both on the page, the popup must show the arity asked for
+  public void testGenerateModernDocSdkTypeWithTwoArities() throws Exception {
+    String doc = retrieveDoc("""
+                               -module(test).
+                               -spec test(queue:que<caret>ue(integer())) -> ok.
+                               test(_Queue) -> ok.
+                               """,
+                             modernFunctionSection("t:queue/0", "queue()", "", "<p>Equivalent to queue(_).</p>") +
+                             modernFunctionSection("t:queue/1", "queue(Item)", "", "<p>A queue of Item.</p>") +
+                             modernFunctionSection("new/0", "new()", "", "<p>A function.</p>"));
+    assertEquals("<h1 class=\"signature\" translate=\"no\">queue(Item)</h1>\n" +
+                 "<p>A queue of Item.</p>\n",
+                 doc);
+  }
+
+  public void testGenerateModernDocSdkTypeWithTwoAritiesZeroArity() throws Exception {
+    String doc = retrieveDoc("""
+                               -module(test).
+                               -spec test(queue:que<caret>ue()) -> ok.
+                               test(_Queue) -> ok.
+                               """,
+                             modernFunctionSection("t:queue/1", "queue(Item)", "", "<p>A queue of Item.</p>") +
+                             modernFunctionSection("t:queue/0", "queue()", "", "<p>Equivalent to queue(_).</p>") +
+                             modernFunctionSection("new/0", "new()", "", "<p>A function.</p>"));
+    assertEquals("<h1 class=\"signature\" translate=\"no\">queue()</h1>\n" +
+                 "<p>Equivalent to queue(_).</p>\n",
                  doc);
   }
 
@@ -711,6 +973,460 @@ public class ErlangDocumentationProviderTest extends ErlangLightPlatformCodeInsi
         """);
   }
 
+  public void testMacroDoc() {
+    doTestGenerateDoc("<pre>-define(INC(X), X + 1).<br/><br/><b>Comment:</b><br/> Adds one.<br/> Second line.<br/><br/>" +
+                      "<b>Defined in:</b> test.erl</pre>",
+                      """
+                        -module(test).
+                        %% Adds one.
+                        %% Second line.
+                        -define(INC(X), X + 1).
+                        test() -> ?IN<caret>C(1).
+                        """);
+  }
+
+  public void testMacroDocEscapesBody() {
+    doTestGenerateDoc("<pre>-define(BIN, &lt;&lt;&quot;a&amp;b&quot;&gt;&gt;).<br/><br/><b>Defined in:</b> test.erl</pre>",
+                      """
+                        -module(test).
+                        -define(BIN, <<"a&b">>).
+                        test() -> ?B<caret>IN.
+                        """);
+  }
+
+  public void testMacroDocIgnoresTrailingCommentOfPreviousForm() {
+    doTestGenerateDoc("<pre>-define(B, 2).<br/><br/><b>Defined in:</b> test.erl</pre>",
+                      """
+                        -module(test).
+                        -define(A, 1). % about A
+                        -define(B, 2).
+                        test() -> ?<caret>B.
+                        """);
+  }
+
+  public void testMacroDocFromInclude() {
+    myFixture.addFileToProject("inc.hrl", """
+      %% Answer.
+      -define(ANSWER, 42).
+      """);
+    doTestGenerateDoc("<pre>-define(ANSWER, 42).<br/><br/><b>Comment:</b><br/> Answer.<br/><br/><b>Defined in:</b> inc.hrl</pre>",
+                      """
+                        -module(test).
+                        -include("inc.hrl").
+                        test() -> ?ANS<caret>WER.
+                        """);
+  }
+
+  public void testMacroDocPicksArityOfUse() {
+    doTestGenerateDoc("<pre>-define(M(X, Y), X + Y).<br/><br/><b>Comment:</b><br/> two<br/><br/><b>Defined in:</b> test.erl</pre>",
+                      """
+                        -module(test).
+                        %% one
+                        -define(M(X), X).
+                        %% two
+                        -define(M(X, Y), X + Y).
+                        test() -> ?<caret>M(1, 2).
+                        """);
+  }
+
+  public void testMacroDocPicksFunctionMacroOverConstant() {
+    doTestGenerateDoc("<pre>-define(C(X), {c, X}).<br/><br/><b>Defined in:</b> test.erl</pre>",
+                      """
+                        -module(test).
+                        -define(C, 0).
+                        -define(C(X), {c, X}).
+                        test() -> ?<caret>C(1).
+                        """);
+  }
+
+  public void testMacroDocPicksConstantWithoutArguments() {
+    doTestGenerateDoc("<pre>-define(C, 0).<br/><br/><b>Defined in:</b> test.erl</pre>",
+                      """
+                        -module(test).
+                        -define(C(X), {c, X}).
+                        -define(C, 0).
+                        test() -> ?<caret>C.
+                        """);
+  }
+
+  public void testMacroDocRedefinedAfterUndef() {
+    doTestGenerateDoc("<pre>-define(X, 2).<br/><br/><b>Defined in:</b> test.erl</pre>",
+                      """
+                        -module(test).
+                        -define(X, 1).
+                        -undef(X).
+                        -define(X, 2).
+                        test() -> ?<caret>X.
+                        """);
+  }
+
+  public void testMacroDocShowsEveryConditionalDefinition() {
+    doTestGenerateDoc("<pre>-define(D, 1).<br/><br/><b>Defined in:</b> test.erl</pre>" +
+                      "<pre>-define(D, 2).<br/><br/><b>Defined in:</b> test.erl</pre>",
+                      """
+                        -module(test).
+                        -ifdef(TEST).
+                        -define(D, 1).
+                        -else.
+                        -define(D, 2).
+                        -endif.
+                        test() -> ?<caret>D.
+                        """);
+  }
+
+  public void testMacroDocIgnoresCommentAfterBlankLine() {
+    doTestGenerateDoc("<pre>-define(A, 1).<br/><br/><b>Defined in:</b> test.erl</pre>",
+                      """
+                        %% Licensed under the Apache License, Version 2.0 (the "License");
+                        %% you may not use this file except in compliance with the License.
+
+                        -module(test).
+                        %% Section
+
+                        -define(A, 1).
+                        test() -> ?<caret>A.
+                        """);
+  }
+
+  public void testMacroDocIgnoresBanner() {
+    doTestGenerateDoc("<pre>-define(A, 1).<br/><br/><b>Defined in:</b> test.erl</pre>",
+                      """
+                        -module(test).
+                        %%%===================================================================
+                        %%% Macros
+                        %%%===================================================================
+                        -define(A, 1).
+                        test() -> ?<caret>A.
+                        """);
+  }
+
+  public void testMacroDocIgnoresCommentedOutCode() {
+    doTestGenerateDoc("<pre>-define(A, 1).<br/><br/><b>Defined in:</b> test.erl</pre>",
+                      """
+                        -module(test).
+                        %-define(A, 2).
+                        -define(A, 1).
+                        test() -> ?<caret>A.
+                        """);
+  }
+
+  public void testMacroDocPicksArityAcrossIncludes() {
+    myFixture.addFileToProject("a.hrl", """
+      %% a one
+      -define(M(X), X).
+      """);
+    myFixture.addFileToProject("b.hrl", """
+      -define(M(X, Y), X + Y).
+      """);
+    doTestGenerateDoc("<pre>-define(M(X, Y), X + Y).<br/><br/><b>Defined in:</b> b.hrl</pre>",
+                      """
+                        -module(test).
+                        -include("a.hrl").
+                        -include("b.hrl").
+                        test() -> ?<caret>M(1, 2).
+                        """);
+    doTestGenerateDoc("<pre>-define(M(X), X).<br/><br/><b>Comment:</b><br/> a one<br/><br/><b>Defined in:</b> a.hrl</pre>",
+                      """
+                        -module(test).
+                        -include("a.hrl").
+                        -include("b.hrl").
+                        test() -> ?<caret>M(1).
+                        """);
+  }
+
+  public void testMacroDocIgnoresRedefinitionAfterUse() {
+    myFixture.addFileToProject("a.hrl", """
+      -define(Z, 1).
+      """);
+    doTestGenerateDoc("<pre>-define(Z, 1).<br/><br/><b>Defined in:</b> a.hrl</pre>",
+                      """
+                        -module(test).
+                        -include("a.hrl").
+                        test() -> ?<caret>Z.
+                        -undef(Z).
+                        -define(Z, 2).
+                        """);
+  }
+
+  public void testMacroDocSkipsGuardedDefaultAfterInclude() {
+    myFixture.addFileToProject("a.hrl", """
+      -define(T, 5000).
+      """);
+    doTestGenerateDoc("<pre>-define(T, 5000).<br/><br/><b>Defined in:</b> a.hrl</pre>",
+                      """
+                        -module(test).
+                        -include("a.hrl").
+                        -ifndef(T).
+                        -define(T, 1000).
+                        -endif.
+                        test() -> ?<caret>T.
+                        """);
+  }
+
+  public void testMacroDocPicksIncludeAfterLocalUndef() {
+    myFixture.addFileToProject("a.hrl", """
+      -define(W, 1).
+      """);
+    doTestGenerateDoc("<pre>-define(W, 1).<br/><br/><b>Defined in:</b> a.hrl</pre>",
+                      """
+                        -module(test).
+                        -define(W, 0).
+                        -undef(W).
+                        -include("a.hrl").
+                        test() -> ?<caret>W.
+                        """);
+  }
+
+  public void testMacroDocWithUnbalancedEndifInIncludedHeader() {
+    myFixture.addFileToProject("a.hrl", """
+      -endif.
+      """);
+    doTestGenerateDoc("<pre>-define(X, 1).<br/><br/><b>Defined in:</b> test.erl</pre>",
+                      """
+                        -module(test).
+                        -export([f/0]).
+                        -include("a.hrl").
+                        -define(X, 1).
+                        f() -> ?<caret>X.
+                        """);
+  }
+
+  public void testMacroDocKeepsConditionAroundIncludeOfHeaderWithUnbalancedEndif() {
+    myFixture.addFileToProject("a.hrl", """
+      -endif.
+      """);
+    doTestGenerateDoc("<pre>-define(X, 1).<br/><br/><b>Defined in:</b> test.erl</pre>",
+                      """
+                        -module(test).
+                        -export([f/0]).
+                        -define(X, 1).
+                        -ifdef(X).
+                        -include("a.hrl").
+                        -else.
+                        -undef(X).
+                        -define(X, 2).
+                        -endif.
+                        f() -> ?<caret>X.
+                        """);
+  }
+
+  public void testMacroDocDropsConditionsLeftOpenInIncludedHeader() {
+    myFixture.addFileToProject("a.hrl", """
+      -ifndef(X).
+      -ifndef(X).
+      """);
+    doTestGenerateDoc("<pre>-define(X, 2).<br/><br/><b>Defined in:</b> test.erl</pre>",
+                      """
+                        -module(test).
+                        -export([f/0]).
+                        -define(X, 1).
+                        -include("a.hrl").
+                        -undef(X).
+                        -define(X, 2).
+                        f() -> ?<caret>X.
+                        """);
+  }
+
+  public void testMacroDocFollowsUndefInInclude() {
+    myFixture.addFileToProject("a.hrl", """
+      -define(U, 1).
+      -undef(U).
+      -define(U, 2).
+      """);
+    doTestGenerateDoc("<pre>-define(U, 2).<br/><br/><b>Defined in:</b> a.hrl</pre>",
+                      """
+                        -module(test).
+                        -include("a.hrl").
+                        test() -> ?<caret>U.
+                        """);
+  }
+
+  public void testMacroDocInCompletionOfOtherName() {
+    myFixture.configureByText("test.erl", """
+      -module(test).
+      -define(ABC(X), X).
+      -define(ABD, 1).
+      f() -> ?A<caret>B(1, 2).
+      """);
+    PsiElement originalElement = myFixture.getFile().findElementAt(myFixture.getEditor().getCaretModel().getOffset());
+    LookupElement[] items = myFixture.completeBasic();
+    assertNotNull(items);
+    List<String> docs = new ArrayList<>();
+    for (LookupElement item : items) {
+      if (item.getPsiElement() instanceof ErlangMacrosDefinition) {
+        docs.add(myErlangDocProvider.generateDoc(item.getPsiElement(), originalElement));
+      }
+    }
+    assertSameElements(docs,
+                       "<pre>-define(ABC(X), X).<br/><br/><b>Defined in:</b> test.erl</pre>",
+                       "<pre>-define(ABD, 1).<br/><br/><b>Defined in:</b> test.erl</pre>");
+  }
+
+  public void testMacroDocCountsArgumentsWithGuard() {
+    doTestGenerateDoc("<pre>-define(G(X, Y), case 1 of X -&gt; Y end).<br/><br/><b>Defined in:</b> test.erl</pre>",
+                      """
+                        -module(test).
+                        -define(G(X), X).
+                        -define(G(X, Y), case 1 of X -> Y end).
+                        test() -> ?<caret>G(A when A > 0, ok).
+                        """);
+  }
+
+  public void testMacroDocCountsArgumentsAfterString() {
+    doTestGenerateDoc("<pre>-define(S(X, Y), X Y).<br/><br/><b>Defined in:</b> test.erl</pre>",
+                      """
+                        -module(test).
+                        -define(S(X), X).
+                        -define(S(X, Y), X Y).
+                        test() -> "a" ?<caret>S("b", "c").
+                        """);
+  }
+
+  public void testMacroDocCountsArgumentsWithRecordField() {
+    String twoArguments = "<pre>-define(M(X, Y), {two, X, Y}).<br/><br/><b>Defined in:</b> test.erl</pre>";
+    doTestGenerateDoc(twoArguments, macroOverloadsWithUse("?<caret>M(R#r.a, 2)"));
+    doTestGenerateDoc(twoArguments, macroOverloadsWithUse("?<caret>M(#r.a, 2)"));
+  }
+
+  public void testMacroDocCountsRecordFieldAsOneArgument() {
+    doTestGenerateDoc("<pre>-define(N(X), {one, X}).<br/><br/><b>Defined in:</b> test.erl</pre>",
+                      """
+                        -module(test).
+                        -record(r, {a}).
+                        -define(N, c).
+                        -define(N(X), {one, X}).
+                        test(R) -> ?<caret>N(R#r.a).
+                        """);
+  }
+
+  public void testMacroDocCountsArgumentsWithNamedFun() {
+    doTestGenerateDoc("<pre>-define(M(X, Y), {two, X, Y}).<br/><br/><b>Defined in:</b> test.erl</pre>",
+                      macroOverloadsWithUse("?<caret>M(fun F(0) -> 0; F(N) -> F(N - 1) end, 2)"));
+  }
+
+  public void testMacroDocCountsArgumentsWithQuotedKeyword() {
+    doTestGenerateDoc("<pre>-define(M(X, Y), {two, X, Y}).<br/><br/><b>Defined in:</b> test.erl</pre>",
+                      macroOverloadsWithUse("?<caret>M('end', 1)"));
+  }
+
+  public void testMacroDocShowsEveryDefinitionUnderIfElifElse() {
+    doTestGenerateDoc("<pre>-define(V, 1).<br/><br/><b>Defined in:</b> test.erl</pre>" +
+                      "<pre>-define(V, 2).<br/><br/><b>Defined in:</b> test.erl</pre>" +
+                      "<pre>-define(V, 3).<br/><br/><b>Defined in:</b> test.erl</pre>",
+                      """
+                        -module(test).
+                        -if(?OTP_RELEASE >= 27).
+                        -define(V, 1).
+                        -elif(?OTP_RELEASE >= 25).
+                        -define(V, 2).
+                        -else.
+                        -define(V, 3).
+                        -endif.
+                        test() -> ?<caret>V.
+                        """);
+  }
+
+  public void testMacroDocSkipsElifAfterTakenIfdef() {
+    doTestGenerateDoc("<pre>-define(V, 0).<br/><br/><b>Defined in:</b> test.erl</pre>",
+                      """
+                        -module(test).
+                        -define(V, 0).
+                        -ifdef(V).
+                        -define(W, 1).
+                        -elif(?OTP_RELEASE >= 21).
+                        -undef(V).
+                        -define(V, 2).
+                        -endif.
+                        test() -> ?<caret>V.
+                        """);
+  }
+
+  public void testMacroDocPicksElseOfIfdefOfUndefinedMacro() {
+    doTestGenerateDoc("<pre>-define(N, 2).<br/><br/><b>Defined in:</b> test.erl</pre>",
+                      """
+                        -module(test).
+                        -ifdef(N).
+                        -define(N, 1).
+                        -else.
+                        -define(N, 2).
+                        -endif.
+                        test() -> ?<caret>N.
+                        """);
+  }
+
+  public void testMacroDocKeepsConditionalDefinitionBeforeIfndef() {
+    doTestGenerateDoc("<pre>-define(N, 1).<br/><br/><b>Defined in:</b> test.erl</pre>" +
+                      "<pre>-define(N, 2).<br/><br/><b>Defined in:</b> test.erl</pre>",
+                      """
+                        -module(test).
+                        -ifdef(TEST).
+                        -define(N, 1).
+                        -endif.
+                        -ifndef(N).
+                        -define(N, 2).
+                        -endif.
+                        test() -> ?<caret>N.
+                        """);
+  }
+
+  public void testMacroDocOfUseWithUnclosedArgumentsAtEndOfFile() {
+    doTestGenerateDoc("<pre>-define(M(X), {one, X}).<br/><br/><b>Defined in:</b> test.erl</pre>",
+                      """
+                        -module(test).
+                        -define(M(X), {one, X}).
+                        -define(M(X, Y), {two, X, Y}).
+                        test() -> ?<caret>M(1, 2""");
+  }
+
+  public void testMacroDocOfUseWithUnclosedArgumentsBeforeNextForm() {
+    doTestGenerateDoc("<pre>-define(M(X), {one, X}).<br/><br/><b>Defined in:</b> test.erl</pre>",
+                      """
+                        -module(test).
+                        -define(M(X), {one, X}).
+                        -define(M(X, Y), {two, X, Y}).
+                        test() -> ?<caret>M(1, 2.
+                        other() -> ok.
+                        """);
+  }
+
+  public void testMacroDocCountsTupleWithCommaAsOneArgument() {
+    doTestGenerateDoc("<pre>-define(M(X), {one, X}).<br/><br/><b>Defined in:</b> test.erl</pre>",
+                      macroOverloadsWithUse("?<caret>M({1, 2})"));
+  }
+
+  private static String macroOverloadsWithUse(@NotNull String use) {
+    return """
+      -module(test).
+      -record(r, {a}).
+      -define(M(X), {one, X}).
+      -define(M(X, Y), {two, X, Y}).
+      test(R) -> %s.
+      """.formatted(use);
+  }
+
+  public void testMacroDocInCompletionOfSameName() {
+    myFixture.configureByText("test.erl", """
+      -module(test).
+      -define(ABC(X), X).
+      -define(ABC(X, Y), Y).
+      -define(ABD, 1).
+      f() -> ?AB<caret>C(1, 2).
+      """);
+    PsiElement originalElement = myFixture.getFile().findElementAt(myFixture.getEditor().getCaretModel().getOffset());
+    LookupElement[] items = myFixture.completeBasic();
+    assertNotNull(items);
+    List<String> docs = new ArrayList<>();
+    for (LookupElement item : items) {
+      if (item.getPsiElement() instanceof ErlangMacrosDefinition) {
+        docs.add(myErlangDocProvider.generateDoc(item.getPsiElement(), originalElement));
+      }
+    }
+    assertSameElements(docs,
+                       "<pre>-define(ABC(X), X).<br/><br/><b>Defined in:</b> test.erl</pre>",
+                       "<pre>-define(ABC(X, Y), Y).<br/><br/><b>Defined in:</b> test.erl</pre>",
+                       "<pre>-define(ABD, 1).<br/><br/><b>Defined in:</b> test.erl</pre>");
+  }
+
   public void testResolveLinkModule() {
     PsiElement psiElement = myErlangDocProvider.getDocumentationElementForLink(getPsiManager(), "file", null);
     assertTrue("Not a module: " + psiElement, psiElement instanceof ErlangModule);
@@ -752,6 +1468,26 @@ public class ErlangDocumentationProviderTest extends ErlangLightPlatformCodeInsi
     PsiElement psiElement = myErlangDocProvider.getDocumentationElementForLink(getPsiManager(), "trees#t:tree/0", null);
     assertTrue("Not a type: " + psiElement, psiElement instanceof ErlangTypeDefinition);
     assertEquals(1, ((ErlangTypeDefinition) psiElement).getArity());
+  }
+
+  public void testResolveModernLinkTypeWithOutOfRangeArity() {
+    PsiElement psiElement = myErlangDocProvider.getDocumentationElementForLink(getPsiManager(), "file#t:filename/99999999999", null);
+    assertTrue("Not a type: " + psiElement, psiElement instanceof ErlangTypeDefinition);
+  }
+
+  public void testResolveModernLinkFunctionWithOutOfRangeArity() {
+    PsiElement psiElement = myErlangDocProvider.getDocumentationElementForLink(getPsiManager(), "file#read_line/99999999999", null);
+    assertTrue("Not a module: " + psiElement, psiElement instanceof ErlangModule);
+  }
+
+  public void testResolveLinkFunctionWithOutOfRangeArity() {
+    PsiElement psiElement = myErlangDocProvider.getDocumentationElementForLink(getPsiManager(), "file#read_line-99999999999", null);
+    assertTrue("Not a module: " + psiElement, psiElement instanceof ErlangModule);
+  }
+
+  public void testResolveModernLinkFunctionWithArityJustAboveIntRange() {
+    PsiElement psiElement = myErlangDocProvider.getDocumentationElementForLink(getPsiManager(), "file#read_line/2147483648", null);
+    assertTrue("Not a module: " + psiElement, psiElement instanceof ErlangModule);
   }
 
   public void testResolveLinkUnknownAnchor() {
@@ -942,6 +1678,135 @@ public class ErlangDocumentationProviderTest extends ErlangLightPlatformCodeInsi
                         """);
   }
 
+  public void testFunctionDocShowsSpecOfSecondFunctionAfterGroupedSpecs() {
+    doTestGenerateDoc("<pre><b>Specification:</b><br/> foo(a, b) -> ok<br/><br/></pre>",
+                      """
+                        -module(m).
+                        -export([foo/1, foo/2, f/0]).
+                        -spec foo(a) -> ok.
+                        -spec foo(a, b) -> ok.
+                        foo(A) -> foo(A, b).
+                        foo(_A, _B) -> ok.
+                        f() -> fo<caret>o(a, b).
+                        """);
+  }
+
+  public void testFunctionDocShowsSpecOfOwnConditionalDefinition() {
+    doTestGenerateDocOfDefinition("<pre><b>Specification:</b><br/> foo() -> b<br/><br/></pre>",
+                      """
+                        -module(m).
+                        -export([foo/0, f/0]).
+                        -ifdef(X).
+                        -spec foo() -> a.
+                        foo() -> a.
+                        -else.
+                        -spec foo() -> b.
+                        fo<caret>o() -> b.
+                        -endif.
+                        """);
+  }
+
+  public void testFunctionDocShowsNoSpecOfOtherConditionalDefinition() {
+    doTestGenerateDocOfDefinition("<pre></pre>",
+                      """
+                        -module(m).
+                        -export([foo/0, f/0]).
+                        -ifdef(X).
+                        -spec foo() -> a.
+                        foo() -> a.
+                        -else.
+                        fo<caret>o() -> b.
+                        -endif.
+                        """);
+  }
+
+  public void testFunctionDocShowsSpecOfFirstConditionalDefinition() {
+    doTestGenerateDocOfDefinition("<pre><b>Specification:</b><br/> foo() -> a<br/><br/></pre>",
+                      """
+                        -module(m).
+                        -export([foo/0, f/0]).
+                        -ifdef(X).
+                        -spec foo() -> a.
+                        fo<caret>o() -> a.
+                        -else.
+                        -spec foo() -> b.
+                        foo() -> b.
+                        -endif.
+                        """);
+  }
+
+  public void testFunctionDocShowsSharedSpecAfterConditionalDefinitions() {
+    doTestGenerateDocOfDefinition("<pre><b>Specification:</b><br/> foo() -> a | b<br/><br/></pre>",
+                                  """
+                                    -module(m).
+                                    -export([foo/0]).
+                                    -ifdef(X).
+                                    fo<caret>o() -> a.
+                                    -else.
+                                    foo() -> b.
+                                    -endif.
+                                    -spec foo() -> a | b.
+                                    """);
+  }
+
+  public void testFunctionDocShowsFirstOfConditionalSpecsBeforeConditionalDefinitions() {
+    doTestGenerateDocOfDefinition("<pre><b>Specification:</b><br/> foo() -> a<br/><br/></pre>",
+                                  """
+                                    -module(m).
+                                    -export([foo/0]).
+                                    -ifdef(X).
+                                    -spec foo() -> a.
+                                    -else.
+                                    -spec foo() -> b.
+                                    -endif.
+                                    -ifdef(X).
+                                    fo<caret>o() -> a.
+                                    -else.
+                                    foo() -> b.
+                                    -endif.
+                                    """);
+  }
+
+  public void testFunctionDocShowsSpecCollectedAtTopOfModule() {
+    doTestGenerateDoc("<pre><b>Specification:</b><br/> baz() -> ok<br/><br/></pre>",
+                      """
+                        -module(m).
+                        -export([foo/0, bar/0, baz/0, f/0]).
+                        -spec foo() -> ok.
+                        -spec bar() -> ok.
+                        -spec baz() -> ok.
+                        foo() -> ok.
+                        bar() -> ok.
+                        baz() -> ok.
+                        f() -> ba<caret>z().
+                        """);
+  }
+
+  public void testFunctionDocShowsSpecAfterFunction() {
+    doTestGenerateDoc("<pre><b>Specification:</b><br/> foo() -> ok<br/><br/></pre>",
+                      """
+                        -module(m).
+                        -export([foo/0, f/0]).
+                        foo() -> ok.
+                        -spec foo() -> ok.
+                        f() -> fo<caret>o().
+                        """);
+  }
+
+  public void testFunctionDocIgnoresCommentOfPreviousFunctionAfterGroupedSpecs() {
+    doTestGenerateDoc("<pre><b>Specification:</b><br/> foo(a, b) -> ok<br/><br/></pre>",
+                      """
+                        -module(m).
+                        -export([foo/1, foo/2, f/0]).
+                        %% Does foo.
+                        -spec foo(a) -> ok.
+                        -spec foo(a, b) -> ok.
+                        foo(A) -> foo(A, b).
+                        foo(_A, _B) -> ok.
+                        f() -> fo<caret>o(a, b).
+                        """);
+  }
+
   public void testFunctionDocShowsCommentAboveSpecAndCompileAttribute() {
     doTestGenerateDoc("<pre><b>Specification:</b><br/> foo() -> ok<br/><br/><b>Comment:</b><br/> Does foo.</pre>",
                       """
@@ -969,9 +1834,203 @@ public class ErlangDocumentationProviderTest extends ErlangLightPlatformCodeInsi
                         """);
   }
 
+  public void testDocTextFromCustomHttpDocRoot() throws Exception {
+    List<String> requestedPaths = Collections.synchronizedList(new ArrayList<>());
+    HttpServer server = startDocServer(200, """
+      <html>
+        <h3>MODULE</h3>
+      <p>Custom <a href="other.html">module</a>.</p>
+        <h3>EXPORTS</h3>
+      </html>
+      """, requestedPaths);
+    try {
+      String docRootUrl = "http://127.0.0.1:" + server.getAddress().getPort() + "/otp";
+      ErlangSdkModuleDocProvider provider = new ErlangSdkModuleDocProvider(getProject(), addCustomDocLibrary(docRootUrl));
+      List<String> urls = provider.getExternalDocUrls();
+      assertEquals(List.of(docRootUrl + "/lib/custom-1.0/doc/html/custom.html"), urls);
+      assertSame(urls, provider.getExternalDocUrls());
+      assertEquals("<html>\n" +
+                   ErlangSdkDocProviderBase.HTTP_STYLE +
+                   "<body>\n" +
+                   "  <h3>MODULE</h3><p>Custom <a href=\"psi_element://other\">module</a>.</p>\n" +
+                   "</body></html>\n",
+                   provider.getDocText());
+      assertEquals(List.of("/otp/lib/custom-1.0/doc/html/custom.html"), requestedPaths);
+    }
+    finally {
+      server.stop(0);
+      removeCustomDocLibrary();
+    }
+  }
+
+  public void testDocTextFromCustomHttpDocRootWithoutEntry() throws Exception {
+    List<String> requestedPaths = Collections.synchronizedList(new ArrayList<>());
+    HttpServer server = startDocServer(200, "<html>\n<p>No module section.</p>\n</html>\n", requestedPaths);
+    try {
+      String docRootUrl = "http://127.0.0.1:" + server.getAddress().getPort() + "/otp";
+      ErlangSdkModuleDocProvider provider = new ErlangSdkModuleDocProvider(getProject(), addCustomDocLibrary(docRootUrl));
+      assertNull(provider.getDocText());
+      assertEquals(List.of("/otp/lib/custom-1.0/doc/html/custom.html"), requestedPaths);
+    }
+    finally {
+      server.stop(0);
+      removeCustomDocLibrary();
+    }
+  }
+
+  public void testDocTextFromCustomHttpDocRootThatFails() throws Exception {
+    List<String> requestedPaths = Collections.synchronizedList(new ArrayList<>());
+    HttpServer server = startDocServer(404, "Not found", requestedPaths);
+    try {
+      String docRootUrl = "http://127.0.0.1:" + server.getAddress().getPort() + "/otp";
+      ErlangSdkModuleDocProvider provider = new ErlangSdkModuleDocProvider(getProject(), addCustomDocLibrary(docRootUrl));
+      assertNull(provider.getDocText());
+      assertContainsElements(requestedPaths, "/otp/lib/custom-1.0/doc/html/custom.html");
+    }
+    finally {
+      server.stop(0);
+      removeCustomDocLibrary();
+    }
+  }
+
+  public void testNoDocTextWithoutDocRoots() {
+    myFixture.configureByText("nodoc.erl", "-module(nodoc).\n");
+    ErlangSdkModuleDocProvider provider = new ErlangSdkModuleDocProvider(getProject(), myFixture.getFile().getVirtualFile());
+    assertEmpty(provider.getExternalDocUrls());
+    assertNull(provider.getDocText());
+  }
+
+  public void testRetrieveDocWithoutEntry() throws Exception {
+    assertNull(retrieveDoc("""
+                             -module(test).
+                             test() ->
+                                 lis<caret>ts:foreach(foo, bar).
+                             """,
+                           "<html>\n<p>No module documentation.</p>\n</html>\n"));
+  }
+
+  public void testRetrieveModernDocUntilEndOfPage() throws Exception {
+    assertEquals("<p>List processing functions.</p>\n",
+                 retrieveDoc("""
+                               -module(test).
+                               test() ->
+                                   lis<caret>ts:foreach(foo, bar).
+                               """,
+                             "  <section id=\"moduledoc\">\n<p>List processing functions.</p>\n"));
+  }
+
+  public void testRetrieveModernDocUntilNextDetail() throws Exception {
+    assertEquals("<p>List processing functions.</p>\n",
+                 retrieveDoc("""
+                               -module(test).
+                               test() ->
+                                   lis<caret>ts:foreach(foo, bar).
+                               """,
+                             "  <section id=\"moduledoc\">\n" +
+                             "<p>List processing functions.</p>\n" +
+                             "<section class=\"detail\" id=\"foreach/2\">\n" +
+                             "<p>Documentation for foreach/2.</p>\n"));
+  }
+
+  public void testRetrieveLegacyDocOfProviderWithoutModernDoc() throws Exception {
+    assertEquals("<!-- begin --><p>Legacy documentation.</p>\n",
+                 legacyOnlyDocProvider().retrieveDoc(new BufferedReader(new StringReader(
+                   "<section id=\"moduledoc\">\n" +
+                   "<p>Modern documentation.</p>\n" +
+                   "</section>\n" +
+                   "<!-- begin -->\n" +
+                   "<p>Legacy documentation.</p>\n" +
+                   "<!-- end -->\n" +
+                   "<p>After the entry.</p>\n"))));
+  }
+
+  public void testRetrieveLegacyDocUntilEndOfPage() throws Exception {
+    assertEquals("<!-- begin --><p>Legacy documentation.</p>\n",
+                 legacyOnlyDocProvider().retrieveDoc(new BufferedReader(new StringReader(
+                   "<!-- begin -->\n<p>Legacy documentation.</p>\n"))));
+  }
+
+  @NotNull
+  private ErlangSdkDocProviderBase legacyOnlyDocProvider() {
+    myFixture.configureByText("legacy.erl", "-module(legacy).\n");
+    return new ErlangSdkDocProviderBase(getProject(), myFixture.getFile().getVirtualFile()) {
+      @NotNull
+      @Override
+      protected String getInDocRef() {
+        return "";
+      }
+
+      @Override
+      protected boolean isDocEnd(@NotNull String line) {
+        return line.equals("<!-- end -->");
+      }
+
+      @Override
+      protected boolean isDocBegin(@NotNull String line) {
+        return line.equals("<!-- begin -->");
+      }
+    };
+  }
+
+  @NotNull
+  private static HttpServer startDocServer(int status, @NotNull String body, @NotNull List<String> requestedPaths)
+    throws IOException {
+    HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+    server.createContext("/", exchange -> {
+      requestedPaths.add(exchange.getRequestURI().getPath());
+      byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
+      exchange.getResponseHeaders().add("Content-Type", "text/html; charset=UTF-8");
+      exchange.sendResponseHeaders(status, bytes.length);
+      try (OutputStream out = exchange.getResponseBody()) {
+        out.write(bytes);
+      }
+    });
+    server.start();
+    return server;
+  }
+
+  private static final String CUSTOM_DOC_LIBRARY = "customDocLib";
+
+  /**
+   * Adds a module library with the sources of the application {@code custom-1.0} and the given documentation root.
+   */
+  @NotNull
+  private VirtualFile addCustomDocLibrary(@NotNull String docRootUrl) {
+    VirtualFile libRoot = LocalFileSystem.getInstance().refreshAndFindFileByPath("testData/documentation/customDocLib/");
+    assertNotNull(libRoot);
+    ModuleRootModificationUtil.updateModel(getModule(), model -> {
+      Library.ModifiableModel library = model.getModuleLibraryTable().createLibrary(CUSTOM_DOC_LIBRARY).getModifiableModel();
+      library.addRoot(libRoot, OrderRootType.SOURCES);
+      library.addRoot(docRootUrl, JavadocOrderRootType.getInstance());
+      library.commit();
+    });
+    VirtualFile file = libRoot.findFileByRelativePath("custom-1.0/src/custom.erl");
+    assertNotNull(file);
+    return file;
+  }
+
+  private void removeCustomDocLibrary() {
+    ModuleRootModificationUtil.updateModel(getModule(), model -> {
+      for (OrderEntry entry : model.getOrderEntries()) {
+        if (entry instanceof LibraryOrderEntry libraryEntry && CUSTOM_DOC_LIBRARY.equals(libraryEntry.getLibraryName())) {
+          model.removeOrderEntry(entry);
+        }
+      }
+    });
+  }
+
+  private void doTestGenerateDocOfDefinition(@NotNull String expected, @NotNull String text) {
+    myFixture.configureByText("test.erl", text);
+    PsiElement originalElement = myFixture.getFile().findElementAt(myFixture.getEditor().getCaretModel().getOffset());
+    ErlangFunction function = PsiTreeUtil.getParentOfType(originalElement, ErlangFunction.class);
+    assertNotNull(function);
+    assertEquals(expected, myErlangDocProvider.generateDoc(function, originalElement));
+  }
+
   private void doTestGenerateDoc(@NotNull String expected, @NotNull String text) {
     PsiElement element = resolveElementAtCaret(text);
-    assertEquals(expected, myErlangDocProvider.generateDoc(element, null));
+    PsiElement originalElement = myFixture.getFile().findElementAt(myFixture.getEditor().getCaretModel().getOffset());
+    assertEquals(expected, myErlangDocProvider.generateDoc(element, originalElement));
   }
 
   @NotNull
@@ -990,6 +2049,10 @@ public class ErlangDocumentationProviderTest extends ErlangLightPlatformCodeInsi
           VirtualFile nestedSdkLib = LocalFileSystem.getInstance().findFileByPath("testData/documentation/nestedSdkLib/");
           sdkModificator.addRoot(nestedSdkLib, OrderRootType.SOURCES);
           sdkModificator.addRoot(nestedSdkLib, OrderRootType.CLASSES);
+          // An Erlang home, whose applications are in its lib folder
+          VirtualFile sdkHome = LocalFileSystem.getInstance().findFileByPath("testData/documentation/sdkHome/");
+          sdkModificator.addRoot(sdkHome, OrderRootType.SOURCES);
+          sdkModificator.addRoot(sdkHome, OrderRootType.CLASSES);
           VirtualFile nestedSdkDoc = LocalFileSystem.getInstance().findFileByPath("testData/documentation/nestedSdkDoc/");
           sdkModificator.addRoot(nestedSdkDoc, JavadocOrderRootType.getInstance());
           sdkModificator.commitChanges();
@@ -1208,7 +2271,7 @@ public class ErlangDocumentationProviderTest extends ErlangLightPlatformCodeInsi
     myFixture.configureByText("test.erl", text);
     int caretPosition = myFixture.getEditor().getCaretModel().getOffset();
     PsiReference psiReference = myFixture.getFile().findReferenceAt(caretPosition);
-    PsiElement resolve = psiReference.resolve();
+    PsiElement resolve = ErlangMacroResolve.firstTarget(psiReference);
     assertNotNull(resolve);
     return resolve;
   }

@@ -1,0 +1,1 @@
+-define(M, Y<caret> = g(), Y).

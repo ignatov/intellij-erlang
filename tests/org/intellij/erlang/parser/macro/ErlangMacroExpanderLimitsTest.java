@@ -105,6 +105,91 @@ public class ErlangMacroExpanderLimitsTest extends ErlangLightPlatformCodeInsigh
   }
 
   /**
+   * #1917: one form with 20,000 uses that take arguments. Each use is scanned over the rest of the form, which must not
+   * cost memory or time in the length of that rest: the expansion ends within the bound, not out of memory.
+   */
+  public void testManyUsesWithArgumentsInOneForm() throws Exception {
+    int n = 20_000;
+    StringBuilder sb = new StringBuilder("-module(m).\n-define(P(X), {X}).\nf() -> [");
+    for (int i = 0; i < n; i++) sb.append(i == 0 ? "" : ", ").append("?P(").append(i).append(")");
+    sb.append("].\n");
+    Expansion x;
+    try {
+      x = expandWithin(sb.toString(), null);
+    }
+    catch (ExecutionException e) {
+      throw new AssertionError("the expansion failed: " + e.getCause(), e.getCause());
+    }
+    // each use is substituted until the token limit of the form, then the form is over the cap
+    assertEquals(n, x.outcomes.get(Outcome.FORM_OVER_CAP) + x.outcomes.get(Outcome.LIMIT_TOKENS));
+  }
+
+  /**
+   * #1452: the forms over the cap whatever their macros expand to. A form whose length is in the argument list of a use
+   * may expand to a few tokens and is not one of them; a form whose length is outside its uses is, and the expander
+   * finds it over the cap too.
+   */
+  public void testFormsOverCapWhateverTheMacrosExpandTo() throws Exception {
+    StringBuilder sb = new StringBuilder("-module(m).\n-define(M(X), ok).\n-define(PAR, ()).\nfoo() -> ok.\na() -> ?M([");
+    for (int i = 0; i < 3_000; i++) sb.append(i == 0 ? "" : ", ").append("x");
+    sb.append("]).\n");
+    int start = sb.length();
+    sb.append("b() -> foo?PAR, [");
+    for (int i = 0; i < 3_000; i++) sb.append(i == 0 ? "" : ", ").append("x");
+    sb.append("].\nc() -> ?M(1).\n");
+    String text = sb.toString();
+    int[] over = ErlangMacroExpander.formsOverCap(text, new ErlangLexer(getProject()), 4000);
+    assertEquals(2, over.length);
+    assertEquals(start, over[0]);
+    assertEquals(text.indexOf("].\nc()") + 2, over[1]);
+    Expansion x = expandWithin(text, null);
+    assertEquals(Integer.valueOf(1), x.outcomes.get(Outcome.FORM_OVER_CAP));
+    assertEquals(Integer.valueOf(2), x.outcomes.get(Outcome.SUBSTITUTED));
+  }
+
+  /**
+   * #1452: a use whose body ends with another use takes the argument list after it (#1917), here a long one: the form
+   * expands to a few tokens and is not over the cap.
+   */
+  public void testAFormWhoseLengthIsInAListAfterAUseIsNotOverTheCap() throws Exception {
+    String text = takenList(3_000);
+    assertEquals(0, ErlangMacroExpander.formsOverCap(text, new ErlangLexer(getProject()), 4000).length);
+    Expansion x = expandWithin(text, null);
+    assertNull(x.outcomes.get(Outcome.FORM_OVER_CAP));
+    assertEquals(Integer.valueOf(2), x.outcomes.get(Outcome.SUBSTITUTED));
+  }
+
+  /**
+   * #1452: a use whose body ends with {@code ?} takes the macro name after it, and that macro the long list after the
+   * name: the form expands to a few tokens and is not over the cap.
+   */
+  public void testAFormWhoseLengthIsInAListAfterANameTakenByAUseIsNotOverTheCap() throws Exception {
+    String text = takenName(3_000);
+    assertEquals(0, ErlangMacroExpander.formsOverCap(text, new ErlangLexer(getProject()), 4000).length);
+    Expansion x = expandWithin(text, null);
+    assertNull(x.outcomes.get(Outcome.FORM_OVER_CAP));
+    assertEquals(Integer.valueOf(2), x.outcomes.get(Outcome.SUBSTITUTED));
+  }
+
+  /** {@code t() -> foo?PAR, ?A(1)([x, ...]).} where {@code ?A(X)} expands to {@code ?B}, which takes the list. */
+  public static String takenList(int n) {
+    return longList("-module(p1).\n-export([t/0]).\n-define(A(X), ?B).\n-define(B(Y), ok).\n" +
+                    "-define(PAR, ()).\nfoo() -> ok.\nt() -> foo?PAR, ?A(1)([", n);
+  }
+
+  /** {@code t() -> foo?PAR, ?A(1) B([x, ...]).} where {@code ?A(X)} expands to {@code ?}, which takes {@code B} and the list. */
+  public static String takenName(int n) {
+    return longList("-module(p3).\n-export([t/0]).\n-define(A(X), ?).\n-define(B(Y), ok).\n" +
+                    "-define(PAR, ()).\nfoo() -> ok.\nt() -> foo?PAR, ?A(1) B([", n);
+  }
+
+  private static String longList(String head, int n) {
+    StringBuilder sb = new StringBuilder(head);
+    for (int i = 0; i < n; i++) sb.append(i == 0 ? "" : ", ").append("x");
+    return sb.append("]).\n").toString();
+  }
+
+  /**
    * B3: a chain of 22 guarded headers, each including the next one twice. epp reads the guarded body of each header
    * once; the expander replays each header's directives a bounded number of times and has one definition per macro.
    */

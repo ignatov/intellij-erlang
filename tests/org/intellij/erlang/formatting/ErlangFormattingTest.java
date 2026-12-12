@@ -247,6 +247,62 @@ public class ErlangFormattingTest extends ErlangLightPlatformCodeInsightFixtureT
     doTest();
   }
 
+  public void testAssignmentSpacesOffBinaryComprehension() throws Exception {
+    getCommonSettings().SPACE_AROUND_ASSIGNMENT_OPERATORS = false;
+    doTest();
+  }
+
+  public void testAssignmentSpacesOffBinaryComparison() throws Exception {
+    getCommonSettings().SPACE_AROUND_ASSIGNMENT_OPERATORS = false;
+    doTest();
+  }
+
+  public void testRecordEqSpacesOffBinaryComprehension() throws Exception {
+    getErlangSettings().SPACE_AROUND_EQ_IN_RECORDS = false;
+    doTest();
+  }
+
+  public void testEqSpacesOffOtherRightSides() throws Exception {
+    getCommonSettings().SPACE_AROUND_ASSIGNMENT_OPERATORS = false;
+    getErlangSettings().SPACE_AROUND_EQ_IN_RECORDS = false;
+    doTest();
+  }
+
+  public void testAdditiveSpacesOffKeepsUnaryOperatorApart() throws Exception {
+    getCommonSettings().SPACE_AROUND_ADDITIVE_OPERATORS = false;
+    doTest();
+  }
+
+  public void testLogicalSpacesOffKeepsUnaryMinusAndBinaryApart() throws Exception {
+    getCommonSettings().SPACE_AROUND_LOGICAL_OPERATORS = false;
+    doTest();
+  }
+
+  public void testLogicalSpacesOffKeepsWordOperatorsApart() throws Exception {
+    getCommonSettings().SPACE_AROUND_LOGICAL_OPERATORS = false;
+    doTest();
+  }
+
+  public void testLogicalSpacesOffUniformKeepsWordOperatorsApart() throws Exception {
+    getCommonSettings().SPACE_AROUND_LOGICAL_OPERATORS = false;
+    getErlangSettings().UNIFORM_BINARY_EXPRESSIONS = true;
+    doTest();
+  }
+
+  public void testUniformBinaryExpressionsOperatorSpacing() throws Exception {
+    getErlangSettings().UNIFORM_BINARY_EXPRESSIONS = true;
+    doTest();
+  }
+
+  public void testUniformBinaryExpressionsOffOperatorSpacing() throws Exception { doTest(); }
+
+  public void testUniformBinaryExpressionsOperatorSpacesOff() throws Exception {
+    getErlangSettings().UNIFORM_BINARY_EXPRESSIONS = true;
+    getCommonSettings().SPACE_AROUND_ADDITIVE_OPERATORS = false;
+    getCommonSettings().SPACE_AROUND_MULTIPLICATIVE_OPERATORS = false;
+    doTest();
+  }
+
   public void testFunctionClause() throws Exception { doEnterTest(); }
 
 
@@ -280,7 +336,12 @@ public class ErlangFormattingTest extends ErlangLightPlatformCodeInsightFixtureT
   public void testTry3() throws Exception { doEnterTest(); }
   public void testTry4() throws Exception { doEnterTest(); }
   public void testTry5() throws Exception { doEnterTest(); }
+  public void testTryOfTwoClausesCatch() throws Exception { doEnterTest(); }
+  public void testTryOfCatchAfter() throws Exception { doEnterTest(); }
   public void testTryBodyComma() throws Exception { doEnterTest(); }
+  public void testEndAfterCommaEnter()                     throws Exception { doEnterTest(); }
+  public void testEndAfterCommaNotRelativeEnter__IR_OFF()  throws Exception { doEnterTest(); }
+  public void testEndAfterCommaIndentSizeEnter()           throws Exception { setIndentSize(4); doEnterTest(); }
   public void testTryBodyComma2() throws Exception { doEnterTest(); }
   public void testTryBodySameLineComma() throws Exception { doEnterTest(); }
   public void testTryBodySameLineComma2() throws Exception { doEnterTest(); }
@@ -392,6 +453,7 @@ public class ErlangFormattingTest extends ErlangLightPlatformCodeInsightFixtureT
   public void testReceive5() throws Exception { doEnterTest(); }
   public void testReceive6() throws Exception { doEnterTest(); }
   public void testReceive7() throws Exception { doEnterTest(); }
+  public void testReceiveThreeClausesAfter() throws Exception { doEnterTest(); }
 
   public void testReceiveParasite1() throws Exception { doEnterTest(); }
   public void testReceiveParasite2() throws Exception { doEnterTest(); }
@@ -558,6 +620,13 @@ public class ErlangFormattingTest extends ErlangLightPlatformCodeInsightFixtureT
   public void testNamedFunExpr()   throws Exception { doTest(); }
 
   public void testComprehensions() throws Exception { doTest(); }
+  public void testStrictGeneratorSpaces() throws Exception { doTest(); }
+
+  public void testStrictGeneratorSpacesOff() throws Exception {
+    getErlangSettings().SPACE_AROUND_LEFT_ARROW = false;
+    doTest();
+  }
+
   public void testIfAttribute()    throws Exception { doTest(); }
 
   public void testSpecArgumentTypeUnion()        throws Exception { doTest(); }
@@ -574,6 +643,53 @@ public class ErlangFormattingTest extends ErlangLightPlatformCodeInsightFixtureT
   }
 
   public void testTerminatorOnOwnLine() throws Exception { doTest(); }
+  public void testTerminatorOnOwnLineInCase() throws Exception { doTest(); }
+  public void testTerminatorOnOwnLineInCase__IR_OFF() throws Exception { doTest(); }
+
+  public void testTerminatorOnOwnLineSameLine() throws Exception { doTest(); }
+  public void testTerminatorOnOwnLineSameLine__IR_OFF() throws Exception { doTest(); }
+  public void testTerminatorOnOwnLineAfterCommentInCase() throws Exception { doTest(); }
+  public void testSemicolonAfterCommaEnterFunSameLine() throws Exception { doEnterTest(); }
+  public void testSemicolonAfterCommaEnterFunSameLine__IR_OFF() throws Exception { doEnterTest(); }
+  public void testSemicolonAfterCommaEnterCaseSameLine() throws Exception { doEnterTest(); }
+  public void testSemicolonAfterCommaEnterCaseSameLine__IR_OFF() throws Exception { doEnterTest(); }
+
+  public void testSemicolonAfterCommaEnterIndent4() throws Exception {
+    setIndentSize(4);
+    doEnterTest();
+  }
+
+  public void testTrailingCommaBeforeDot() throws Exception { doTest(); }
+
+  public void testCallArgumentsChopDownIfLong() throws Exception {
+    getCommonSettings().RIGHT_MARGIN = 40;
+    getCommonSettings().CALL_PARAMETERS_WRAP = CommonCodeStyleSettings.WRAP_ON_EVERY_ITEM;
+    doTest();
+  }
+
+  public void testComprehensionsAligned() throws Exception { alignBlocks(); doTest(); }
+
+  public void testDivContinuationIndent() throws Exception { doTest(); }
+  public void testDivContinuationIndentEnter() throws Exception { doEnterTest(); }
+
+  public void testFunctionClausesAlignedNewLineAfterArrow() throws Exception {
+    getErlangSettings().ALIGN_FUNCTION_CLAUSES = true;
+    getErlangSettings().NEW_LINE_AFTER_ARROW = ErlangCodeStyleSettings.NewLineAfterArrow.FORCE;
+    doTest();
+  }
+
+  public void testNewLineAfterArrowNoSpaceAroundArrow() throws Exception {
+    getErlangSettings().NEW_LINE_AFTER_ARROW = ErlangCodeStyleSettings.NewLineAfterArrow.FORCE_EXCEPT_ONE_LINE_CLAUSES;
+    getErlangSettings().SPACE_AROUND_ARROW = false;
+    doTest();
+  }
+
+  public void testCommaFirstFunctionParametersNotAligned() throws Exception {
+    getErlangSettings().NEW_LINE_BEFORE_COMMA = true;
+    getCommonSettings().METHOD_PARAMETERS_WRAP = CommonCodeStyleSettings.WRAP_ALWAYS;
+    getCommonSettings().SPACE_AFTER_COMMA = false;
+    doTest();
+  }
 
   private void setUpFunctionParametersWrapIfLong() {
     CommonCodeStyleSettings settings = getCommonSettings();

@@ -100,6 +100,51 @@ public class ErlangMacroLayerShowUsagesTest extends ErlangLightPlatformCodeInsig
     assertEquals("from the macro argument", "LeafPsiElement [2, 5]", showUsages(f, "?MK(m|ade"));
   }
 
+  /** #1823: the argument of {@code ?TY(t).} names a local type; Show Usages there finds its use in the spec too. */
+  public void testFromTheMacroArgumentThatNamesAType() throws Exception {
+    PsiFile f = myFixture.addFileToProject("su/ty.erl", """
+      -module(ty).
+      -export([f/0]).
+      -define(TY(N), -type N() :: integer()).
+      ?TY(t).
+      -spec f() -> t().
+      f() -> 1.
+      """);
+    myFixture.configureFromExistingVirtualFile(f.getVirtualFile());
+    myFixture.doHighlighting();
+    assertEquals("from the use", "LeafPsiElement [5]", showUsages(f, "-> t|()"));
+    assertEquals("from the macro argument", "LeafPsiElement [5]", showUsages(f, "?TY(|t)"));
+  }
+
+  /** #1820: a quoted name, {@code 'big order'} in {@code ?TEST('big order', ok)}, finds the export and the call too. */
+  public void testFromAQuotedMacroArgumentThatNamesAFunction() throws Exception {
+    PsiFile f = myFixture.addFileToProject("su/q.erl", """
+      -module(q).
+      -export(['big order'/0, go/0]).
+      -define(TEST(N, B), N() -> B).
+      ?TEST('big order', ok).
+      go() -> 'big order'().
+      """);
+    myFixture.configureFromExistingVirtualFile(f.getVirtualFile());
+    myFixture.doHighlighting();
+    assertEquals("from the call", "LeafPsiElement [2, 5]", showUsages(f, "go() -> 'b|ig order'()"));
+    assertEquals("from the macro argument", "LeafPsiElement [2, 5]", showUsages(f, "?TEST('b|ig order'"));
+  }
+
+  /** #1820: a quoted atom that no macro makes a name of keeps the atom target. */
+  public void testQuotedPlainAtomKeepsTheAtomTarget() throws Exception {
+    PsiFile f = myFixture.addFileToProject("su/qplain.erl", """
+      -module(qplain).
+      -export([f/0]).
+      -define(TEST(N, B), N() -> B).
+      ?TEST(t, ok).
+      f() -> 'big order'.
+      """);
+    myFixture.configureFromExistingVirtualFile(f.getVirtualFile());
+    myFixture.doHighlighting();
+    assertEquals("ErlangQAtomImpl [5]", showUsages(f, "f() -> 'b|ig order'"));
+  }
+
   public void testPlainAtomKeepsTheAtomTarget() throws Exception {
     PsiFile f = myFixture.addFileToProject("su/plain.erl", """
       -module(plain).

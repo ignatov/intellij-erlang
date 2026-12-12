@@ -43,13 +43,19 @@ import com.intellij.openapi.vfs.LocalFileSystem;
 import com.intellij.openapi.vfs.VfsUtil;
 import com.intellij.openapi.vfs.VfsUtilCore;
 import com.intellij.openapi.vfs.VirtualFile;
+import com.intellij.psi.PsiManager;
 import com.intellij.testFramework.IdeaTestUtil;
+import com.intellij.testFramework.IndexingTestUtil;
+import com.intellij.testFramework.PlatformTestUtil;
 import com.intellij.util.containers.ContainerUtil;
 import org.intellij.erlang.configuration.ErlangCompilerSettings;
 import org.intellij.erlang.console.ErlangConsoleUtil;
 import org.intellij.erlang.facet.ErlangFacet;
 import org.intellij.erlang.facet.ErlangFacetType;
 import org.intellij.erlang.icons.ErlangIcons;
+import org.intellij.erlang.psi.ErlangBehaviour;
+import org.intellij.erlang.psi.ErlangFile;
+import org.intellij.erlang.psi.impl.ErlangPsiImplUtil;
 import org.intellij.erlang.jps.model.ErlangIncludeSourceRootType;
 import org.intellij.erlang.rebar.settings.RebarSettings;
 import org.intellij.erlang.sdk.ErlangSdkRelease;
@@ -153,6 +159,16 @@ public class RebarProjectImportBuilderTest extends ProjectWizardTestCase {
     ErlangFacet facet = ErlangFacet.getFacet(modules[0]);
     assertNotNull(facet);
     assertSameElements(facet.getConfiguration().getParseTransforms(), "lager_transform");
+  }
+
+  public void testParseTransformIsSavedInModuleFile() throws Exception {
+    Project project = doTest(null);
+    Module[] modules = ModuleManager.getInstance(project).getModules();
+    assertEquals(1, modules.length);
+    PlatformTestUtil.saveProject(project, true);
+    String moduleFileText = Files.readString(modules[0].getModuleNioFile());
+    assertTrue("The parse transform from rebar.config is not saved in the module file:\n" + moduleFileText,
+               moduleFileText.contains("lager_transform"));
   }
 
   public void testRebar3AppCodePath() throws Exception {
@@ -461,6 +477,41 @@ public class RebarProjectImportBuilderTest extends ProjectWizardTestCase {
     assertEmpty(builder.getList());
   }
 
+  // #1902: Next again on the same directory after ticking "Import examples" must scan the examples directory.
+  public void testBuilderImportExamplesChangedForSameRoot() throws Exception {
+    VirtualFile projectRoot = copyBuilderFixture("builderScan");
+    RebarProjectImportBuilder builder = new RebarProjectImportBuilder();
+    assertTrue(builder.setProjectRoot(projectRoot));
+    assertEquals(Collections.singletonList("main"), appNames(builder.getList()));
+
+    builder.setImportExamples(true);
+    assertTrue(builder.setProjectRoot(projectRoot));
+    assertEquals(Arrays.asList("main", "ex"), appNames(builder.getList()));
+  }
+
+  // #1902: a directory without apps is refused on every Next, not only on the first one.
+  public void testBuilderSetProjectRootTwiceWithoutApps() throws Exception {
+    VirtualFile projectRoot = copyBuilderFixture("builderNoApps");
+    RebarProjectImportBuilder builder = new RebarProjectImportBuilder();
+    assertFalse(builder.setProjectRoot(projectRoot));
+    assertFalse(builder.setProjectRoot(projectRoot));
+    assertEmpty(builder.getList());
+  }
+
+  // #1902: after the wizard fetched dependencies, the same directory is scanned again and the fetched apps are found.
+  public void testBuilderForgetScannedProjectRootScansAgain() throws Exception {
+    RebarProjectImportBuilder builder = new RebarProjectImportBuilder();
+    VirtualFile projectRoot = copyBuilderFixture("builderApps");
+    assertTrue(builder.setProjectRoot(projectRoot));
+    assertEquals(Arrays.asList("a", "b"), appNames(builder.getList()));
+
+    FileUtil.writeToFile(new File(projectRoot.getPath(), "apps/c/src/c.app.src"), "{application, c, []}.\n");
+    VfsUtil.markDirtyAndRefresh(false, true, true, projectRoot);
+    builder.forgetScannedProjectRoot();
+    assertTrue(builder.setProjectRoot(projectRoot));
+    assertEquals(Arrays.asList("a", "b", "c"), appNames(builder.getList()));
+  }
+
   // A project SDK that is not an Erlang SDK is replaced with the most recent Erlang SDK.
   public void testBuilderCommitReplacesNonErlangProjectSdk() throws Exception {
     Sdk erlangSdk = ProjectJdkTable.getInstance().getSdksOfType(ErlangSdkType.getInstance()).get(0);
@@ -600,6 +651,29 @@ public class RebarProjectImportBuilderTest extends ProjectWizardTestCase {
     return "modules: " + importedModules +
            ", rebar path: '" + RebarSettings.getInstance(project).getRebarPath() + "'" +
            ", compile with rebar: " + ErlangCompilerSettings.getInstance(project).isUseRebarCompilerEnabled();
+  }
+
+  // rebar3 compiles every app of an umbrella with all of them on the code path,
+  // so a behaviour from a sibling app resolves even when it is not in the applications list (#762)
+  public void testBehaviourFromOtherUmbrellaApp() throws Exception { doTestBehaviourResolves(); }
+  public void testBehaviourFromUmbrellaAppInApplications() throws Exception { doTestBehaviourResolves(); }
+
+  private void doTestBehaviourResolves() throws Exception {
+    String projectPath = getProject().getBasePath();
+    Module firstModule = importProjectFrom(projectPath + "/test/", null, new RebarProjectImportProvider());
+    Project createdProject = firstModule.getProject();
+    IndexingTestUtil.waitUntilIndexesAreReady(createdProject);
+
+    VirtualFile implFile = LocalFileSystem.getInstance().refreshAndFindFileByPath(projectPath + "/test/apps/app2/src/my_impl.erl");
+    assertNotNull(implFile);
+    ErlangFile implPsi = (ErlangFile) PsiManager.getInstance(createdProject).findFile(implFile);
+    assertNotNull(implPsi);
+    ErlangBehaviour behaviour = ContainerUtil.getOnlyItem(implPsi.getBehaviours());
+    assertNotNull(behaviour);
+    ErlangFile behaviourFile = ErlangPsiImplUtil.resolveToFile(behaviour.getModuleRef());
+    assertNotNull("Unresolved behaviour " + behaviour.getName(), behaviourFile);
+    assertEquals("gen_my_behaviour.erl", behaviourFile.getName());
+    assertTrue(behaviourFile.isBehaviour());
   }
 
   private static void createMockSdk() {

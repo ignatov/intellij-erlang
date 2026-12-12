@@ -146,7 +146,7 @@ public class RebarEunitRerunFailedTestsAction extends AbstractRerunFailedTestsAc
       private static List<String> takeFunctionNames(List<ErlangFunction> failedFunctions, int n) {
         ArrayList<String> result = new ArrayList<>(n);
         Iterator<ErlangFunction> iterator = failedFunctions.iterator();
-        while (iterator.hasNext() && n > 0) {
+        while (iterator.hasNext() && n-- > 0) {
           result.add(ErlangPsiImplUtil.getQualifiedFunctionName(iterator.next()));
         }
         return result;

@@ -33,6 +33,8 @@ jobs:
       run: python3 -m unittest discover -s scripts/stubs -p 'test_*.py'
     - name: Test the dispatch steps of the factory workflows
       run: python3 -m unittest discover -s scripts/factory -p 'test_*.py'
+    - name: Test the flaky tests watch
+      run: python3 -m unittest discover -s scripts/flaky -p 'test_*.py'
     - name: Check that the merge keeps the stub changes of master
       # The stub version is the number of entries of ErlangStubChanges. Two pull requests that append one conflict on
       # purpose; this fails when the resolution dropped, reordered or edited an entry of the base, or inserted one
@@ -154,10 +156,11 @@ jobs:
 
   other-ides:
     # One archive serves every supported IDE. The build job builds it against the oldest one, IntelliJ IDEA 2026.2.
-    # Here the same sources are compiled and tested against each newer IDE, and the Plugin Verifier checks that
-    # archive against it. The list ends at the IDE of until-build (supportedUntilBuild in build.gradle).
-    # A green run takes 13 to 21 minutes. The timeout stops a hung test run long before GitHub's 6-hour limit.
-    needs: build
+    # Here the same sources are compiled and tested against each newer IDE; verify-other-ides checks that archive
+    # against it. The list ends at the IDE of until-build (supportedUntilBuild in build.gradle); keep it the same as
+    # the list of verify-other-ides.
+    # The job does not wait for build, so it starts with the run. The timeout stops a hung test run long before
+    # GitHub's 6-hour limit.
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     strategy:
@@ -184,6 +187,40 @@ jobs:
       env:
         IDE: ${{ matrix.ide }}
       run: ./gradlew --no-daemon clean test -PplatformVersion="$IDE"
+    - name: Upload test reports
+      if: failure()
+      uses: actions/upload-artifact@v7
+      with:
+        name: ide-${{ matrix.ide }}-reports
+        path: build/reports/tests/test
+        if-no-files-found: ignore
+
+  verify-other-ides:
+    # The Plugin Verifier on the archive of the build job against each newer IDE, the same list as other-ides. It is
+    # the only part of the checks against a newer IDE that needs the archive, so only this job waits for build.
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - ide: '2026.3'
+            java: '25'
+    name: verify-ide-${{ matrix.ide }}
+
+    steps:
+    - uses: actions/checkout@v7
+    - name: Set up JDK ${{ matrix.java }}
+      uses: actions/setup-java@v6
+      with:
+        distribution: temurin
+        java-version: ${{ matrix.java }}
+        cache-jdk: true
+    - name: Restore the Gradle dependency cache
+      uses: ./.github/actions/gradle-cache
+    - name: Route Maven Central through a mirror
+      uses: ./.github/actions/maven-central-mirror
     - name: Download Plugin Artifact
       uses: actions/download-artifact@v8
       with:
@@ -200,14 +237,12 @@ jobs:
           exit 1
         fi
         scripts/compat/gradle.sh verifyPlugin -PcompatPluginArchive="${zips[0]}"
-    - name: Upload test and verifier reports
+    - name: Upload verifier reports
       if: failure()
       uses: actions/upload-artifact@v7
       with:
-        name: ide-${{ matrix.ide }}-reports
-        path: |
-          build/reports/tests/test
-          build/compat/released-verifier
+        name: verify-ide-${{ matrix.ide }}-reports
+        path: build/compat/released-verifier
         if-no-files-found: ignore
 
   compilation-tests:
@@ -591,7 +626,7 @@ jobs:
         if-no-files-found: ignore
 
   nightly:
-    needs: [build, other-ides, compilation-tests, test-os, compilation-tests-os]
+    needs: [build, other-ides, verify-other-ides, compilation-tests, test-os, compilation-tests-os]
     if: github.event_name == 'push' && github.ref == 'refs/heads/master'
     runs-on: ubuntu-24.04
     permissions:
