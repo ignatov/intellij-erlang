@@ -83,6 +83,21 @@ public class ErlangIntroduceVariableTest extends BasePlatformTestCase {
                 beforeComprehension.contains("X * 2"));
   }
 
+  public void testSelectedVariableSingle() { doTestNoSelfMatch(SINGLE); }
+  public void testSelectedVariableAll()    { doTestNoSelfMatch(ALL); }
+
+  private void doTestNoSelfMatch(ReplaceStrategy replaceStrategy) {
+    myFixture.configureByFile("selectedVariable.erl");
+    try {
+      new ErlangIntroduceVariableHandler(replaceStrategy).invoke(myFixture.getProject(), myFixture.getEditor(), myFixture.getFile(), null);
+    }
+    catch (CommonRefactoringUtil.RefactoringErrorHintException ignored) {
+      // refusing the refactoring is a correct outcome
+    }
+    String text = myFixture.getEditor().getDocument().getText();
+    assertFalse("The selected variable X was matched against itself:\n" + text, text.contains("X = X"));
+  }
+
   public void testExpressionUsingGeneratorVariableInFilter() { doTestRefused(); }
   public void testExpressionUsingBinaryGeneratorVariable()   { doTestRefused(); }
   public void testExpressionUsingVariableBoundInSameStatement(){ doTestRefused(); }
