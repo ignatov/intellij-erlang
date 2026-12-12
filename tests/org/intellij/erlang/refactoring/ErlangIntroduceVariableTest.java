@@ -83,6 +83,41 @@ public class ErlangIntroduceVariableTest extends BasePlatformTestCase {
                 beforeComprehension.contains("X * 2"));
   }
 
+  public void testSelectedVariableSingle() { doTestNoSelfMatch(SINGLE); }
+  public void testSelectedVariableAll()    { doTestNoSelfMatch(ALL); }
+
+  private void doTestNoSelfMatch(ReplaceStrategy replaceStrategy) {
+    myFixture.configureByFile("selectedVariable.erl");
+    try {
+      new ErlangIntroduceVariableHandler(replaceStrategy).invoke(myFixture.getProject(), myFixture.getEditor(), myFixture.getFile(), null);
+    }
+    catch (CommonRefactoringUtil.RefactoringErrorHintException ignored) {
+      // refusing the refactoring is a correct outcome
+    }
+    String text = myFixture.getEditor().getDocument().getText();
+    assertFalse("The selected variable X was matched against itself:\n" + text, text.contains("X = X"));
+  }
+
+  public void testSelectedVariableRefused()              { doTestVariableRefused("selectedVariable", ALL); }
+  public void testSelectedVariableSingleRefused()        { doTestVariableRefused("selectedVariable", SINGLE); }
+  public void testSelectedGeneratorVariable()            { doTestVariableRefused(getTestName(true), ALL); }
+  public void testSelectedParenthesizedVariable()        { doTestVariableRefused(getTestName(true), ALL); }
+  public void testSelectedHeadVariable()                 { doTestVariableRefused(getTestName(true), ALL); }
+  public void testCaretOnVariable()                      { doTestVariableRefused(getTestName(true), ALL); }
+
+  private void doTestVariableRefused(String name, ReplaceStrategy replaceStrategy) {
+    myFixture.configureByFile(name + ".erl");
+    String before = myFixture.getEditor().getDocument().getText();
+    try {
+      new ErlangIntroduceVariableHandler(replaceStrategy).invoke(myFixture.getProject(), myFixture.getEditor(), myFixture.getFile(), null);
+      fail("The refactoring must be refused");
+    }
+    catch (CommonRefactoringUtil.RefactoringErrorHintException e) {
+      assertEquals("Selected expression is already a variable", e.getMessage());
+    }
+    assertEquals(before, myFixture.getEditor().getDocument().getText());
+  }
+
   public void testExpressionUsingGeneratorVariableInFilter() { doTestRefused(); }
   public void testExpressionUsingBinaryGeneratorVariable()   { doTestRefused(); }
   public void testExpressionUsingVariableBoundInSameStatement(){ doTestRefused(); }
