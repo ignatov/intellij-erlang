@@ -83,6 +83,20 @@ public class ErlangIntroduceVariableTest extends BasePlatformTestCase {
                 beforeComprehension.contains("X * 2"));
   }
 
+  public void testBinarySegmentPattern() {
+    myFixture.configureByFile(getTestName(true) + ".erl");
+    try {
+      new ErlangIntroduceVariableHandler(ALL).invoke(myFixture.getProject(), myFixture.getEditor(), myFixture.getFile(), null);
+    }
+    catch (CommonRefactoringUtil.RefactoringErrorHintException ignored) {
+      // refusing the refactoring is a correct outcome
+    }
+    String text = myFixture.getEditor().getDocument().getText();
+    String segments = text.substring(text.indexOf("<<"), text.indexOf(">>"));
+    assertFalse("A match is not a valid binary segment pattern (erlc: syntax error before: '='):\n" + text,
+                segments.contains("="));
+  }
+
   public void testExpressionUsingGeneratorVariableInFilter() { doTestRefused(); }
   public void testExpressionUsingBinaryGeneratorVariable()   { doTestRefused(); }
   public void testExpressionUsingVariableBoundInSameStatement(){ doTestRefused(); }
