@@ -158,6 +158,10 @@ public class ErlangIntroduceVariableHandler implements RefactoringActionHandler 
   }
 
   private void performOnElement(@NotNull Editor editor, @NotNull ErlangExpression expression) {
+    if (isVariable(expression)) {
+      showCannotPerformError(expression.getProject(), editor, "Selected expression is already a variable");
+      return;
+    }
     performActionOnElementOccurrences(editor, expression);
   }
 
@@ -345,6 +349,11 @@ public class ErlangIntroduceVariableHandler implements RefactoringActionHandler 
 
   private static boolean canIntroduce(@NotNull ErlangExpression expression, @NotNull List<PsiElement> occurrences) {
     return isValidIntroduceContext(expression) || ContainerUtil.exists(occurrences, ErlangIntroduceVariableHandler::isInArgumentDefinition);
+  }
+
+  private static boolean isVariable(@NotNull ErlangExpression expression) {
+    ErlangExpression initializer = ErlangPsiImplUtil.getNotParenthesizedExpression(expression);
+    return initializer instanceof ErlangMaxExpression max && max.getQVar() != null && max.getExpressionList().isEmpty();
   }
 
   private static boolean isInArgumentDefinition(@NotNull PsiElement element) {
