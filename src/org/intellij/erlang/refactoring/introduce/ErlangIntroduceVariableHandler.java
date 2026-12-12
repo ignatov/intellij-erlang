@@ -165,7 +165,7 @@ public class ErlangIntroduceVariableHandler implements RefactoringActionHandler 
                                               @NotNull ErlangExpression expression,
                                               boolean replaceAll) {
     List<PsiElement> occurrences = replaceAll ? getOccurrences(expression) : new ArrayList<>(List.of(expression));
-    if (!canIntroduce(expression, occurrences)) {
+    if (!canIntroduce(expression, occurrences) || writesMatchIntoBinarySegment(expression, occurrences)) {
       showCannotPerformError(expression.getProject(), editor);
       return;
     }
@@ -297,6 +297,11 @@ public class ErlangIntroduceVariableHandler implements RefactoringActionHandler 
 
   @Nullable
   private static PsiElement extractLeftmostArgumentDefinition(@NotNull List<PsiElement> occurrences) {
+    int occurrenceIndex = leftmostArgumentDefinitionIndex(occurrences);
+    return occurrenceIndex == -1 ? null : occurrences.remove(occurrenceIndex);
+  }
+
+  private static int leftmostArgumentDefinitionIndex(@NotNull List<PsiElement> occurrences) {
     int occurrenceOffset = Integer.MAX_VALUE;
     int occurrenceIndex = -1;
     int currentOccurrenceIndex = 0;
@@ -316,7 +321,7 @@ public class ErlangIntroduceVariableHandler implements RefactoringActionHandler 
       currentOccurrenceIndex++;
     }
 
-    return occurrenceIndex == -1 ? null : occurrences.remove(occurrenceIndex);
+    return occurrenceIndex;
   }
 
   private static boolean checkIntroduceContext(@NotNull PsiFile file,
@@ -392,7 +397,7 @@ public class ErlangIntroduceVariableHandler implements RefactoringActionHandler 
     if (pattern == null) {
       ErlangFunctionClause function = PsiTreeUtil.getParentOfType(expression, ErlangFunctionClause.class);
       List<PsiElement> occurrences = ErlangRefactoringUtil.getOccurrences(expression, function);
-      occurrences.removeIf(o -> getClausePattern(o) != null);
+      occurrences.removeIf(o -> getClausePattern(o) != null || o != expression && isInBinarySegmentPattern(o));
       if (ContainerUtil.exists(occurrences, ErlangIntroduceVariableHandler::isInArgumentDefinition)) {
         return occurrences;
       }
@@ -402,6 +407,7 @@ public class ErlangIntroduceVariableHandler implements RefactoringActionHandler 
     PsiElement scope = head instanceof ErlangArgumentDefinitionList || head instanceof ErlangLcExpression ? head.getParent() : head;
     List<PsiElement> occurrences = ErlangRefactoringUtil.getOccurrences(expression, scope);
     occurrences.removeIf(o -> {
+      if (o != expression && isInBinarySegmentPattern(o)) return true;
       ErlangArgumentDefinition otherPattern = getClausePattern(o);
       if (otherPattern != null && otherPattern.getParent() != head) return true;
       return head instanceof ErlangLcExpression && otherPattern == null && isEvaluatedBeforeGenerator(o, (ErlangLcExpression) head);
@@ -416,6 +422,26 @@ public class ErlangIntroduceVariableHandler implements RefactoringActionHandler 
       }
     }
     return false;
+  }
+
+  private static boolean isInBinarySegmentPattern(@NotNull PsiElement element) {
+    ErlangBinElement segment = PsiTreeUtil.getParentOfType(element, ErlangBinElement.class, true, ErlangArgumentDefinition.class);
+    return segment != null && isInArgumentDefinition(segment);
+  }
+
+  private static boolean writesMatchIntoBinarySegment(@NotNull ErlangExpression expression, @NotNull List<PsiElement> occurrences) {
+    if (isInBinarySegmentPattern(expression) && !isPlainBinarySegmentValue(expression)) return true;
+    int index = leftmostArgumentDefinitionIndex(occurrences);
+    return index != -1 && isInBinarySegmentPattern(occurrences.get(index));
+  }
+
+  private static boolean isPlainBinarySegmentValue(@NotNull ErlangExpression expression) {
+    ErlangExpression value = ErlangPsiImplUtil.getOutermostParenthesizedExpression(expression);
+    return value.getParent() instanceof ErlangBinElement segment &&
+           segment.getExpressionList().size() == 1 &&
+           segment.getOptBitTypeList() == null &&
+           segment.getOpMinus() == null && segment.getOpPlus() == null && segment.getBnot() == null && segment.getNot() == null &&
+           PsiTreeUtil.findChildOfType(value, ErlangStringLiteral.class, false) == null;
   }
 
   @Nullable
