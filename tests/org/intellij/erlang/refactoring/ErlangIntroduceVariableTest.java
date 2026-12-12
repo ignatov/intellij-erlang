@@ -60,6 +60,7 @@ public class ErlangIntroduceVariableTest extends BasePlatformTestCase {
   public void testSelectedCasePatternSingle() { doTest(SINGLE); }
   public void testSelectedGeneratorPatternNotInSource() { doTest(); }
   public void testSelectedGeneratorPattern() { doTest(); }
+  public void testSelectedBinaryGeneratorPattern() { doTestCannotPerform(); }
   public void testSelectedCasePatternUsedInGuard() { doTest(); }
   public void testSelectedReceivePattern() { doTest(); }
   public void testSelectedCasePatternUsedInBody() { doTest(); }
