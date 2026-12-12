@@ -95,6 +95,16 @@ public class ErlangModuleResolutionTest extends ErlangLightPlatformCodeInsightFi
     assertEquals("/src/eunit_start.hrl", resolvedPath(getElementAtCaret(ErlangFunctionCallExpression.class).getReference()));
   }
 
+  // two project copies: when the copy the module name goes to lacks the function, a later project copy is tried
+  public void testFunctionInLaterProjectCopy() {
+    myFixture.addFileToProject("a/dup.erl", "-module(dup).\n-export([g/0]).\ng() -> ok.\n");
+    myFixture.addFileToProject("bb/dup.erl", "-module(dup).\n-export([f/0]).\nf() -> ok.\n");
+    myFixture.configureByText("caller.erl", "-module(caller).\nfoo() -> dup:f<caret>().\n");
+    ErlangGlobalFunctionCallExpression call = getElementAtCaret(ErlangGlobalFunctionCallExpression.class);
+    assertEquals("/src/a/dup.erl", resolvedPath(call.getModuleRef().getReference()));
+    assertEquals("/src/bb/dup.erl", resolvedPath(getElementAtCaret(ErlangFunctionCallExpression.class).getReference()));
+  }
+
   public void testModuleVariableInSpec() { doParameterTest("variableInArguments.erl", "variableInArguments.erl"); }
   public void testModuleTypeInSpec()     { doParameterTest("typeInArguments.erl", "typeInArguments.erl"); }
 

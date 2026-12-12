@@ -16,7 +16,10 @@
 
 package org.intellij.erlang.psi.impl;
 
+import com.intellij.openapi.progress.ProgressManager;
 import com.intellij.openapi.project.Project;
+import com.intellij.openapi.roots.ProjectFileIndex;
+import com.intellij.openapi.vfs.VirtualFile;
 import com.intellij.psi.*;
 import com.intellij.psi.search.GlobalSearchScope;
 import com.intellij.psi.util.PsiTreeUtil;
@@ -201,8 +204,9 @@ public class ErlangFunctionReferenceImpl extends ErlangPsiPolyVariantCachingRefe
     return target == null && ErlangMacroLayer.isReferenceThroughMacroUses(this, element);
   }
 
-  // #1688: only in the copy that the module name resolves to, the first one with -module in the index order of the
-  // module name's scope, since at run time the copy first on the code path shadows the others
+  // #1688: first in the copy that the module name resolves to, the first one with -module in the index order of the
+  // module name's scope, since at run time the copy first on the code path shadows the others; when it lacks the function,
+  // in the scope's other project copies (the code path order of those is not known), never in SDK or library copies
   @Nullable
   private ErlangFunction getExternalFunction(@NotNull String moduleFileName) {
     Project project = getElement().getProject();
@@ -210,6 +214,21 @@ public class ErlangFunctionReferenceImpl extends ErlangPsiPolyVariantCachingRefe
     if (files.isEmpty()) files = ErlangModuleIndex.getFilesByName(project, moduleFileName, GlobalSearchScope.allScope(project));
     ErlangFile file = ObjectUtils.chooseNotNull(ContainerUtil.find(files, f -> f.getModule() != null), ContainerUtil.getFirstItem(files));
     if (file == null) return null;
+    ErlangFunction function = getFunctionInCopy(file);
+    if (function != null) return function;
+    ProjectFileIndex fileIndex = ProjectFileIndex.getInstance(project);
+    for (ErlangFile other : files) {
+      ProgressManager.checkCanceled();
+      VirtualFile virtualFile = other.getVirtualFile();
+      if (other == file || virtualFile == null || fileIndex.isInLibrary(virtualFile)) continue;
+      function = getFunctionInCopy(other);
+      if (function != null) return function;
+    }
+    return null;
+  }
+
+  @Nullable
+  private ErlangFunction getFunctionInCopy(@NotNull ErlangFile file) {
     ErlangFunction function = file.getFunction(myReferenceName, myArity);
     return function != null ? function : ErlangMacroResolve.preferActiveBranch(
       file, ErlangPsiImplUtil.getErlangFunctionsFromIncludes(file, false, myReferenceName, myArity));
