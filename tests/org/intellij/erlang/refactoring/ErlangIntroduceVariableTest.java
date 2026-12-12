@@ -105,6 +105,14 @@ public class ErlangIntroduceVariableTest extends BasePlatformTestCase {
   public void testBinaryGeneratorSegmentPattern()       { doTestCannotPerform(); }
   public void testBinaryGeneratorSegmentPatternSingle() { doTestCannotPerform(SINGLE); }
   public void testListGeneratorSegmentPattern()         { doTestCannotPerform(); }
+  public void testBinarySegmentAfterTupleElement()      { doTest(); }
+  public void testBinarySegmentWithTailAfterTupleElement() { doTest(); }
+  public void testGeneratorBinarySegmentAfterTupleElement() { doTest(); }
+  public void testSelectedBinarySegmentAfterHeadArgument() { doTest(); }
+  public void testBinarySegmentAfterTupleElementSingle() { doTestCannotPerform(SINGLE); }
+  public void testBinarySegmentSizeAfterTupleElement()  { doTestCannotPerform(); }
+  public void testBinarySegmentWithTypeAfterTupleElement() { doTestCannotPerform(); }
+  public void testStringBinarySegmentAfterHeadArgument() { doTestCannotPerform(); }
 
   public void testExpressionUsingGeneratorVariableInFilter() { doTestRefused(); }
   public void testExpressionUsingBinaryGeneratorVariable()   { doTestRefused(); }
