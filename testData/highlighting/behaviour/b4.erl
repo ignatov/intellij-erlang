@@ -1,0 +1,2 @@
+-module(b4).
+-callback init1(ok) -> ok.

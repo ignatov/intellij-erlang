@@ -88,7 +88,8 @@ public class ErlangXDebugProcess extends XDebugProcess implements ErlangDebugger
   private final XBreakpointHandler<?>[] myBreakpointHandlers = new XBreakpointHandler[]{new ErlangLineBreakpointHandler(this)};
   private final ConcurrentHashMap<ErlangSourcePosition, XLineBreakpoint<ErlangLineBreakpointProperties>> myPositionToLineBreakpointMap =
     new ConcurrentHashMap<>();
-  // The temporary breakpoint of Run to Cursor, removed at the next suspend unless a user breakpoint is on its line then.
+  // The target of Run to Cursor, cleared at the next suspend. Without a user breakpoint on its line it has a temporary
+  // breakpoint, removed then unless a user breakpoint is on its line by that time.
   // The interpreter has one breakpoint per line, which a user breakpoint added there meanwhile shares.
   private final Object myRunToPositionLock = new Object();
   private ErlangSourcePosition myRunToPosition; // guarded by myRunToPositionLock
@@ -329,11 +330,16 @@ public class ErlangXDebugProcess extends XDebugProcess implements ErlangDebugger
     }
     else {
       boolean shouldSuspend = getSession().breakpointReached(breakpoint, null, suspendContext);
-      if (!shouldSuspend) {
-        resume(suspendContext);
+      if (shouldSuspend) {
+        removeRunToPositionBreakpoint();
+      }
+      else if (isRunToPosition(breakPosition)) {
+        // a user breakpoint that does not suspend must not let Run to Cursor run past its target
+        removeRunToPositionBreakpoint();
+        getSession().positionReached(suspendContext);
       }
       else {
-        removeRunToPositionBreakpoint();
+        resume(suspendContext);
       }
     }
   }
@@ -495,17 +501,36 @@ public class ErlangXDebugProcess extends XDebugProcess implements ErlangDebugger
 
   @Override
   public void runToPosition(@NotNull XSourcePosition position, @Nullable XSuspendContext context) {
+    ErlangSourcePosition target = ErlangSourcePosition.create(position);
+    // the interpreter accepts a breakpoint on a line without code and never stops there
+    VirtualFile file = position.getFile();
+    if (file.getFileType() == ErlangFileType.MODULE && !ReadAction.compute(
+      () -> ErlangLineBreakpointType.isLineBreakpointAvailable(file, position.getLine(), myLocationResolver.getProject()))) {
+      getSession().reportMessage("Run to Cursor cannot stop at line " + (position.getLine() + 1) + " of " +
+                                 target.getErlangModuleName() + ": the line has no executable code", MessageType.WARNING);
+      // the platform has marked the session as resumed, but the process has not moved
+      if (context != null) {
+        getSession().positionReached(context);
+      }
+      return;
+    }
     failUnsentEvaluationsOfLastSuspendedProcess();
     removeRunToPositionBreakpoint();
-    ErlangSourcePosition target = ErlangSourcePosition.create(position);
     synchronized (myRunToPositionLock) {
+      // the target is recorded even under a user breakpoint, so that removing that breakpoint during the run keeps the stop
+      myRunToPosition = target;
       // a user breakpoint on the line stops the process there already, and must outlive this run
       if (!myPositionToLineBreakpointMap.containsKey(target)) {
-        myRunToPosition = target;
         myDebuggerNode.setBreakpoint(target.getErlangModuleName(), target.getLine());
       }
     }
     myDebuggerNode.resume();
+  }
+
+  private boolean isRunToPosition(@Nullable ErlangSourcePosition position) {
+    synchronized (myRunToPositionLock) {
+      return position != null && position.equals(myRunToPosition);
+    }
   }
 
   private void removeRunToPositionBreakpoint() {

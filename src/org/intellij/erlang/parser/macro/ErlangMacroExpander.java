@@ -497,6 +497,31 @@ public final class ErlangMacroExpander {
     return expand(text, base, formCap, null);
   }
 
+  /**
+   * The source forms of the text that {@link #expand} never expands with this cap, whatever the macros they use expand
+   * to: forms that are over the cap even when each use, with its argument list, expands to nothing. Pairs of start and
+   * end offsets, in order. Checks for cancellation.
+   */
+  public static int @NotNull [] formsOverCap(@NotNull CharSequence text, @NotNull Lexer base, int formCap) {
+    Base b = Base.lex(base, text, 0, text.length(), 0);
+    Run run = new Run(b, formCap, null);
+    int[] r = new int[0];
+    int n = 0;
+    int p = 0;
+    while (p < run.sigCount) {
+      ProgressManager.checkCanceled();
+      int formEnd = p;
+      while (formEnd < run.sigCount - 1 && !run.isFormEnd(formEnd)) formEnd++;
+      if (formEnd - p + 1 > formCap && run.leastExpandedTokens(p, formEnd) > formCap) {
+        if (n == r.length) r = Arrays.copyOf(r, Math.max(4, n * 2));
+        r[n++] = b.start[run.sig[p]];
+        r[n++] = b.end[run.sig[formEnd]];
+      }
+      p = formEnd + 1;
+    }
+    return Arrays.copyOf(r, n);
+  }
+
   /** Expands the text with the macros of the included headers ({@code resolver} null: same-file macros only). */
   public static @NotNull Expansion expand(@NotNull CharSequence text, @NotNull Lexer base, int formCap,
                                           @Nullable IncludeResolver resolver) {
@@ -1004,6 +1029,47 @@ public final class ErlangMacroExpander {
         return new Name(stext(p + 1), p + 2);
       }
       return null;
+    }
+
+    /**
+     * The fewest significant tokens the form from..to can have once expanded: its tokens without those of every
+     * {@code ?}, the name after it and each macro name and argument list that follows directly, in any order (a list
+     * without a closing {@code )} runs to the end of the form), which a substitution, with the rescan of the tokens
+     * after the use, may replace with nothing.
+     */
+    int leastExpandedTokens(int from, int to) {
+      int removed = 0, covered = from - 1;
+      for (int q = from; q <= to; q++) {
+        if ((q & 1023) == 0) ProgressManager.checkCanceled();
+        if (st(q) != ERL_QMARK) continue;
+        int last = q;
+        Name n = nameAt(q + 1, to);
+        if (n != null) {
+          last = n.last;
+          // its argument list, and each name and list right after it, in any order: a body that ends with a use takes
+          // the next list, and a body that ends with ? takes the next name (#1917)
+          while (last + 1 <= to) {
+            if ((last & 1023) == 0) ProgressManager.checkCanceled();
+            if (st(last + 1) == ERL_PAR_LEFT) {
+              ErlangMacroArgSplitter splitter = new ErlangMacroArgSplitter();
+              int i = last + 2;
+              while (i < to && splitter.next(st(i), stext(i)) != ErlangMacroArgSplitter.Step.CLOSE) i++;
+              last = Math.min(i, to);
+            }
+            else {
+              Name next = nameAt(last + 1, to);
+              if (next == null) break;
+              last = next.last;
+            }
+          }
+        }
+        if (last > covered) {
+          removed += last - Math.max(q - 1, covered);
+          covered = last;
+        }
+        q = Math.max(q, covered); // a use inside an argument list is part of the outer use, as in the expander
+      }
+      return to - from + 1 - removed;
     }
 
     boolean isFormEnd(int p) {
@@ -1560,7 +1626,29 @@ public final class ErlangMacroExpander {
         args = null;
       }
       try {
-        List<Tok> result = expand(def, args, 1);
+        List<Tok> result;
+        if (args == null) result = expand(def, null, 1);
+        else {
+          // as in epp, the result is scanned again together with the tokens after the use: a body that ends with ?M
+          // takes the arguments that follow the use in the form (#1917)
+          tick(1 + def.body.size());
+          checkUses(def.name, def.arity);
+          int from = last + 1;
+          List<Tok> rest = new AbstractList<>() {
+            @Override
+            public Tok get(int i) {
+              return tokAt(from + i, SRC_ARGUMENT);
+            }
+
+            @Override
+            public int size() {
+              return formEnd - from + 1;
+            }
+          };
+          Frames in = new Frames(rest, substitute(def, args));
+          result = rescan(in, 1);
+          last += rest.size() - in.size();
+        }
         if (formSubstitutedTokens + result.size() > MAX_TOKENS_PER_FORM) throw new LimitException(Outcome.LIMIT_TOKENS);
         formSubstitutedTokens += result.size();
         count(Outcome.SUBSTITUTED);
@@ -1624,10 +1712,14 @@ public final class ErlangMacroExpander {
      * a use without arguments is expanded alone first.
      */
     List<Tok> rescan(List<Tok> tokens, int depth) throws LimitException {
-      Frames in = new Frames(tokens);
-      List<Tok> out = new ArrayList<>(tokens.size());
+      return rescan(new Frames(List.of(), tokens), depth);
+    }
+
+    /** Scans the tokens of the frames until only the tokens of the floor frame (that no use took) are left. */
+    List<Tok> rescan(Frames in, int depth) throws LimitException {
+      List<Tok> out = new ArrayList<>(in.aboveFloor());
       List<Tok> view = in.view();
-      while (in.size() > 0) {
+      while (in.aboveFloor() > 0) {
         Tok t = view.get(0);
         if (t.type == ERL_QMARK && view.size() > 1 && view.get(1).type == ERL_QMARK) {
           add(out, t);
@@ -1734,13 +1826,23 @@ public final class ErlangMacroExpander {
     private final List<List<Tok>> myLists = new ArrayList<>();
     private int[] myPos = new int[8];
     private int mySize;
+    private final List<Tok> myFloor;
 
-    Frames(List<Tok> first) {
+    /** The floor is scanned after the first tokens; it is read only as far as a use there takes its tokens. */
+    Frames(List<Tok> floor, List<Tok> first) {
+      myFloor = floor;
+      push(floor);
       push(first);
     }
 
     int size() {
       return mySize;
+    }
+
+    /** The tokens still to scan that are not in the floor frame. */
+    int aboveFloor() {
+      if (myLists.isEmpty() || myLists.get(0) != myFloor) return mySize;
+      return mySize - (myFloor.size() - myPos[0]);
     }
 
     void push(List<Tok> tokens) {
@@ -1866,7 +1968,9 @@ public final class ErlangMacroExpander {
       Tok t = arg.get(i);
       if (t.type == ERL_SINGLE_QUOTE && i + 2 < arg.size() && arg.get(i + 2).type == ERL_SINGLE_QUOTE) {
         if (!text.isEmpty()) text.append(' ');
-        text.append('\'').append(arg.get(i + 1).text).append('\'');
+        String name = arg.get(i + 1).text;
+        if (atomNeedsQuotes(name)) text.append('\'').append(name).append('\'');
+        else text.append(name);
         i += 2;
         continue;
       }
@@ -1877,12 +1981,49 @@ public final class ErlangMacroExpander {
     for (int i = 0; i < text.length(); i++) {
       char c = text.charAt(i);
       if (c == '"' || c == '\\') s.append('\\');
-      if (c == '\n') {
-        s.append("\\n");
+      String written = writtenControl(c);
+      if (written != null) {
+        s.append('\\').append(written);
         continue;
       }
       s.append(c);
     }
     return s.append('"').toString();
+  }
+
+  private static final Set<String> RESERVED_WORDS = Set.of(
+    "after", "and", "andalso", "band", "begin", "bnot", "bor", "bsl", "bsr", "bxor", "case", "catch", "cond", "div", "else",
+    "end", "fun", "if", "let", "maybe", "not", "of", "or", "orelse", "receive", "rem", "try", "when", "xor");
+
+  /**
+   * Whether epp writes the atom with this text between quotes, as {@code io_lib:write_atom} decides.
+   * Text with an escape sequence keeps its quotes.
+   */
+  private static boolean atomNeedsQuotes(String name) {
+    if (name.isEmpty() || RESERVED_WORDS.contains(name)) return true;
+    char first = name.charAt(0);
+    if (!(first >= 'a' && first <= 'z' || first >= '\u00DF' && first <= '\u00FF' && first != '\u00F7')) return true;
+    for (int i = 1; i < name.length(); i++) {
+      char c = name.charAt(i);
+      boolean nameChar = c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '_' || c == '@' ||
+                         c >= '\u00C0' && c <= '\u00FF' && c != '\u00D7' && c != '\u00F7';
+      if (!nameChar) return true;
+    }
+    return false;
+  }
+
+  /** A raw control character of a token as io_lib:write_string writes it (a backslash and its escape), or null for other characters. */
+  private static @Nullable String writtenControl(char c) {
+    return switch (c) {
+      case '\n' -> "\\n";
+      case '\r' -> "\\r";
+      case '\t' -> "\\t";
+      case 0x0B -> "\\v";
+      case '\b' -> "\\b";
+      case '\f' -> "\\f";
+      case 0x1B -> "\\e";
+      case 0x7F -> "\\d";
+      default -> c < ' ' || c >= 0x80 && c < 0xA0 ? "\\" + (char)('0' + (c >> 6)) + (char)('0' + ((c >> 3) & 7)) + (char)('0' + (c & 7)) : null;
+    };
   }
 }

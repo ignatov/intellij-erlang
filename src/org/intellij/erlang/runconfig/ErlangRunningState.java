@@ -40,6 +40,8 @@ import com.intellij.util.containers.ContainerUtil;
 import org.intellij.erlang.console.ErlangConsoleUtil;
 import org.intellij.erlang.jps.model.JpsErlangSdkType;
 import org.intellij.erlang.parser.ErlangLexer;
+import org.intellij.erlang.sdk.ErlangSdkType;
+import org.intellij.erlang.sdk.ErlangSystemUtil;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import org.jetbrains.annotations.VisibleForTesting;
@@ -136,10 +138,19 @@ public abstract class ErlangRunningState extends CommandLineState {
   }
 
   public final void setExePath(GeneralCommandLine commandLine) throws ExecutionException {
-    Sdk sdk = ModuleRootManager.getInstance(myModule).getSdk();
-    String homePath = sdk != null ? sdk.getHomePath() : null;
-    if (homePath == null) {
-      throw new ExecutionException("Invalid module SDK.");
+    String homePath;
+    if (ErlangSystemUtil.isSmallIde()) {
+      homePath = ErlangSdkType.getSdkPath(myModule.getProject());
+      if (StringUtil.isEmpty(homePath)) {
+        throw new ExecutionException("Erlang SDK path is not set in Settings | Erlang External Tools.");
+      }
+    }
+    else {
+      Sdk sdk = ModuleRootManager.getInstance(myModule).getSdk();
+      homePath = sdk != null && sdk.getSdkType() == ErlangSdkType.getInstance() ? sdk.getHomePath() : null;
+      if (homePath == null) {
+        throw new ExecutionException("Invalid module SDK.");
+      }
     }
     commandLine.setExePath(JpsErlangSdkType.getByteCodeInterpreterExecutable(homePath).getAbsolutePath());
   }

@@ -40,7 +40,7 @@ import static org.intellij.erlang.macrolayer.LayerTestSupport.*;
  * refusal that changes nothing.
  */
 public class ErlangMacroLayerRename6Test extends ErlangLightPlatformCodeInsightFixtureTestCase {
-  private final Map<String, PsiFile> myFiles = new LinkedHashMap<>();
+  private Map<String, PsiFile> myFiles = new LinkedHashMap<>();
   private final Map<String, String> myOriginal = new LinkedHashMap<>();
 
   @Override

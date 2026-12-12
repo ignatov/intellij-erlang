@@ -150,6 +150,19 @@ public class ErlangParameterInfoHandlerTest extends ErlangLightPlatformCodeInsig
     doPresentationTest("foo({A, B}) -> {A, B}.\nbar() -> foo(<caret>).", 0, "[{A,B}]");
   }
 
+  public void testFunctionPresentationKeepsSpacesInsideString() {
+    doPresentationTest("foo(\"a b\") -> ok.\nbar() -> foo(<caret>).", 0, "[\"a b\"]");
+  }
+
+  public void testFunctionPresentationKeepsSpacesInsideTokens() {
+    doPresentationTest("foo({'my atom', <<\"a b\">>}, [$ | T]) -> T.\nbar() -> foo(<caret>).", 0,
+                       "[{'my atom',<<\"a b\">>}], [$ |T]");
+  }
+
+  public void testFunctionPresentationKeepsSpaceOfCharLiteralAtEndOfParameter() {
+    doPresentationTest("foo($ , X) -> X.\nbar() -> foo(<caret>).", 0, "[$ ], X");
+  }
+
   public void testFunctionPresentationParameterBeyondArity() {
     doPresentationTest(FOO + "bar() -> foo(1, 2, <caret>).", 2, "disabled: Arg1, Arg2");
   }
@@ -203,6 +216,30 @@ public class ErlangParameterInfoHandlerTest extends ErlangLightPlatformCodeInsig
 
   public void testUndefinedMacroAsGenericFunctionCall() {
     assertNull(findItemsToShow("?UNDEFINED(foo, <caret>)."));
+  }
+
+  public void testVariableCallInsideFunctionCall() {
+    Object[] items = findItemsToShow(FOO + "bar(F) -> foo(1, F(<caret>)).");
+    assertTrue(Arrays.toString(items), items == null || items.length == 0);
+  }
+
+  public void testRemoteVariableCallInsideFunctionCall() {
+    Object[] items = findItemsToShow(FOO + "bar(M) -> foo(1, M:foo(<caret>)).");
+    assertTrue(Arrays.toString(items), items == null || items.length == 0);
+  }
+
+  public void testVariableCallInsideFunInsideFunctionCall() {
+    Object[] items = findItemsToShow(FOO + "bar(F, L) -> foo(fun(X) -> F(X, <caret>) end, L).");
+    assertTrue(Arrays.toString(items), items == null || items.length == 0);
+  }
+
+  public void testLocalCallInsideRemoteCall() {
+    Object[] items = findItemsToShow("bar() -> math:cos(sin(<caret>)).");
+    assertTrue(Arrays.toString(items), items == null || items.length == 0);
+  }
+
+  public void testFunctionCallInsideVariableCall() {
+    doPresentationTest(FOO + "bar(F) -> F(foo(1, <caret>)).", 1, "Arg1, [Arg2]");
   }
 
   private Object[] findItemsToShow(String text) {

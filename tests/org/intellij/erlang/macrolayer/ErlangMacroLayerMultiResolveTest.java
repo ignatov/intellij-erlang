@@ -15,7 +15,7 @@ import static org.intellij.erlang.macrolayer.LayerTestSupport.*;
  * layer's answer, and {@code multiResolve(true)} has it first. A call that master resolves keeps master's results.
  */
 public class ErlangMacroLayerMultiResolveTest extends ErlangLightPlatformCodeInsightFixtureTestCase {
-  private final Map<String, PsiFile> myFiles = new LinkedHashMap<>();
+  private Map<String, PsiFile> myFiles = new LinkedHashMap<>();
 
   @Override
   protected LightProjectDescriptor getProjectDescriptor() {

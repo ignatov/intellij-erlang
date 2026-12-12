@@ -21,13 +21,18 @@ import com.intellij.lang.ASTNode;
 import com.intellij.openapi.util.TextRange;
 import com.intellij.psi.PsiElement;
 import com.intellij.psi.PsiFile;
+import com.intellij.psi.TokenType;
 import com.intellij.psi.codeStyle.CodeStyleSettings;
 import com.intellij.psi.codeStyle.CommonCodeStyleSettings;
+import com.intellij.psi.formatter.FormatterUtil;
+import com.intellij.psi.impl.source.tree.TreeUtil;
 import com.intellij.psi.tree.TokenSet;
 import org.intellij.erlang.ErlangLanguage;
 import org.intellij.erlang.formatter.settings.ErlangCodeStyleSettings;
+import org.intellij.erlang.psi.ErlangExpression;
 import org.jetbrains.annotations.NotNull;
 
+import static org.intellij.erlang.ErlangParserDefinition.COMMENTS;
 import static org.intellij.erlang.ErlangTypes.*;
 
 public class ErlangFormattingModelBuilder implements FormattingModelBuilder {
@@ -47,7 +52,7 @@ public class ErlangFormattingModelBuilder implements FormattingModelBuilder {
     TokenSet rules = TokenSet.create(ERL_RULE, ERL_RECORD_DEFINITION, ERL_INCLUDE, ERL_MACROS_DEFINITION, ERL_ATTRIBUTE);
     TokenSet keywords = TokenSet.create(
       ERL_AFTER, ERL_WHEN, ERL_BEGIN, ERL_END, ERL_OF, ERL_CASE, ERL_CATCH, ERL_ELSE, ERL_IF, ERL_RECEIVE,
-      ERL_TRY, ERL_MAYBE, ERL_DIV, ERL_REM, ERL_OR, ERL_XOR, ERL_BOR, ERL_BXOR, ERL_BSL, ERL_BSR, ERL_AND, ERL_BAND);
+      ERL_TRY, ERL_MAYBE, ERL_DIV, ERL_REM, ERL_OR, ERL_ANDALSO, ERL_ORELSE, ERL_XOR, ERL_BOR, ERL_BXOR, ERL_BSL, ERL_BSR, ERL_AND, ERL_BAND);
 
     //noinspection SuspiciousNameCombination
     return new SpacingBuilder(settings.getRootSettings(), ErlangLanguage.INSTANCE)
@@ -62,6 +67,8 @@ public class ErlangFormattingModelBuilder implements FormattingModelBuilder {
       .aroundInside(ERL_OP_EQ, ERL_TYPED_EXPR).spaceIf(erlangSettings.SPACE_AROUND_EQ_IN_RECORDS)
       .around(ERL_OP_EQ).spaceIf(settings.SPACE_AROUND_ASSIGNMENT_OPERATORS)
       .around(ERL_OP_LT_MINUS).spaceIf(erlangSettings.SPACE_AROUND_LEFT_ARROW)
+      .around(ERL_OP_LT_COLON_MINUS).spaceIf(erlangSettings.SPACE_AROUND_LEFT_ARROW)
+      .around(ERL_OP_LT_COLON_EQ).spaceIf(erlangSettings.SPACE_AROUND_LEFT_ARROW)
       .around(ERL_OP_EXL).spaceIf(erlangSettings.SPACE_AROUND_SEND)
 
       .after(ERL_ARROW).spaceIf(erlangSettings.SPACE_AROUND_ARROW)
@@ -88,9 +95,6 @@ public class ErlangFormattingModelBuilder implements FormattingModelBuilder {
       .around(ERL_OP_GT).spaceIf(settings.SPACE_AROUND_LOGICAL_OPERATORS)
       .around(ERL_OP_GT_EQ).spaceIf(settings.SPACE_AROUND_LOGICAL_OPERATORS)
       .around(ERL_OR_OR).spaceIf(settings.SPACE_AROUND_LOGICAL_OPERATORS)
-      .around(ERL_OR).spaceIf(settings.SPACE_AROUND_LOGICAL_OPERATORS)
-      .around(ERL_ANDALSO).spaceIf(settings.SPACE_AROUND_LOGICAL_OPERATORS)
-      .around(ERL_ORELSE).spaceIf(settings.SPACE_AROUND_LOGICAL_OPERATORS)
 
       .after(ERL_BRACKET_LEFT).none()
       .before(ERL_BRACKET_RIGHT).none()
@@ -181,8 +185,21 @@ public class ErlangFormattingModelBuilder implements FormattingModelBuilder {
       ;
   }
 
+  /**
+   * After a comma that follows an expression the parser's recovery cut short (as at {@code setup?PAR,} in a case clause
+   * with {@code -define(PAR, ()).}), the indent of a new line comes from the blocks inside that expression, which the
+   * formatter builds only within this range.
+   */
   @Override
   public TextRange getRangeAffectingIndent(PsiFile psiFile, int i, ASTNode astNode) {
-    return null;
+    if (astNode.getElementType() != TokenType.WHITE_SPACE) return null;
+    ASTNode comma = TreeUtil.prevLeaf(astNode);
+    while (comma != null && (comma.getElementType() == TokenType.WHITE_SPACE || COMMENTS.contains(comma.getElementType()))) {
+      comma = TreeUtil.prevLeaf(comma);
+    }
+    if (comma == null || comma.getElementType() != ERL_COMMA) return null;
+    ASTNode expression = FormatterUtil.getPreviousNonWhitespaceSibling(comma);
+    if (expression == null || !(expression.getPsi() instanceof ErlangExpression) || !FormatterUtil.isIncomplete(expression)) return null;
+    return TextRange.create(expression.getStartOffset(), astNode.getTextRange().getEndOffset());
   }
 }

@@ -57,7 +57,14 @@ public class ErlangUnresolvedRecordInspection extends ErlangInspectionBase {
   private static void process(@NotNull PsiElement o, @NotNull ProblemsHolder problemsHolder) {
     PsiReference ref = o.getReference();
     if (ref == null || ref.resolve() == null) {
-      registerProblem(problemsHolder, o, "Unresolved record " + "'" + o.getText() + "'", new ErlangIntroduceRecordFix());
+      String message = "Unresolved record " + "'" + o.getText() + "'";
+      // a record of the current file cannot resolve a module-qualified reference (#2082)
+      if (o instanceof ErlangRecordRef recordRef && recordRef.getModuleRef() != null) {
+        registerProblem(problemsHolder, o, message);
+      }
+      else {
+        registerProblem(problemsHolder, o, message, new ErlangIntroduceRecordFix());
+      }
     }
   }
 }

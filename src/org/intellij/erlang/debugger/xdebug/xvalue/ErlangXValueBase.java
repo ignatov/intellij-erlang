@@ -32,7 +32,6 @@ class ErlangXValueBase<T extends OtpErlangObject> extends XValue {
 
   private final T myValue;
   private final int myChildrenCount;
-  private int myNextChildIdxToCompute;
 
   protected ErlangXValueBase(T value) {
     this(value, 0);
@@ -49,15 +48,18 @@ class ErlangXValueBase<T extends OtpErlangObject> extends XValue {
 
   @Override
   public void computeChildren(@NotNull XCompositeNode node) {
-    int nextToLastChildIdx = Math.min(myNextChildIdxToCompute + XCompositeNode.MAX_CHILDREN_TO_SHOW, myChildrenCount);
-    XValueChildrenList children = new XValueChildrenList(nextToLastChildIdx - myNextChildIdxToCompute);
-    for (int i = myNextChildIdxToCompute; i < nextToLastChildIdx; i++) {
+    computeChildren(node, 0);
+  }
+
+  private void computeChildren(@NotNull XCompositeNode node, int firstChildIdx) {
+    int nextToLastChildIdx = Math.min(firstChildIdx + XCompositeNode.MAX_CHILDREN_TO_SHOW, myChildrenCount);
+    XValueChildrenList children = new XValueChildrenList(nextToLastChildIdx - firstChildIdx);
+    for (int i = firstChildIdx; i < nextToLastChildIdx; i++) {
       computeChild(children, i);
     }
-    myNextChildIdxToCompute = nextToLastChildIdx;
-    boolean computedAllChildren = myNextChildIdxToCompute == myChildrenCount;
+    boolean computedAllChildren = nextToLastChildIdx == myChildrenCount;
     if (!computedAllChildren) {
-      node.tooManyChildren(myChildrenCount - myNextChildIdxToCompute, () -> computeChildren(node));
+      node.tooManyChildren(myChildrenCount - nextToLastChildIdx, () -> computeChildren(node, nextToLastChildIdx));
     }
     node.addChildren(children, computedAllChildren);
   }

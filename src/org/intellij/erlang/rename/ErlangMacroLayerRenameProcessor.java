@@ -31,7 +31,8 @@ import java.util.*;
  * ({@link ErlangMacroLayerHeaderTarget}): the references are renamed, then the declaration token, in the real file
  * (for a header variable: every occurrence of the variable in that {@code -define} body). Nothing of a copy is
  * written. For a header, the references in every includer are found by the reference search (its use scope).</li>
- * <li>Conflicts: a header variable whose new name is already a variable of a function that uses the macro, in any
+ * <li>Conflicts: a function whose file already has a function of the new name and the same arity (with the layer
+ * off too); a header variable whose new name is already a variable of a function that uses the macro, in any
  * includer; a header function, record or type whose new name an includer already has; and a function called in a
  * header macro body that the macro's uses resolve to functions of other includers too (renaming the call in the
  * header would break them, leaving it would break this file).</li>
@@ -41,7 +42,7 @@ public class ErlangMacroLayerRenameProcessor extends RenamePsiElementProcessor {
   @Override
   public boolean canProcessElement(@NotNull PsiElement element) {
     return element instanceof ErlangMacroLayerHeaderTarget || ErlangMacroLayer.isNameMadeByMacro(element) ||
-           element instanceof ErlangFunction && ErlangMacroLayer.isEnabled();
+           element instanceof ErlangFunction;
   }
 
   /** The functions of the main tree that a made function name continues are renamed with it (their callers too). */
@@ -146,7 +147,8 @@ public class ErlangMacroLayerRenameProcessor extends RenamePsiElementProcessor {
                              @NotNull List<UsageInfo> result) {
     super.findCollisions(element, newName, allRenames, result);
     if (element instanceof ErlangFunction function) {
-      sharedHeaderBodyCalls(function, result);
+      sameNameAndArity(function, newName, allRenames, result);
+      if (ErlangMacroLayer.isEnabled()) sharedHeaderBodyCalls(function, result);
       return;
     }
     if (!(element instanceof ErlangMacroLayerHeaderTarget target)) return;
@@ -175,6 +177,87 @@ public class ErlangMacroLayerRenameProcessor extends RenamePsiElementProcessor {
         }
       }
     }
+  }
+
+  /** The file of the function already has another function of the new name and the same arity. */
+  private static void sameNameAndArity(@NotNull ErlangFunction function, @NotNull String newName,
+                                       @NotNull Map<? extends PsiElement, String> allRenames, @NotNull List<UsageInfo> result) {
+    if (!(function.getContainingFile() instanceof ErlangFile file)) return;
+    String name = StringUtil.unquoteString(newName, '\'');
+    for (ErlangFunction f : file.getFunctions()) {
+      if (f == function || allRenames.containsKey(f) || f.getArity() != function.getArity() || !name.equals(f.getName())) continue;
+      if (inOtherBranches(file, function, f)) continue;
+      result.add(collision(f, function, "Function " + name + "/" + f.getArity() + " already exists in " + file.getName()));
+    }
+  }
+
+  /** The two functions are in different branches of the same {@code -if}/{@code -ifdef}/{@code -ifndef} conditional. */
+  private static boolean inOtherBranches(@NotNull ErlangFile file, @NotNull ErlangFunction a, @NotNull ErlangFunction b) {
+    List<int[]> pa = null, pb = null;
+    Deque<int[]> stack = new ArrayDeque<>();
+    for (PsiElement c = file.getFirstChild(); c != null && (pa == null || pb == null); c = c.getNextSibling()) {
+      if (c == a) pa = branchPath(stack);
+      if (c == b) pb = branchPath(stack);
+      if (!(c instanceof ErlangAttribute attribute)) continue;
+      ErlangAtomAttribute atom = attribute.getAtomAttribute();
+      String d = attribute.getIfAtomAttribute() != null ? "if" : attribute.getElseAtomAttribute() != null ? "else" :
+                 atom != null ? atom.getName() : null;
+      if (d == null) continue;
+      switch (d) {
+        case "if", "ifdef", "ifndef" -> stack.push(new int[]{c.getTextRange().getStartOffset(), 0});
+        case "else", "elif" -> {
+          if (!stack.isEmpty()) stack.peek()[1]++;
+        }
+        case "endif" -> stack.poll();
+        default -> {
+        }
+      }
+    }
+    if (pa == null || pb == null) return false;
+    for (int i = 0; i < Math.min(pa.size(), pb.size()); i++) {
+      if (pa.get(i)[0] != pb.get(i)[0]) return oppositeTests(file, pa.get(i), pb.get(i));
+      if (pa.get(i)[1] != pb.get(i)[1]) return true;
+    }
+    return false;
+  }
+
+  /**
+   * Branches of two conditionals at the same nesting that test the same macro the opposite way ({@code -ifdef(M)} and
+   * {@code -ifndef(M)}, or the same test with one in {@code -else}), with no {@code -define(M} or {@code -undef(M)} between.
+   */
+  private static boolean oppositeTests(@NotNull ErlangFile file, int @NotNull [] a, int @NotNull [] b) {
+    if (a[1] > 1 || b[1] > 1) return false;
+    ErlangAttribute first = PsiTreeUtil.getParentOfType(file.findElementAt(Math.min(a[0], b[0])), ErlangAttribute.class, false);
+    ErlangAttribute second = PsiTreeUtil.getParentOfType(file.findElementAt(Math.max(a[0], b[0])), ErlangAttribute.class, false);
+    String ma = testedMacro(first), mb = testedMacro(second);
+    if (ma == null || !ma.equals(mb)) return false;
+    boolean da = "ifdef".equals(directive(a[0] < b[0] ? first : second)) == (a[1] == 0);
+    boolean db = "ifdef".equals(directive(a[0] < b[0] ? second : first)) == (b[1] == 0);
+    if (da == db) return false;
+    for (PsiElement c = first.getNextSibling(); c != null && c != second; c = c.getNextSibling()) {
+      if (c instanceof ErlangMacrosDefinition d && ma.equals(d.getName())) return false;
+      if (c instanceof ErlangAttribute attribute && "undef".equals(directive(attribute)) && ma.equals(testedMacro(attribute))) return false;
+    }
+    return true;
+  }
+
+  private static @Nullable String directive(@Nullable ErlangAttribute attribute) {
+    ErlangAtomAttribute atom = attribute == null ? null : attribute.getAtomAttribute();
+    return atom == null ? null : atom.getName();
+  }
+
+  /** The macro of {@code -ifdef(M)}, {@code -ifndef(M)} or {@code -undef(M)}. */
+  private static @Nullable String testedMacro(@Nullable ErlangAttribute attribute) {
+    String d = directive(attribute);
+    if (!"ifdef".equals(d) && !"ifndef".equals(d) && !"undef".equals(d)) return null;
+    ErlangMacrosName m = PsiTreeUtil.getChildOfType(attribute.getAtomAttribute(), ErlangMacrosName.class);
+    return m == null ? null : StringUtil.unquoteString(m.getText(), '\'');
+  }
+
+  private static @NotNull List<int[]> branchPath(@NotNull Deque<int[]> stack) {
+    List<int[]> r = new ArrayList<>();
+    for (Iterator<int[]> it = stack.descendingIterator(); it.hasNext(); ) r.add(it.next().clone());
+    return r;
   }
 
   /** Calls in header macro bodies that rename would change, while the macro's uses also resolve them elsewhere. */
@@ -253,6 +336,13 @@ public class ErlangMacroLayerRenameProcessor extends RenamePsiElementProcessor {
     PsiReference ref = var.getReference();
     if (PsiTreeUtil.getParentOfType(var, ErlangMacrosBody.class) == null && ref instanceof ErlangVariableReferenceImpl v &&
         isBoundElsewhereByMacro(var, v.resolveOnlyThroughMacroLayer())) {
+      ErlangQVar binding = ErlangMacroLayer.argumentBindingByMacro(var);
+      // a binding in a -define body of this file (#2146): the conflicts of a rename started from it
+      ErlangMacrosDefinition bindingDef = binding == null ? null : PsiTreeUtil.getParentOfType(binding, ErlangMacrosDefinition.class);
+      if (bindingDef != null && bindingDef.getName() != null && file instanceof ErlangFile ef) {
+        variableCollisions(ef, bindingDef.getName(), newName, element, result);
+      }
+      if (binding != null) return;
       result.add(collision(var, element, "Variable " + var.getText() + " is bound by a macro, but the " +
                                                                          "rename started before the macro expansion of the file was ready: try again"));
     }

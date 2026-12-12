@@ -78,7 +78,8 @@ public class ErlangFormattingBlock extends AbstractBlock {
   private static final TokenSet SPACED_OPERATORS = TokenSet.create(
     ERL_OP_PLUS, ERL_OP_MINUS, ERL_OP_PLUS_PLUS, ERL_OP_MINUS_MINUS, ERL_OP_AR_MUL, ERL_OP_AR_DIV,
     ERL_OP_EQ_EQ, ERL_OP_DIV_EQ, ERL_OP_EQ_COL_EQ, ERL_OP_EQ_DIV_EQ, ERL_OP_LT, ERL_OP_EQ_LT, ERL_OP_GT, ERL_OP_GT_EQ,
-    ERL_OR_OR, ERL_OP_OR, ERL_OP_EQ, ERL_OP_LT_MINUS, ERL_OP_EXL, ERL_ASSOC, ERL_MATCH
+    ERL_OR_OR, ERL_OP_OR, ERL_OP_EQ, ERL_OP_LT_MINUS, ERL_OP_LT_COLON_MINUS, ERL_OP_LT_COLON_EQ, ERL_OP_EXL,
+    ERL_ASSOC, ERL_MATCH
   );
 
   private final Indent myIndent;
@@ -367,12 +368,22 @@ public class ErlangFormattingBlock extends AbstractBlock {
       }
     }
     if (myErlangSettings.ALIGN_GUARDS && parentType == ERL_GUARD && childType != ERL_COMMA) return baseAlignment;
+    if (parentType == ERL_CLAUSE_BODY && isLastExpressionOfRecoveredBody(parent, child)) return Alignment.createAlignment();
     if (myErlangSettings.ALIGN_MULTILINE_BLOCK && parentType == ERL_TOP_TYPE && child != parent.getFirstChildNode() &&
         ErlangIndentProcessor.startsLine(child)) {
       // the lines of a type union are aligned with the aligned element that holds the union
       return myItemAlignment;
     }
     return null;
+  }
+
+  /**
+   * The last expression of a clause body that the parser's recovery cut short gets an alignment of its own, which
+   * {@link #getRecoveredBodyAlignment} gives to a new line after the comma that the enclosing body took.
+   */
+  private static boolean isLastExpressionOfRecoveredBody(@NotNull ASTNode clauseBody, @NotNull ASTNode child) {
+    return child.getPsi() instanceof ErlangExpression && FormatterUtil.isIncomplete(clauseBody) &&
+      PsiTreeUtil.getNextSiblingOfType(child.getPsi(), ErlangExpression.class) == null;
   }
 
   @Nullable
@@ -501,12 +512,45 @@ public class ErlangFormattingBlock extends AbstractBlock {
    */
   @NotNull
   private ChildAttributes getFlatChildAttributes(int newChildIndex) {
-    Indent childIndent = getChildIndent(myNode.getElementType(), newChildIndex);
+    Indent recoveredBodyIndent = getRecoveredBodyIndentAfterComments(newChildIndex);
+    if (recoveredBodyIndent != null) return new ChildAttributes(recoveredBodyIndent, null);
     IElementType type = getPreviousElementType(newChildIndex);
-    Alignment alignment = getChildAlignment(type);
+    Indent childIndent = getChildIndent(myNode.getElementType(), newChildIndex);
+    Alignment recoveredBodyAlignment = type == ERL_COMMA ? getRecoveredBodyAlignment(newChildIndex) : null;
+    // the indent applies only when the platform did not build the block of the alignment
+    Alignment alignment = recoveredBodyAlignment != null ? recoveredBodyAlignment : getChildAlignment(type);
     if (childIndent != null) return new ChildAttributes(childIndent, alignment);
     if (type != null) childIndent = getChildIndentByPreviousChild(type, newChildIndex);
     return new ChildAttributes(childIndent == null ? Indent.getNoneIndent() : childIndent, alignment);
+  }
+
+  /**
+   * The parser's recovery can end a case or fun expression at the comma after a recovered expression (as at
+   * {@code setup?PAR,} with {@code -define(PAR, ()).}), so the comma goes to the enclosing body. A new line after that
+   * comma continues the innermost clause body that the recovery cut short: it takes the column of its last expression.
+   */
+  @Nullable
+  private Alignment getRecoveredBodyAlignment(int newChildIndex) {
+    if (newChildIndex < 2) return null;
+    List<Block> flatSubBlocks = new ArrayList<>();
+    for (Block subBlock : getSubBlocks()) {
+      flatSubBlocks.addAll(subBlock instanceof FunHeadBlock ? subBlock.getSubBlocks() : List.of(subBlock));
+    }
+    Block block = flatSubBlocks.get(newChildIndex - 2);
+    if (!(block instanceof ErlangFormattingBlock) || !(((ErlangFormattingBlock) block).getNode().getPsi() instanceof ErlangExpression) ||
+      !block.isIncomplete()) {
+      return null;
+    }
+    Alignment result = null;
+    while (!block.getSubBlocks().isEmpty()) {
+      Block last = block.getSubBlocks().getLast();
+      if (block instanceof ErlangFormattingBlock && ((ErlangFormattingBlock) block).getNode().getElementType() == ERL_CLAUSE_BODY &&
+        last.getAlignment() != null) {
+        result = last.getAlignment();
+      }
+      block = last;
+    }
+    return result;
   }
 
   @Nullable
@@ -559,7 +603,8 @@ public class ErlangFormattingBlock extends AbstractBlock {
       type == ERL_MAYBE_EXPRESSION && (newChildIndex == 1 || newChildIndex == 3 || newChildIndex == 5) ||
       type == ERL_FUN_EXPRESSION && newChildIndex == 1 ||
       type == ERL_RECEIVE_EXPRESSION && (newChildIndex == 1 || newChildIndex == 3 || newChildIndex == 5) ||
-      type == ERL_TRY_EXPRESSION && (newChildIndex == 1 || newChildIndex == 3 || newChildIndex == 5)) {
+      type == ERL_TRY_EXPRESSION && (newChildIndex == 1 || newChildIndex == 3 || newChildIndex == 5) ||
+      (type == ERL_RECEIVE_EXPRESSION || type == ERL_TRY_EXPRESSION) && isAfterClauseKeyword(newChildIndex)) {
       return Indent.getNormalIndent(myErlangSettings.INDENT_RELATIVE);
     }
 
@@ -597,6 +642,19 @@ public class ErlangFormattingBlock extends AbstractBlock {
     return null;
   }
 
+  /**
+   * The clauses and the {@code ;} between them are children of a receive or try expression, so the index of a new
+   * child after {@code of}, {@code catch} or {@code after} depends on the number of clauses before the keyword.
+   */
+  private boolean isAfterClauseKeyword(int newChildIndex) {
+    List<Block> subBlocks = getSubBlocks();
+    if (newChildIndex <= 0 || newChildIndex > subBlocks.size()) return false;
+    Block previous = subBlocks.get(newChildIndex - 1);
+    if (!(previous instanceof ErlangFormattingBlock)) return false;
+    IElementType type = ((ErlangFormattingBlock) previous).getNode().getElementType();
+    return type == ERL_OF || type == ERL_CATCH || type == ERL_AFTER;
+  }
+
   private static boolean startsLine(@NotNull ASTNode node) {
     ASTNode prevLeaf = TreeUtil.prevLeaf(node);
     return prevLeaf == null || prevLeaf.getElementType() == TokenType.WHITE_SPACE && prevLeaf.textContains('\n');
@@ -623,9 +681,50 @@ public class ErlangFormattingBlock extends AbstractBlock {
     return prevLeaf == null || prevLeaf.getElementType() == TokenType.WHITE_SPACE && StringUtil.endsWithChar(prevLeaf.getChars(), '\n');
   }
 
+  /**
+   * A function that starts on the line of another one, as {@code hello(),} after {@code setup?PAR, } that the recovery
+   * split: a new line after it keeps the indent of that line, or gets a body indent when that line is not indented.
+   */
+  @NotNull
+  private Indent getIndentAfterFunctionOnLineOfAnother() {
+    CharSequence text = myNode.getPsi().getContainingFile().getNode().getChars();
+    int offset = myNode.getStartOffset();
+    int lineStart = offset;
+    while (lineStart > 0 && text.charAt(lineStart - 1) != '\n') lineStart--;
+    CommonCodeStyleSettings.IndentOptions indentOptions = mySettings.getIndentOptions();
+    int tabSize = Math.max((indentOptions != null ? indentOptions : CommonCodeStyleSettings.IndentOptions.DEFAULT_INDENT_OPTIONS).TAB_SIZE, 1);
+    int column = 0;
+    for (int i = lineStart; i < offset && (text.charAt(i) == ' ' || text.charAt(i) == '\t'); i++) {
+      column = text.charAt(i) == '\t' ? (column / tabSize + 1) * tabSize : column + 1;
+    }
+    return column > 0 ? Indent.getSpaceIndent(column) : Indent.getNormalIndent();
+  }
+
+  /**
+   * The recovery ends a function at {@code setup?PAR,} and leaves the comments after the comma to the file, so a new
+   * line after them is a child of the file, not of the incomplete function: it continues the body of that function.
+   */
+  @Nullable
+  private Indent getRecoveredBodyIndentAfterComments(int newChildIndex) {
+    if (!(myNode.getPsi() instanceof ErlangFile)) return null;
+    List<Block> subBlocks = getSubBlocks();
+    for (int i = Math.min(newChildIndex, subBlocks.size()) - 1; i >= 0; i--) {
+      if (!(subBlocks.get(i) instanceof ErlangFormattingBlock block)) return null;
+      ASTNode node = block.getNode();
+      if (COMMENTS.contains(node.getElementType())) continue;
+      if (!block.endsInRecoveredComma()) return null;
+      if (startsAtColumnZero(node)) return Indent.getNormalIndent();
+      CharSequence text = myNode.getChars();
+      int offset = node.getStartOffset();
+      return Indent.getSpaceIndent(offset - StringUtil.lastIndexOf(text, '\n', 0, offset) - 1);
+    }
+    return null;
+  }
+
   @Nullable
   private Indent getChildIndentByPreviousChild(@Nullable IElementType type, int newChildIndex) {
     if (getNode().getPsi() instanceof ErlangFunction && type == ERL_COMMA) {
+      if (!startsLine(myNode)) return getIndentAfterFunctionOnLineOfAnother();
       return startsAtColumnZero(myNode) ? Indent.getNormalIndent() : Indent.getNoneIndent();
     }
     if (getNode().getPsi() instanceof ErlangFunction && type == ERL_SEMI) return Indent.getNoneIndent();

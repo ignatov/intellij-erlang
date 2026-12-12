@@ -18,7 +18,11 @@ package org.intellij.erlang.documentation;
 
 import com.intellij.openapi.project.Project;
 import com.intellij.openapi.projectRoots.Sdk;
+import com.intellij.openapi.roots.JdkOrderEntry;
+import com.intellij.openapi.roots.LibraryOrderEntry;
+import com.intellij.openapi.roots.OrderEntry;
 import com.intellij.openapi.roots.OrderRootType;
+import com.intellij.openapi.roots.ProjectFileIndex;
 import com.intellij.openapi.roots.ProjectRootManager;
 import com.intellij.openapi.vfs.VirtualFile;
 import com.intellij.psi.PsiElement;
@@ -26,6 +30,8 @@ import com.intellij.psi.PsiFile;
 import com.intellij.psi.util.PsiTreeUtil;
 import org.intellij.erlang.bif.ErlangBifTable;
 import org.intellij.erlang.psi.*;
+import org.intellij.erlang.sdk.ErlangSdkForSmallIdes;
+import org.intellij.erlang.sdk.ErlangSdkType;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
@@ -47,7 +53,7 @@ public final class ElementDocProviderFactory {
     if (psiElement instanceof ErlangModule erlangModule) {
       VirtualFile virtualFile = getVirtualFile(psiElement);
       if (virtualFile == null) return null;
-      if (isFileFromErlangSdk(project, virtualFile)) {
+      if (isFileFromErlangSdk(project, psiElement, virtualFile)) {
         return new ErlangSdkModuleDocProvider(project, virtualFile);
       }
       return new ErlangModuleDocProvider(erlangModule);
@@ -55,7 +61,7 @@ public final class ElementDocProviderFactory {
     else if (psiElement instanceof ErlangFunction erlangFunction) {
       VirtualFile virtualFile = getVirtualFile(psiElement);
       if (virtualFile == null) return null;
-      if (isFileFromErlangSdk(project, virtualFile)) {
+      if (isFileFromErlangSdk(project, psiElement, virtualFile)) {
         return new ErlangSdkFunctionDocProvider(project, erlangFunction.getName(), erlangFunction.getArity(), virtualFile);
       }
       return new ErlangFunctionDocProvider(erlangFunction);
@@ -63,8 +69,8 @@ public final class ElementDocProviderFactory {
     else if (psiElement instanceof ErlangTypeDefinition typeDefinition) {
       VirtualFile virtualFile = getVirtualFile(psiElement);
       if (virtualFile == null) return null;
-      if (isFileFromErlangSdk(project, virtualFile)) {
-        return new ErlangSdkTypeDocProvider(project, virtualFile, typeDefinition.getName());
+      if (isFileFromErlangSdk(project, psiElement, virtualFile)) {
+        return new ErlangSdkTypeDocProvider(project, virtualFile, typeDefinition.getName(), typeDefinition.getArity());
       }
       return null; // TODO implement TypeDocProvider
     }
@@ -94,14 +100,34 @@ public final class ElementDocProviderFactory {
     return null;
   }
 
-  private static boolean isFileFromErlangSdk(@NotNull Project project, @NotNull VirtualFile virtualFile) {
-    ProjectRootManager projectRootManager = ProjectRootManager.getInstance(project);
-    Sdk projectSdk = projectRootManager.getProjectSdk();
-    if (projectSdk == null) return false;
-    for (VirtualFile sdkSourceRoot : projectSdk.getRootProvider().getFiles(OrderRootType.SOURCES)) {
-      if (virtualFile.getPath().startsWith(sdkSourceRoot.getPath())) return true;
+  private static boolean isFileFromErlangSdk(@NotNull Project project, @NotNull PsiElement psiElement, @NotNull VirtualFile virtualFile) {
+    VirtualFile[] sdkSourceRoots = getErlangSdkSourceRoots(project, virtualFile);
+    for (VirtualFile sdkSourceRoot : sdkSourceRoots) {
+      if (virtualFile.getPath().startsWith(sdkSourceRoot.getPath())) {
+        return ErlangSdkDocProviderBase.hasDocumentationPage(psiElement.getContainingFile(), virtualFile, sdkSourceRoots);
+      }
     }
     return false;
+  }
+
+  /**
+   * The source roots of the Erlang SDK the file belongs to: the SDK of its module, or the "Erlang SDK" library of the
+   * non-IDEA IDEs, else the project SDK.
+   */
+  private static VirtualFile @NotNull [] getErlangSdkSourceRoots(@NotNull Project project, @NotNull VirtualFile virtualFile) {
+    for (OrderEntry entry : ProjectFileIndex.getInstance(project).getOrderEntriesForFile(virtualFile)) {
+      if (entry instanceof JdkOrderEntry jdkEntry) {
+        Sdk sdk = jdkEntry.getJdk();
+        if (sdk != null && sdk.getSdkType() == ErlangSdkType.getInstance()) {
+          return sdk.getRootProvider().getFiles(OrderRootType.SOURCES);
+        }
+      }
+      else if (ErlangSdkForSmallIdes.isSdkLibrary(entry)) {
+        return ((LibraryOrderEntry) entry).getRootFiles(OrderRootType.CLASSES);
+      }
+    }
+    Sdk projectSdk = ProjectRootManager.getInstance(project).getProjectSdk();
+    return projectSdk == null ? VirtualFile.EMPTY_ARRAY : projectSdk.getRootProvider().getFiles(OrderRootType.SOURCES);
   }
 
   @Nullable

@@ -68,6 +68,7 @@ public class ErlangFunctionFixesTest extends ErlangQuickFixTestBase {
   public void testEmpty()      { doTest("Export function"); }
   public void testWithout()    { doTest("Export function"); }
   public void testCommon()     { doTest("Export function"); }
+  public void testQuotedAtomWithBracketsCommon() { doTest("Export function"); }
   public void testMacroWithExport()      { doTest("Export function"); }
   public void testMacroWithout()         { doTest("Export function"); }
   public void testMacroDefinedBelowExport() { doTest("Export function"); }
@@ -83,6 +84,8 @@ public class ErlangFunctionFixesTest extends ErlangQuickFixTestBase {
   public void testMacroAndFunctionInSeparateIfdefs() { doTest("Export function"); }
   public void testMacroAndFunctionInSameIfdef()      { doTest("Export function"); }
   public void testMacroDefinedInIfdefAndElse()       { doTest("Export function"); }
+  public void testSpecInConditionalBlock()           { doTest("Export function"); }
+  public void testFirstFunctionHasComment()          { doTest("Export function"); }
 
   public void testMacroDefinedAfterFunction() {
     myFixture.configureByFile("macroDefinedAfterFunction.erl");
@@ -146,6 +149,7 @@ public class ErlangFunctionFixesTest extends ErlangQuickFixTestBase {
   public void testDeleteSpec() { doTest("Remove function"); }
   public void testDeleteSpec2() { doTest("Remove function"); }
   public void testDeleteSpec3() { doTest("Remove function"); }
+  public void testDeleteSpecMacroName() { doTest("Remove function"); }
 
   public void testOneDuplicateExport1() { doTest("Remove duplicate export"); }
   public void testOneDuplicateExport2() { doTest("Remove duplicate export"); }

@@ -216,6 +216,11 @@ public class RebarEunitRunningState extends CommandLineState {
     } else {
       removeReportOptions(eunitOptsSections);
       addEunitTeamcityReportOptions(project, eunitOptsSections.getFirst());
+      for (ErlangTupleExpression eunitOptsSection : eunitOptsSections.subList(1, eunitOptsSections.size())) {
+        if (eunitOptsSection.getExpressionList().get(1) instanceof ErlangListExpression) {
+          addEunitTeamcityReportOptions(project, eunitOptsSection);
+        }
+      }
     }
     return configPsi;
   }

@@ -49,17 +49,19 @@ public class ErlangExportTypeFix extends ErlangQuickFixBase {
 
   public static void processType(Project project, ErlangTypeDefinition type) {
     PsiFile containingFile = type.getContainingFile();
-    if (containingFile instanceof ErlangFile) {
+    if (containingFile instanceof ErlangFile file) {
+      if (!canBeExported(file, type)) return;
       String exportText = getExportText(type);
+      PsiElement macroAnchor = ErlangExportFunctionFix.getMacroExportAnchor(file, type.getQAtom(), type);
 
-      List<ErlangAttribute> attributes = ((ErlangFile) containingFile).getAttributes();
+      List<ErlangAttribute> attributes = ErlangExportFunctionFix.getExportsBelow(file, file.getAttributes(), macroAnchor);
       for (ErlangAttribute attribute : attributes) {
         ErlangExportTypeAttribute export = attribute.getExportTypeAttribute();
         if (export != null) {
           ErlangExportTypes exportTypes = export.getExportTypes();
 
           if (exportTypes != null) {
-            String replace = exportTypes.getText().replace("[", "").replace("]", "");
+            String replace = getListEntriesText(exportTypes);
             String s = replace + (!StringUtil.isEmptyOrSpaces(replace) ? ", " : "") + exportText;
             PsiElement newExportFunctions = ErlangElementFactory.createExportTypeFromText(project, s);
 
@@ -68,13 +70,27 @@ public class ErlangExportTypeFix extends ErlangQuickFixBase {
           return;
         }
       }
-      ErlangCompositeElement elementBefore = getAnchorElement((ErlangFile) containingFile);
+
+      if (macroAnchor != null) {
+        file.addAfter(ErlangElementFactory.createExportTypeFromText(project, exportText), macroAnchor);
+        file.addAfter(ErlangElementFactory.createLeafFromText(project, "\n\n"), macroAnchor);
+        return;
+      }
+
+      ErlangCompositeElement elementBefore = getAnchorElement(file);
 
       if (elementBefore != null) {
-        containingFile.addBefore(ErlangElementFactory.createExportTypeFromText(project, exportText), elementBefore);
-        containingFile.addBefore(ErlangElementFactory.createLeafFromText(project, "\n\n"), elementBefore);
+        addFormBefore(containingFile, ErlangElementFactory.createExportTypeFromText(project, exportText), "\n\n", elementBefore);
       }
     }
+  }
+
+  /**
+   * erlc rejects an {@code -export_type} below a function definition, so a macro-named type whose macro is defined
+   * below the first function of the file cannot be exported.
+   */
+  public static boolean canBeExported(@NotNull ErlangFile file, @NotNull ErlangTypeDefinition type) {
+    return ErlangExportFunctionFix.canBeExported(file, type.getQAtom(), type);
   }
 
   @NotNull

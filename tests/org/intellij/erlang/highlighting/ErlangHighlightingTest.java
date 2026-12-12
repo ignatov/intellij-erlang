@@ -17,14 +17,18 @@
 package org.intellij.erlang.highlighting;
 
 import com.intellij.psi.PsiElement;
+import com.intellij.psi.PsiFile;
 import com.intellij.psi.PsiReference;
 import com.intellij.psi.util.PsiTreeUtil;
+import com.intellij.usageView.UsageInfo;
 import org.intellij.erlang.ErlangFileType;
 import org.intellij.erlang.inspection.ErlangIllegalGuardInspection;
 import org.intellij.erlang.inspection.ErlangIllegalPatternInspection;
+import org.intellij.erlang.inspection.ErlangUnresolvedFunctionInspection;
 import org.intellij.erlang.inspection.ErlangUnusedTypeInspection;
 import org.intellij.erlang.macrolayer.ErlangMacroLayer;
 import org.intellij.erlang.psi.ErlangExportType;
+import org.intellij.erlang.psi.ErlangFunction;
 import org.intellij.erlang.psi.ErlangTypeDefinition;
 import org.intellij.erlang.psi.ErlangTypeRef;
 
@@ -126,6 +130,7 @@ public class ErlangHighlightingTest extends ErlangHighlightingTestBase {
   public void testIllegalPatternBinarySegmentListOp() { doTest(); }
   public void testIllegalPatternCatchClassMatch() { doTest(); }
   public void testIllegalPatternQuotedPredefinedMacro() { doTest(); }
+  public void testIllegalPatternBeamMacro() { doTest(); }
   public void testIllegalPatternNestedMapKey() { doTest(); }
   public void testIllegalPatternMapKeyRecordGuard() { doTest(); }
   public void testIllegalPatternGuardMatch() { doTest(); }
@@ -188,6 +193,7 @@ public class ErlangHighlightingTest extends ErlangHighlightingTestBase {
   public void testFunVarArityInConstantMacroArguments() { doTest(); }
   public void testFunVarArityInMacroArgumentsInTypes() { doTest(); }
   public void testFunVarArityInPredefinedMacroArguments() { doTest(); }
+  public void testFunVarArityInBeamMacroArguments() { doTest(); }
   public void test536()               { doTest("536.erl", "536.hrl"); }
   public void testExportPseudoFunctions() { doTest(); }
   public void testBasedIntegers()         { doTest(); }
@@ -326,8 +332,52 @@ public class ErlangHighlightingTest extends ErlangHighlightingTestBase {
     doTest();
   }
 
+  // issue 2127
+  public void testUnresolvedMacrosPredefinedUndef() {
+    enableUnresolvedMacroInspection();
+    doTest();
+  }
+
+  // epp keeps ?LINE, ?FUNCTION_NAME and ?FUNCTION_ARITY after an -undef of them
+  public void testUnresolvedMacrosPredefinedUndefCases() {
+    enableUnresolvedMacroInspection();
+    doTest();
+  }
+
+  public void testUnresolvedMacrosPredefinedUndefNotReported() {
+    enableUnresolvedMacroInspection();
+    doTest();
+  }
+
+  public void testUnresolvedMacrosPredefinedUndefHeader() {
+    enableUnresolvedMacroInspection();
+    doTest("UnresolvedMacrosPredefinedUndefHeader.erl", "UnresolvedMacrosPredefinedUndefHeader.hrl");
+  }
+
+  public void testUnresolvedMacrosPredefinedUndefBare() {
+    enableUnresolvedMacroInspection();
+    doTest();
+  }
+
+  public void testUnresolvedMacrosPredefinedUndefOff() {
+    ErlangMacroLayer.setModeForTests(ErlangMacroLayer.Mode.OFF, getTestRootDisposable());
+    enableUnresolvedMacroInspection();
+    doTest();
+  }
+
   // issue 1596
   public void testUnresolvedMacrosQuotedPredefined() {
+    enableUnresolvedMacroInspection();
+    doTest();
+  }
+
+  // issue 2131
+  public void testUnresolvedMacrosBeam() {
+    enableUnresolvedMacroInspection();
+    doTest();
+  }
+
+  public void testUnresolvedMacrosBeamBare() {
     enableUnresolvedMacroInspection();
     doTest();
   }
@@ -420,6 +470,34 @@ public class ErlangHighlightingTest extends ErlangHighlightingTestBase {
     myFixture.checkHighlighting(true, false, false);
   }
 
+  // issue 1990: erlc expands ?N() to foo(), so foo() is used
+  public void testTypeNamedThroughMacroIsNotUnused() {
+    myFixture.enableInspections(ErlangUnusedTypeInspection.class);
+    myFixture.configureByText("m.erl", """
+      -module(m).
+      -export_type([t/0]).
+      -define(N, foo).
+      -type foo() :: [].
+      -type t() :: ?N().""");
+    myFixture.checkHighlighting(true, false, false);
+  }
+
+  // issue 1990: a macro body that names the type only as a value, or with another arity, is no use of it
+  public void testTypeNamedThroughMacroAsValueOrOtherArityIsUnused() {
+    myFixture.enableInspections(ErlangUnusedTypeInspection.class);
+    myFixture.configureByText("m.erl", """
+      -module(m).
+      -export([f/0]).
+      -export_type([t/0]).
+      -define(N, foo).
+      -define(B, bar).
+      -type <warning descr="Unused type 'foo'">foo</warning>() :: [].
+      -type <warning descr="Unused type 'bar'">bar</warning>(T) :: [T].
+      -type t() :: ?B().
+      f() -> ?N.""");
+    myFixture.checkHighlighting(true, false, false);
+  }
+
   // issue 1684: a header whose extension is not lowercase is still an Erlang header
   public void testNoUnusedTypeInUppercaseHeader() {
     myFixture.enableInspections(ErlangUnusedTypeInspection.class);
@@ -458,6 +536,25 @@ public class ErlangHighlightingTest extends ErlangHighlightingTestBase {
     assertEquals("priv", ((ErlangTypeDefinition) resolved).getName());
   }
 
+  // issue 2043: erlc compiles ?'MODULE':t() as a use of the local type t, as ?MODULE:t()
+  public void testQuotedModuleMacroQualifiedType() {
+    myFixture.enableInspections(ErlangUnusedTypeInspection.class);
+    myFixture.configureByText("c.erl", """
+      -module(c).
+      -export_type([u/0]).
+      -type t() :: integer().
+      -type u() :: ?'MODULE':t().""");
+    myFixture.checkHighlighting();
+    ErlangTypeRef ref = null;
+    for (ErlangTypeRef r : PsiTreeUtil.findChildrenOfType(myFixture.getFile(), ErlangTypeRef.class)) {
+      if (r.getParent().getText().equals("?'MODULE':t()")) ref = r;
+    }
+    assertNotNull(ref);
+    PsiElement resolved = ref.getReference().resolve();
+    assertInstanceOf(resolved, ErlangTypeDefinition.class);
+    assertEquals("t", ((ErlangTypeDefinition) resolved).getName());
+  }
+
   // issue 1561: ?MOD:t() is not a use of the local type t
   public void testOtherMacroQualifiedTypeIsNotUseOfLocalType() {
     doTestOtherMacroQualifiedTypeIsNotUseOfLocalType();
@@ -477,6 +574,127 @@ public class ErlangHighlightingTest extends ErlangHighlightingTestBase {
       -define(MOD, other).
       -type <warning descr="Unused type 't'">t</warning>() :: integer().
       -type u() :: ?MOD:t().""");
+    myFixture.checkHighlighting();
+  }
+
+  // issue 2046: with -define(MOD, other), ?MOD:t() is the type t of other, also without the macro layer
+  public void testOtherMacroQualifiedTypeResolvesToOtherModuleWithoutMacroLayer() {
+    ErlangMacroLayer.setModeForTests(ErlangMacroLayer.Mode.OFF, getTestRootDisposable());
+    myFixture.addFileToProject("other.erl", "-module(other).\n-export_type([t/0]).\n-type t() :: atom().\n");
+    myFixture.configureByText("own.erl", """
+      -module(own).
+      -export_type([u/0]).
+      -define(MOD, other).
+      -type u() :: ?MOD:t().""");
+    ErlangTypeRef ref = null;
+    for (ErlangTypeRef r : PsiTreeUtil.findChildrenOfType(myFixture.getFile(), ErlangTypeRef.class)) {
+      if (r.getParent().getText().equals("?MOD:t()")) ref = r;
+    }
+    assertNotNull(ref);
+    PsiElement resolved = ref.getReference().resolve();
+    assertInstanceOf(resolved, ErlangTypeDefinition.class);
+    assertEquals("other.erl", resolved.getContainingFile().getName());
+  }
+
+  // issue 2046: find usages of the type t of other finds ?MOD:t()
+  public void testOtherMacroQualifiedTypeIsUsageOfOtherModuleTypeWithoutMacroLayer() {
+    ErlangMacroLayer.setModeForTests(ErlangMacroLayer.Mode.OFF, getTestRootDisposable());
+    myFixture.addFileToProject("own.erl", """
+      -module(own).
+      -export_type([u/0]).
+      -define(MOD, other).
+      -type u() :: ?MOD:t().""");
+    myFixture.configureByText("other.erl", "-module(other).\n-export_type([t/0]).\n-type <caret>t() :: atom().\n");
+    List<String> usages = new ArrayList<>();
+    for (UsageInfo u : myFixture.findUsages(myFixture.getElementAtCaret())) {
+      usages.add(u.getFile().getName() + ":" + u.getElement().getParent().getText());
+    }
+    usages.sort(null);
+    assertEquals(List.of("other.erl:[t/0]", "own.erl:?MOD:t()"), usages);
+  }
+
+  // issue 2046: a macro qualifier that is not one plain atom names no module
+  public void testOtherMacroQualifiedTypeUnresolvedForOtherMacrosWithoutMacroLayer() {
+    ErlangMacroLayer.setModeForTests(ErlangMacroLayer.Mode.OFF, getTestRootDisposable());
+    myFixture.addFileToProject("other.erl", "-module(other).\n-export_type([t/0]).\n-type t() :: atom().\n");
+    myFixture.addFileToProject("another.erl", "-module(another).\n-export_type([t/0]).\n-type t() :: atom().\n");
+    myFixture.configureByText("own.erl", """
+      -module(own).
+      -export_type([u/0]).
+      -ifdef(X).
+      -define(BRANCH, other).
+      -else.
+      -define(BRANCH, another).
+      -endif.
+      -define(PARAM(), other).
+      -define(EXPR, other:t).
+      -define(QUOTED, 'other').
+      -type t() :: integer().
+      -type u() :: {?BRANCH:t(), ?PARAM:t(), ?EXPR:t(), ?UNDEFINED:t(), ?QUOTED:t()}.""");
+    List<String> resolved = new ArrayList<>();
+    for (ErlangTypeRef r : PsiTreeUtil.findChildrenOfType(myFixture.getFile(), ErlangTypeRef.class)) {
+      if (!r.getParent().getText().startsWith("?")) continue;
+      PsiElement target = r.getReference().resolve();
+      resolved.add(r.getParent().getText() + "=" + (target == null ? null : target.getContainingFile().getName()));
+    }
+    assertEquals(List.of("?BRANCH:t()=null", "?PARAM:t()=null", "?EXPR:t()=null", "?UNDEFINED:t()=null", "?QUOTED:t()=other.erl"), resolved);
+  }
+
+  // issue 2046: ?MOD(third):t() is not the type t of the module of -define(MOD, other)
+  public void testMacroCallQualifiedTypeIsNotTypeOfParameterlessMacroModule() {
+    doTestMacroCallQualifiedTypeIsNotTypeOfParameterlessMacroModule();
+  }
+
+  public void testMacroCallQualifiedTypeIsNotTypeOfParameterlessMacroModuleWithoutMacroLayer() {
+    ErlangMacroLayer.setModeForTests(ErlangMacroLayer.Mode.OFF, getTestRootDisposable());
+    doTestMacroCallQualifiedTypeIsNotTypeOfParameterlessMacroModule();
+  }
+
+  private void doTestMacroCallQualifiedTypeIsNotTypeOfParameterlessMacroModule() {
+    myFixture.addFileToProject("third.erl", "-module(third).\n-export_type([t/0]).\n-type t() :: atom().\n");
+    myFixture.addFileToProject("own.erl", """
+      -module(own).
+      -export_type([u/0, v/0]).
+      -define(MOD, other).
+      -define(MOD(X), X).
+      -type u() :: ?MOD(third):t().
+      -type v() :: ?MOD:t().""");
+    myFixture.configureByText("other.erl", "-module(other).\n-export_type([t/0]).\n-type <caret>t() :: atom().\n");
+    List<String> usages = new ArrayList<>();
+    for (UsageInfo u : myFixture.findUsages(myFixture.getElementAtCaret())) {
+      usages.add(u.getFile().getName() + ":" + u.getElement().getParent().getText());
+    }
+    usages.sort(null);
+    assertEquals(List.of("other.erl:[t/0]", "own.erl:?MOD:t()"), usages);
+    PsiFile own = myFixture.getPsiManager().findFile(myFixture.findFileInTempDir("own.erl"));
+    for (ErlangTypeRef r : PsiTreeUtil.findChildrenOfType(own, ErlangTypeRef.class)) {
+      if (!r.getParent().getText().equals("?MOD(third):t()")) continue;
+      PsiElement target = r.getReference().resolve();
+      assertFalse(target != null && "other.erl".equals(target.getContainingFile().getName()));
+      return;
+    }
+    fail("no ?MOD(third):t()");
+  }
+
+  // issue 2042: ?MOD(1):t() is a remote type, not a use of the local type t
+  public void testArgumentMacroQualifiedTypeIsNotUseOfLocalType() {
+    doTestArgumentMacroQualifiedTypeIsNotUseOfLocalType();
+  }
+
+  public void testArgumentMacroQualifiedTypeIsNotUseOfLocalTypeWithoutMacroLayer() {
+    ErlangMacroLayer.setModeForTests(ErlangMacroLayer.Mode.OFF, getTestRootDisposable());
+    doTestArgumentMacroQualifiedTypeIsNotUseOfLocalType();
+  }
+
+  private void doTestArgumentMacroQualifiedTypeIsNotUseOfLocalType() {
+    myFixture.enableInspections(ErlangUnusedTypeInspection.class);
+    myFixture.addFileToProject("other.erl", "-module(other).\n-export_type([t/0]).\n-type t() :: atom().\n");
+    myFixture.configureByText("own.erl", """
+      -module(own).
+      -export_type([u/0]).
+      -define(MOD(X), other).
+      -type <warning descr="Unused type 't'">t</warning>() :: integer().
+      -type u() :: ?MOD(1):t().""");
     myFixture.checkHighlighting();
   }
 
@@ -603,6 +821,70 @@ public class ErlangHighlightingTest extends ErlangHighlightingTestBase {
     myFixture.configureByText("h.hrl", "-define(X, a).\n-type <caret>t() :: a.\n-type t(A) :: {A}.\n-type u() :: t(?X).\n");
     myFixture.renameElementAtCaret("zz");
     myFixture.checkResult("-define(X, a).\n-type zz() :: a.\n-type t(A) :: {A}.\n-type u() :: t(?X).\n");
+  }
+
+  // issue 1989: erlc -Wall reports only bar() as unused, foo() is used inside the macro argument
+  public void testTypeUsedInsideMacroArgumentIsNotUnused() {
+    myFixture.enableInspections(ErlangUnusedTypeInspection.class);
+    myFixture.configureByText("t.erl", """
+      -module(t).
+      -export_type([t/0]).
+      -define(LIST(X), [X]).
+      -type foo() :: [].
+      -type <warning descr="Unused type 'bar'">bar</warning>() :: [].
+      -type t() :: ?LIST(foo()).""");
+    myFixture.checkHighlighting(true, false, false);
+  }
+
+  // issue 1989
+  public void testRenameTypeUsedInsideMacroArgument() {
+    myFixture.configureByText("t.erl", "-module(t).\n-export_type([t/0]).\n-define(LIST(X), [X]).\n" +
+                                       "-type <caret>foo() :: [].\n-type t() :: ?LIST(foo()).\n");
+    myFixture.renameElementAtCaret("zz");
+    myFixture.checkResult("-module(t).\n-export_type([t/0]).\n-define(LIST(X), [X]).\n" +
+                          "-type zz() :: [].\n-type t() :: ?LIST(zz()).\n");
+  }
+
+  public void testTypeUsedInsideMacroArgumentIsNotUnusedWithLayerOff() {
+    ErlangMacroLayer.setModeForTests(ErlangMacroLayer.Mode.OFF, getTestRootDisposable());
+    myFixture.enableInspections(ErlangUnusedTypeInspection.class);
+    myFixture.configureByText("t.erl", """
+      -module(t).
+      -export_type([t/0]).
+      -define(PAIR(X, Y), {X, Y}).
+      -type foo() :: [].
+      -type bar(A) :: [A].
+      -type <warning descr="Unused type 'baz'">baz</warning>() :: [].
+      -type t() :: ?PAIR(foo(), {bar(integer()), atom()}).""");
+    myFixture.checkHighlighting(true, false, false);
+  }
+
+  public void testTypeUsedInsideMacroArgumentResolvesToCountedArity() {
+    myFixture.configureByText("t.erl", "-module(t).\n-define(LIST(X), [X]).\n-type foo() :: a.\n-type foo(A) :: [A].\n" +
+                                       "-type t() :: ?LIST(foo(a)).\n");
+    assertResolvesToArity(myFixture.getFile().findReferenceAt(myFixture.getFile().getText().indexOf("foo(a)")), 1);
+  }
+
+  public void testRemoteTypeUsedInsideMacroArgumentResolves() {
+    myFixture.addFileToProject("m.erl", "-module(m).\n-export_type([foo/0]).\n-type foo() :: a.\n");
+    myFixture.configureByText("t.erl", "-module(t).\n-define(LIST(X), [X]).\n-type t() :: ?LIST(m:foo()).\n");
+    PsiElement resolved = myFixture.getFile().findReferenceAt(myFixture.getFile().getText().indexOf("foo()")).resolve();
+    assertEquals("foo/0", describe(resolved));
+    assertEquals("m.erl", resolved.getContainingFile().getName());
+  }
+
+  public void testTypeUsedInsideMacroArgumentIsNotUnresolvedFunction() {
+    myFixture.enableInspections(ErlangUnresolvedFunctionInspection.class);
+    myFixture.configureByText("t.erl", "-module(t).\n-export_type([t/0]).\n-define(LIST(X), [X]).\n-type foo() :: [].\n" +
+                                       "-type t() :: ?LIST(foo()).\n");
+    myFixture.checkHighlighting(true, false, false);
+  }
+
+  public void testFunctionCallInsideMacroArgumentOfExpressionResolvesToFunction() {
+    myFixture.configureByText("t.erl", "-module(t).\n-define(LIST(X), [X]).\n-type foo() :: a.\n" +
+                                       "foo() -> a.\nbar() -> ?LIST(foo()).\n");
+    PsiElement resolved = myFixture.getFile().findReferenceAt(myFixture.getFile().getText().lastIndexOf("foo()")).resolve();
+    assertInstanceOf(resolved, ErlangFunction.class);
   }
 
   private static String describe(PsiElement element) {

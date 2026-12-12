@@ -16,14 +16,20 @@
 
 package org.intellij.erlang.types;
 
+import com.intellij.openapi.util.RecursionManager;
 import com.intellij.openapi.util.Ref;
+import com.intellij.openapi.util.text.StringUtil;
 import com.intellij.psi.PsiElement;
+import com.intellij.psi.PsiPolyVariantReference;
+import com.intellij.psi.ResolveResult;
 import com.intellij.psi.util.PsiTreeUtil;
 import org.intellij.erlang.ErlangTypes;
 import org.intellij.erlang.psi.*;
 import org.intellij.erlang.psi.impl.ErlangPsiImplUtil;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
+
+import java.util.List;
 
 /**
  * Describes an Erlang type with optional type parameters.
@@ -155,6 +161,25 @@ public class ErlType {
       }
 
       @Override
+      public void visitPrefixExpression(@NotNull ErlangPrefixExpression o) {
+        if (o.getBnot() != null) {
+          result.set(INTEGER_TYPE);
+        }
+        else if (o.getNot() != null) {
+          result.set(ATOM_TYPE);
+        }
+        else {
+          ErlType operandType = fromExpression(o.getExpression());
+          if (operandType.equals(INTEGER_TYPE) || operandType.equals(CHAR_TYPE)) {
+            result.set(INTEGER_TYPE);
+          }
+          else if (operandType.equals(FLOAT_TYPE)) {
+            result.set(FLOAT_TYPE);
+          }
+        }
+      }
+
+      @Override
       public void visitMultiplicativeExpression(@NotNull ErlangMultiplicativeExpression o) {
         var firstChild = o.getFirstChild();
         var operator = PsiTreeUtil.skipWhitespacesAndCommentsForward(firstChild);
@@ -166,9 +191,14 @@ public class ErlType {
         if (operatorElementType == ErlangTypes.ERL_OP_AR_DIV) {
           result.set(FLOAT_TYPE);
         }
+        else if (operatorElementType == ErlangTypes.ERL_DIV ||
+                 operatorElementType == ErlangTypes.ERL_REM ||
+                 operatorElementType == ErlangTypes.ERL_BAND) {
+          result.set(INTEGER_TYPE);
+        }
         else if (operatorElementType == ErlangTypes.ERL_OP_AR_MUL) {
-          var leftType = fromExpression(o.getLeft());
-          var rightType = fromExpression(o.getRight());
+          var leftType = arithmeticOperandType(fromExpression(o.getLeft()));
+          var rightType = arithmeticOperandType(fromExpression(o.getRight()));
 
           if (leftType.equals(rightType)) {
             result.set(leftType);
@@ -206,10 +236,20 @@ public class ErlType {
 
       @Override
       public void visitAdditiveExpression(@NotNull ErlangAdditiveExpression addExpr) {
-        ErlType leftType = fromExpression(addExpr.getLeft());
-        ErlType rightType = fromExpression(addExpr.getRight());
+        ErlType leftType = arithmeticOperandType(fromExpression(addExpr.getLeft()));
+        ErlType rightType = arithmeticOperandType(fromExpression(addExpr.getRight()));
 
-        if (leftType.equals(rightType)) result.set(leftType);
+        if (leftType.equals(rightType)) {
+          result.set(leftType);
+          return;
+        }
+
+        if (addExpr.getOpPlus() == null && addExpr.getOpMinus() == null) return;
+
+        if (leftType.equals(FLOAT_TYPE) && isNumericOrUnknown(rightType) ||
+            rightType.equals(FLOAT_TYPE) && isNumericOrUnknown(leftType)) {
+          result.set(FLOAT_TYPE);
+        }
       }
 
       @Override
@@ -221,7 +261,7 @@ public class ErlType {
           result.set(FLOAT_TYPE);
         }
         else if (o.getQAtom() != null) {
-          result.set(ATOM_TYPE);
+          result.set(fromQAtom(o.getQAtom()));
         }
         else if (o.getChar() != null) result.set(CHAR_TYPE);
       }
@@ -237,6 +277,49 @@ public class ErlType {
       }
     });
     return result.get();
+  }
+
+  /**
+   * A macro use is also a q_atom: ?MODULE and ?FUNCTION_NAME are atoms, and a macro without
+   * parameters whose body is one expression has the type of that expression. When the use has
+   * several possible definitions (branches of a conditional), they must all give the same type.
+   */
+  private static @NotNull ErlType fromQAtom(@NotNull ErlangQAtom qAtom) {
+    if (qAtom.getAtom() != null) return ATOM_TYPE;
+    ErlangMacros macros = qAtom.getMacros();
+    ErlangMacrosName macrosName = macros != null ? macros.getMacrosName() : null;
+    if (macrosName == null) return ANY_TYPE;
+    String name = StringUtil.unquoteString(macrosName.getText(), '\'');
+    if (name.equals("MODULE") || name.equals("FUNCTION_NAME")) return ATOM_TYPE;
+    if (!(macros.getReference() instanceof PsiPolyVariantReference reference)) return ANY_TYPE;
+    ErlType result = null;
+    for (ResolveResult r : reference.multiResolve(false)) {
+      ErlType type = fromMacrosDefinition(r.getElement());
+      if (result != null && !result.equals(type)) return ANY_TYPE;
+      result = type;
+    }
+    return result != null ? result : ANY_TYPE;
+  }
+
+  private static @NotNull ErlType fromMacrosDefinition(@Nullable PsiElement target) {
+    if (!(target instanceof ErlangMacrosDefinition definition) || definition.getArgumentDefinitionList() != null) return ANY_TYPE;
+    ErlangMacrosBody body = definition.getMacrosBody();
+    List<ErlangExpression> expressions = body != null ? body.getExpressionList() : List.of();
+    if (expressions.size() != 1) return ANY_TYPE;
+    ErlType type = RecursionManager.doPreventingRecursion(definition, false, () -> fromExpression(expressions.getFirst()));
+    return type != null ? type : ANY_TYPE;
+  }
+
+  private static boolean isNumericOrUnknown(@NotNull ErlType type) {
+    return type.equals(INTEGER_TYPE) || type.equals(FLOAT_TYPE) || type.equals(NUMBER_TYPE) ||
+           type.equals(CHAR_TYPE) || type.equals(ANY_TYPE);
+  }
+
+  /**
+   * A char is an integer, and arithmetic on chars can leave the char() range, so it gives integer().
+   */
+  private static ErlType arithmeticOperandType(ErlType type) {
+    return type.kind == Kind.CHAR ? INTEGER_TYPE : type;
   }
 
   /**
@@ -258,7 +341,7 @@ public class ErlType {
     if (text.equals("tuple")) return TUPLE_TYPE;
     if (text.equals("atom")) return ATOM_TYPE;
     if (text.equals("char")) return CHAR_TYPE;
-    if (text.equals("fun")) return FUN_TYPE;
+    if (text.equals("fun") || text.equals("function")) return FUN_TYPE;
 
     return null;
   }
@@ -266,7 +349,8 @@ public class ErlType {
   public boolean isSubtypeOf(ErlType other) {
     if (this.equals(other)) return true;
     if (other.kind == Kind.ANY) return true;
-    if ((kind == Kind.FLOAT || kind == Kind.INTEGER) && other.kind == Kind.NUMBER) return true;
+    if ((kind == Kind.FLOAT || kind == Kind.INTEGER || kind == Kind.CHAR) && other.kind == Kind.NUMBER) return true;
+    if (kind == Kind.CHAR && other.kind == Kind.INTEGER) return true;
     if (kind == Kind.STRING && other.kind == Kind.LIST) return true;
     if (kind == Kind.NIL && other.kind == Kind.LIST) return true;
 

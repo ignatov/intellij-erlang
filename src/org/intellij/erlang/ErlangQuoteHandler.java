@@ -39,4 +39,10 @@ public class ErlangQuoteHandler extends SimpleTokenSetQuoteHandler {
 
     return super.isOpeningQuote(iterator, offset);
   }
+
+  @Override
+  public boolean isClosingQuote(HighlighterIterator iterator, int offset) {
+    if (iterator.getTokenType() == ErlangTypes.ERL_SINGLE_QUOTE && isOpeningQuote(iterator, offset)) return false;
+    return super.isClosingQuote(iterator, offset);
+  }
 }

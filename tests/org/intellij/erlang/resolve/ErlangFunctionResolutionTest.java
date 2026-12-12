@@ -110,6 +110,17 @@ public class ErlangFunctionResolutionTest extends ErlangLightPlatformCodeInsight
     assertResolvesTo(getElementAtCaret(ErlangFunctionWithArity.class).getReference(), "test.erl", "g", 10);
   }
 
+  // issue 2043: ?'MODULE' is the module macro, as ?MODULE
+  public void testFunQualifiedWithQuotedModuleMacro() {
+    myFixture.configureByText("test.erl", """
+      -module(test).
+      g(_) -> ok.
+      g() -> ok.
+      h() -> fun ?'MODULE':<caret>g/1.
+      """);
+    assertResolvesTo(getElementAtCaret(ErlangFunctionWithArity.class).getReference(), "test.erl", "g", 1);
+  }
+
   // issue 1609: the call hello() after setup?PAR, is no function of the source; the export names the real hello/0
   public void testExportOfFunctionAfterSplitForm() {
     myFixture.configureByText("greet.erl", """
