@@ -64,6 +64,8 @@ public class ErlangIntroduceVariableTest extends BasePlatformTestCase {
   public void testSelectedReceivePattern() { doTest(); }
   public void testSelectedCasePatternUsedInBody() { doTest(); }
   public void testSelectedFunPattern() { doTest(); }
+  public void testSelectedMapKeyPattern()   { doTestCannotPerform(); }
+  public void testMapKeyPatternNotReplaced() { doTest(); }
   public void testQuotedAtom()              { doTest(); }
   public void testQuotedAtomWithoutLetters() { doTest(); }
   public void testUpperCaseQuotedAtom()     { doTest(); }
