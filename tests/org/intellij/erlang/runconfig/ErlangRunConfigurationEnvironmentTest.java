@@ -17,13 +17,20 @@
 package org.intellij.erlang.runconfig;
 
 import com.intellij.execution.ExecutionException;
+import com.intellij.execution.executors.DefaultRunExecutor;
 import com.intellij.execution.configuration.EnvironmentVariablesData;
 import com.intellij.execution.configurations.GeneralCommandLine;
+import com.intellij.execution.configurations.RuntimeConfigurationError;
+import com.intellij.execution.configurations.RuntimeConfigurationException;
+import com.intellij.execution.runners.ExecutionEnvironment;
+import com.intellij.execution.runners.ExecutionEnvironmentBuilder;
+import com.intellij.openapi.module.ModuleManager;
 import com.intellij.openapi.options.ConfigurationException;
 import com.intellij.openapi.options.SettingsEditor;
 import com.intellij.openapi.projectRoots.Sdk;
 import com.intellij.openapi.util.Disposer;
 import com.intellij.openapi.util.JDOMUtil;
+import com.intellij.openapi.util.io.FileUtil;
 import com.intellij.testFramework.LightProjectDescriptor;
 import com.intellij.testFramework.fixtures.DefaultLightProjectDescriptor;
 import org.intellij.erlang.application.ErlangApplicationConfiguration;
@@ -39,6 +46,10 @@ import org.intellij.erlang.sdk.ErlangSdkType;
 import org.intellij.erlang.utils.ErlangLightPlatformCodeInsightFixtureTestCase;
 import org.jdom.Element;
 
+import java.io.File;
+import java.io.IOException;
+import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
@@ -74,6 +85,39 @@ public class ErlangRunConfigurationEnvironmentTest extends ErlangLightPlatformCo
     assertEquals("+P 1000", restored.getErlFlags());
   }
 
+  public void testStopErlangIsSerialized() {
+    ErlangApplicationConfiguration configuration = createApplicationConfiguration();
+    configuration.setStopErlang(false);
+
+    ErlangApplicationConfiguration restored = createApplicationConfiguration();
+    restored.readExternal(writeExternal(configuration));
+
+    assertFalse(restored.isStopErlang());
+  }
+
+  public void testStopErlangIsKeptByCopy() throws ExecutionException {
+    ErlangApplicationConfiguration configuration = createApplicationConfiguration();
+    configuration.setModuleAndFunction("sample start");
+    configuration.setStopErlang(false);
+
+    ErlangApplicationConfiguration copy = (ErlangApplicationConfiguration)configuration.clone();
+
+    assertFalse(copy.isStopErlang());
+    GeneralCommandLine commandLine = getCommand(new ErlangApplicationRunningState(null, getModule(), copy));
+    assertFalse(commandLine.getCommandLineString(), commandLine.getParametersList().getList().contains("stop"));
+  }
+
+  public void testStopErlangDefaultsToTrueWhenNotStored() {
+    Element element = writeExternal(createApplicationConfiguration());
+    assertTrue(element.getChildren("option").removeIf(option -> "stopErlang".equals(option.getAttributeValue("name"))));
+    assertFalse(JDOMUtil.write(element).contains("stopErlang"));
+
+    ErlangApplicationConfiguration restored = createApplicationConfiguration();
+    restored.readExternal(element);
+
+    assertTrue(restored.isStopErlang());
+  }
+
   public void testUnitEnvironmentIsSerialized() {
     ErlangUnitRunConfiguration configuration = createUnitConfiguration();
     configuration.getConfigData().setModuleNames(Set.of("sample_tests"));
@@ -101,7 +145,7 @@ public class ErlangRunConfigurationEnvironmentTest extends ErlangLightPlatformCo
     configuration.setEnvData(ENV_DATA);
     ErlangApplicationConfiguration edited = createApplicationConfiguration();
 
-    applyThroughEditor(new ErlangRunConfigurationEditorForm(), configuration, edited);
+    applyThroughEditor(new ErlangRunConfigurationEditorForm(getProject()), configuration, edited);
     assertEquals(ENV_DATA, edited.getEnvData());
   }
 
@@ -110,7 +154,7 @@ public class ErlangRunConfigurationEnvironmentTest extends ErlangLightPlatformCo
     configuration.setEnvData(ENV_DATA);
     ErlangUnitRunConfiguration edited = createUnitConfiguration();
 
-    applyThroughEditor(new ErlangUnitRunConfigurationEditorForm(), configuration, edited);
+    applyThroughEditor(new ErlangUnitRunConfigurationEditorForm(getProject()), configuration, edited);
     assertEquals(ENV_DATA, edited.getEnvData());
   }
 
@@ -137,6 +181,116 @@ public class ErlangRunConfigurationEnvironmentTest extends ErlangLightPlatformCo
     GeneralCommandLine commandLine = getCommand(new ErlangApplicationRunningState(null, getModule(), configuration));
     assertEmpty(commandLine.getEnvironment().keySet());
     assertEquals(GeneralCommandLine.ParentEnvironmentType.CONSOLE, commandLine.getParentEnvironmentType());
+  }
+
+  public void testValidModulesAreTheModulesOfTheProject() {
+    List<?> modules = List.of(ModuleManager.getInstance(getProject()).getModules());
+    assertContainsElements(modules, getModule());
+    assertSameElements(createApplicationConfiguration().getValidModules(), modules.toArray());
+  }
+
+  public void testMissingWorkDirectoryIsAnError() throws IOException {
+    File dir = new File(FileUtil.createTempDirectory("erlang-workdir", null, true), "missing");
+    assertWorkDirectoryError(dir.getPath(), "Incorrect path to working directory.");
+  }
+
+  public void testFileAsWorkDirectoryIsAnError() throws IOException {
+    File file = new File(FileUtil.createTempDirectory("erlang-workdir", null, true), "file.txt");
+    assertTrue(file.createNewFile());
+    assertWorkDirectoryError(file.getPath(), "Incorrect path to working directory.");
+  }
+
+  public void testExistingWorkDirectoryIsAccepted() throws Exception {
+    myFixture.addFileToProject("sample.erl", "-module(sample).\n-export([start/0]).\nstart() -> ok.\n");
+    ErlangApplicationConfiguration configuration = createApplicationConfiguration();
+    configuration.setModule(getModule());
+    configuration.setModuleAndFunction("sample start");
+    configuration.setWorkDirectory(FileUtil.createTempDirectory("erlang-workdir", null, true).getPath());
+    configuration.checkConfiguration();
+    configuration.setWorkDirectory("");
+    configuration.checkConfiguration();
+  }
+
+  public void testCheckSettingsBeforeRunFindsModulesWithNifs() {
+    myFixture.addFileToProject("with_nif.erl", "-module(with_nif).\ninit() -> erlang:load_nif(\"./with_nif\", 0).\n");
+    myFixture.addFileToProject("without_nif.erl", "-module(without_nif).\ninit() -> ok.\n");
+    ErlangApplicationConfiguration configuration = createApplicationConfiguration();
+    configuration.setModule(getModule());
+    assertEmpty(configuration.getDebugOptions().getModulesNotToInterpret());
+
+    configuration.checkSettingsBeforeRun();
+
+    assertEquals(Set.of("with_nif"), configuration.getDebugOptions().getModulesNotToInterpret());
+  }
+
+  public void testCheckSettingsBeforeRunKeepsModulesWhenAutoUpdateIsOff() {
+    myFixture.addFileToProject("with_nif.erl", "-module(with_nif).\ninit() -> erlang:load_nif(\"./with_nif\", 0).\n");
+    ErlangApplicationConfiguration configuration = createApplicationConfiguration();
+    configuration.setModule(getModule());
+    ErlangRunConfigurationBase.ErlangDebugOptions debugOptions = new ErlangRunConfigurationBase.ErlangDebugOptions();
+    debugOptions.setAutoUpdateModulesNotToInterpret(false);
+    debugOptions.setModulesNotToInterpret(Set.of("manual"));
+    configuration.setDebugOptions(debugOptions);
+
+    configuration.checkSettingsBeforeRun();
+
+    assertEquals(Set.of("manual"), configuration.getDebugOptions().getModulesNotToInterpret());
+  }
+
+  public void testStateNeedsModule() throws ExecutionException {
+    ErlangApplicationConfiguration configuration = createApplicationConfiguration();
+    ExecutionEnvironment environment = ExecutionEnvironmentBuilder
+      .create(getProject(), DefaultRunExecutor.getRunExecutorInstance(), configuration).runner(new ErlangRunner()).build();
+    assertNull(configuration.getState(DefaultRunExecutor.getRunExecutorInstance(), environment));
+
+    configuration.setModule(getModule());
+    ErlangRunningState state = configuration.getState(DefaultRunExecutor.getRunExecutorInstance(), environment);
+    assertInstanceOf(state, ErlangApplicationRunningState.class);
+  }
+
+  public void testDebugOptionsEquality() {
+    ErlangRunConfigurationBase.ErlangDebugOptions options = debugOptions(true, "a");
+    assertTrue(options.equals(options));
+    assertFalse(options.equals(null));
+    assertFalse(options.equals("a"));
+    assertEquals(debugOptions(true, "a"), options);
+    assertEquals(debugOptions(true, "a").hashCode(), options.hashCode());
+    assertFalse(options.equals(debugOptions(false, "a")));
+    assertFalse(options.equals(debugOptions(true, "b")));
+    assertFalse(debugOptions(false).hashCode() == debugOptions(true).hashCode());
+  }
+
+  public void testDebugOptionsAreSerialized() {
+    ErlangApplicationConfiguration configuration = createApplicationConfiguration();
+    configuration.setDebugOptions(debugOptions(false, "nif_a", "nif_b"));
+
+    ErlangApplicationConfiguration restored = createApplicationConfiguration();
+    restored.readExternal(writeExternal(configuration));
+
+    assertEquals(debugOptions(false, "nif_a", "nif_b"), restored.getDebugOptions());
+  }
+
+  private static ErlangRunConfigurationBase.ErlangDebugOptions debugOptions(boolean autoUpdate, String... modules) {
+    ErlangRunConfigurationBase.ErlangDebugOptions options = new ErlangRunConfigurationBase.ErlangDebugOptions();
+    options.setAutoUpdateModulesNotToInterpret(autoUpdate);
+    options.setModulesNotToInterpret(new HashSet<>(Set.of(modules)));
+    return options;
+  }
+
+  private void assertWorkDirectoryError(String workDirectory, String expectedMessage) {
+    ErlangApplicationConfiguration configuration = createApplicationConfiguration();
+    configuration.setModule(getModule());
+    configuration.setWorkDirectory(workDirectory);
+    try {
+      configuration.checkConfiguration();
+      fail("no error for working directory " + workDirectory);
+    }
+    catch (RuntimeConfigurationError e) {
+      assertEquals(expectedMessage, e.getLocalizedMessage());
+    }
+    catch (RuntimeConfigurationException e) {
+      fail("unexpected " + e.getLocalizedMessage());
+    }
   }
 
   private static void assertEnvironment(GeneralCommandLine commandLine) {

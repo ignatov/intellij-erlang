@@ -1,0 +1,3 @@
+-ifdef(X).
+-undef(FEATURE_ENABLED).
+-endif.

@@ -31,16 +31,19 @@ import com.intellij.psi.SmartPointerManager;
 import com.intellij.psi.util.PsiTreeUtil;
 import com.intellij.util.IncorrectOperationException;
 import com.intellij.util.containers.ContainerUtil;
+import org.intellij.erlang.inspection.ErlangUnusedFunctionInspection;
 import org.intellij.erlang.psi.*;
 import org.intellij.erlang.psi.impl.ErlangPsiImplUtil;
 import org.intellij.erlang.quickfixes.ErlangExportFunctionFix;
+import org.intellij.erlang.statistics.ErlangUsageCounters;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 import javax.swing.*;
 import java.util.HashSet;
-import java.util.LinkedHashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 public class ErlangExportFunctionIntention extends ErlangBaseNamedElementIntention {
@@ -65,7 +68,9 @@ public class ErlangExportFunctionIntention extends ErlangBaseNamedElementIntenti
     ErlangFunction function = findFunction(file, offset);
     if (function != null) {
       myText = EXPORT_FUNCTION;
-      return !erlangFile.getExportedFunctions().contains(function);
+      return !erlangFile.getExportedFunctions().contains(function) &&
+             ErlangExportFunctionFix.canBeExported(erlangFile, function) &&
+             !isOfferedByUnusedFunctionInspection(erlangFile, function);
     }
     if (findExport(file, offset) != null) {
       List<String> functions = getUnexportedFunctions(erlangFile);
@@ -76,8 +81,16 @@ public class ErlangExportFunctionIntention extends ErlangBaseNamedElementIntenti
     return false;
   }
 
+  // The intention is available on the function name only, where the quick fix of the unused function inspection is offered too,
+  // provided that inspections run for the file
+  private static boolean isOfferedByUnusedFunctionInspection(@NotNull ErlangFile file, @NotNull ErlangFunction function) {
+    return isInspectionRunning(file, ErlangUnusedFunctionInspection.SHORT_NAME) &&
+           new ErlangUnusedFunctionInspection().isReported(file, function);
+  }
+
   @Override
   public void invoke(@NotNull Project project, Editor editor, PsiFile file) throws IncorrectOperationException {
+    ErlangUsageCounters.countIntention(project, getClass());
     int offset = editor.getCaretModel().getOffset();
     ErlangFunction function = findFunction(file, offset);
     if (function != null) {
@@ -128,13 +141,14 @@ public class ErlangExportFunctionIntention extends ErlangBaseNamedElementIntenti
   private static List<String> getUnexportedFunctions(@NotNull ErlangFile file) {
     if (file.isExportedAll()) return List.of();
     Set<String> exportedThroughMacros = getExportedThroughMacros(file);
-    Set<String> result = new LinkedHashSet<>();
+    Map<String, String> result = new LinkedHashMap<>();
     for (ErlangFunction function : file.getFunctions()) {
       if (function.isExported() || function.getName().startsWith("?")) continue;
-      if (exportedThroughMacros.contains(function.getName() + "/" + function.getArity())) continue;
-      result.add(ErlangExportFunctionFix.createExportPresentation(function));
+      String key = function.getName() + "/" + function.getArity();
+      if (exportedThroughMacros.contains(key)) continue;
+      result.putIfAbsent(key, ErlangExportFunctionFix.getExportText(function));
     }
-    return List.copyOf(result);
+    return List.copyOf(result.values());
   }
 
   @NotNull

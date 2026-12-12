@@ -28,9 +28,10 @@ import org.jetbrains.annotations.Nullable;
 import javax.swing.*;
 
 class ErlangXValueBase<T extends OtpErlangObject> extends XValue {
+  static final String TOO_DEEPLY_NESTED = "<nested too deeply to show>";
+
   private final T myValue;
   private final int myChildrenCount;
-  private int myNextChildIdxToCompute;
 
   protected ErlangXValueBase(T value) {
     this(value, 0);
@@ -47,15 +48,18 @@ class ErlangXValueBase<T extends OtpErlangObject> extends XValue {
 
   @Override
   public void computeChildren(@NotNull XCompositeNode node) {
-    int nextToLastChildIdx = Math.min(myNextChildIdxToCompute + XCompositeNode.MAX_CHILDREN_TO_SHOW, myChildrenCount);
-    XValueChildrenList children = new XValueChildrenList(nextToLastChildIdx - myNextChildIdxToCompute);
-    for (int i = myNextChildIdxToCompute; i < nextToLastChildIdx; i++) {
+    computeChildren(node, 0);
+  }
+
+  private void computeChildren(@NotNull XCompositeNode node, int firstChildIdx) {
+    int nextToLastChildIdx = Math.min(firstChildIdx + XCompositeNode.MAX_CHILDREN_TO_SHOW, myChildrenCount);
+    XValueChildrenList children = new XValueChildrenList(nextToLastChildIdx - firstChildIdx);
+    for (int i = firstChildIdx; i < nextToLastChildIdx; i++) {
       computeChild(children, i);
     }
-    myNextChildIdxToCompute = nextToLastChildIdx;
-    boolean computedAllChildren = myNextChildIdxToCompute == myChildrenCount;
+    boolean computedAllChildren = nextToLastChildIdx == myChildrenCount;
     if (!computedAllChildren) {
-      node.tooManyChildren(myChildrenCount - myNextChildIdxToCompute);
+      node.tooManyChildren(myChildrenCount - nextToLastChildIdx, () -> computeChildren(node, nextToLastChildIdx));
     }
     node.addChildren(children, computedAllChildren);
   }
@@ -67,7 +71,13 @@ class ErlangXValueBase<T extends OtpErlangObject> extends XValue {
       node.setPresentation(getIcon(), presentation, hasChildren());
     }
     else {
-      String repr = getStringRepr();
+      String repr;
+      try {
+        repr = getStringRepr();
+      }
+      catch (StackOverflowError e) {
+        repr = TOO_DEEPLY_NESTED;
+      }
       if (repr.length() > XValueNode.MAX_VALUE_LENGTH) {
         node.setFullValueEvaluator(new ImmediateFullValueEvaluator(repr));
         repr = repr.substring(0, XValueNode.MAX_VALUE_LENGTH - 3) + "...";

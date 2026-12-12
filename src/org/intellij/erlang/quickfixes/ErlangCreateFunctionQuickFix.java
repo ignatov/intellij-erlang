@@ -23,12 +23,19 @@ import com.intellij.codeInsight.template.impl.ConstantNode;
 import com.intellij.codeInspection.LocalQuickFix;
 import com.intellij.codeInspection.ProblemDescriptor;
 import com.intellij.codeInspection.util.IntentionFamilyName;
+import com.intellij.openapi.editor.Document;
 import com.intellij.openapi.editor.Editor;
 import com.intellij.openapi.project.Project;
+import com.intellij.psi.PsiDocumentManager;
 import com.intellij.psi.PsiFile;
+import com.intellij.psi.codeStyle.CodeStyleManager;
 import com.intellij.util.IncorrectOperationException;
+import com.intellij.util.containers.ContainerUtil;
 import org.jetbrains.annotations.Nls;
 import org.jetbrains.annotations.NotNull;
+import org.intellij.erlang.psi.ErlangFile;
+import org.intellij.erlang.psi.impl.ErlangPsiImplUtil;
+import org.intellij.erlang.statistics.ErlangUsageCounters;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -50,6 +57,29 @@ public class ErlangCreateFunctionQuickFix implements IntentionAction, LocalQuick
 
   @Override
   public void applyFix(@NotNull Project project, @NotNull ProblemDescriptor problemDescriptor) {
+    PsiFile file = problemDescriptor.getPsiElement().getContainingFile();
+    PsiDocumentManager documentManager = PsiDocumentManager.getInstance(project);
+    Document document = file == null ? null : documentManager.getDocument(file);
+    if (document == null) return;
+    String name = myFunctionText.getName();
+    List<String> arguments = myFunctionText.getArguments();
+    documentManager.doPostponedOperationsAndUnblockDocument(document);
+    documentManager.commitDocument(document);
+    if (file instanceof ErlangFile erlangFile && ContainerUtil.exists(erlangFile.getFunctions(), f ->
+      f.getArity() == arguments.size() && name.equals(ErlangPsiImplUtil.toFunctionNameText(f.getName())))) {
+      return;
+    }
+    ErlangUsageCounters.countQuickFix(project, getClass());
+    String text = "\n\n" + name + "(" + String.join(", ", arguments) + ") ->\n" + FUNCTION_BODY_DEFAULT_TEXT;
+    int textOffset = document.getTextLength();
+    document.insertString(textOffset, text);
+    documentManager.commitDocument(document);
+    CodeStyleManager.getInstance(project).reformatText(file, textOffset, textOffset + text.length());
+  }
+
+  @Override
+  public @NotNull String getName() {
+    return myFixMessage;
   }
 
   @Nls
@@ -66,6 +96,7 @@ public class ErlangCreateFunctionQuickFix implements IntentionAction, LocalQuick
 
   @Override
   public void invoke(@NotNull Project project, Editor editor, PsiFile file) throws IncorrectOperationException {
+    ErlangUsageCounters.countQuickFix(project, getClass());
     int textOffset = file.getLastChild().getTextRange().getEndOffset();
     TemplateManager templateManager = TemplateManager.getInstance(project);
     Template template = templateManager.createTemplate("", "");
@@ -118,7 +149,7 @@ public class ErlangCreateFunctionQuickFix implements IntentionAction, LocalQuick
 
     @NotNull
     public String getName() {
-      return myName;
+      return ErlangPsiImplUtil.toFunctionNameText(myName);
     }
 
     @NotNull

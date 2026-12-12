@@ -21,9 +21,12 @@ import com.intellij.openapi.editor.Editor;
 import com.intellij.openapi.project.Project;
 import com.intellij.psi.PsiFile;
 import com.intellij.util.IncorrectOperationException;
+import org.intellij.erlang.inspection.ErlangUnusedTypeInspection;
 import org.intellij.erlang.psi.ErlangFile;
 import org.intellij.erlang.psi.ErlangTypeDefinition;
+import org.intellij.erlang.psi.impl.ErlangPsiImplUtil;
 import org.intellij.erlang.quickfixes.ErlangExportTypeFix;
+import org.intellij.erlang.statistics.ErlangUsageCounters;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
@@ -37,12 +40,24 @@ public class ErlangExportTypeIntention extends ErlangBaseNamedElementIntention {
   @Override
   public boolean isAvailable(@NotNull Project project, Editor editor, PsiFile file) {
     if (!file.getManager().isInProject(file) || !(file instanceof ErlangFile)) return false;
-    ErlangTypeDefinition type = findType(file, editor.getCaretModel().getOffset());
-    return type != null;
+    int offset = editor.getCaretModel().getOffset();
+    ErlangTypeDefinition type = findType(file, offset);
+    return type != null &&
+           !ErlangPsiImplUtil.getExportedTypeSignatures((ErlangFile) file).contains(ErlangPsiImplUtil.getExportTypeSignature(type)) &&
+           ErlangExportTypeFix.canBeExported((ErlangFile) file, type) &&
+           !isOfferedByUnusedTypeInspection((ErlangFile) file, type, offset);
+  }
+
+  // The quick fix of the unused type inspection is offered on the type name, provided that inspections run for the file
+  private static boolean isOfferedByUnusedTypeInspection(@NotNull ErlangFile file, @NotNull ErlangTypeDefinition type, int offset) {
+    return type.getNameIdentifier().getTextRange().containsOffset(offset) &&
+           isInspectionRunning(file, ErlangUnusedTypeInspection.SHORT_NAME) &&
+           new ErlangUnusedTypeInspection().isReported(file, type);
   }
 
   @Override
   public void invoke(@NotNull Project project, Editor editor, PsiFile file) throws IncorrectOperationException {
+    ErlangUsageCounters.countIntention(project, getClass());
     ErlangTypeDefinition type = findType(file, editor.getCaretModel().getOffset());
     assert type != null;
     ErlangExportTypeFix.processType(project, type);

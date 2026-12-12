@@ -16,6 +16,7 @@
 
 package org.intellij.erlang.sdk;
 
+import com.intellij.openapi.application.Application;
 import com.intellij.openapi.application.ApplicationManager;
 import com.intellij.openapi.module.Module;
 import com.intellij.openapi.module.ModuleManager;
@@ -70,12 +71,23 @@ public abstract class ErlangSdkForSmallIdes {
 
   @Nullable
   static String getSdkHome(@NotNull final Project project) {
-    return ApplicationManager.getApplication().runReadAction((Computable<String>) () -> {
+    Computable<String> sdkHome = () -> {
       LibraryTable table = LibraryTablesRegistrar.getInstance().getLibraryTable(project);
       Library lib = table.getLibraryByName(LIBRARY_NAME);
       String[] urls = lib == null ? ArrayUtil.EMPTY_STRING_ARRAY : lib.getUrls(OrderRootType.CLASSES);
-      return VfsUtilCore.urlToPath(ArrayUtil.getFirstElement(urls));
-    });
+      String url = ArrayUtil.getFirstElement(urls);
+      return url != null ? VfsUtilCore.urlToPath(url) : null;
+    };
+    // the Settings dialog calls this on the EDT where the platform prohibits taking a lock, even one it already holds (#2122)
+    Application application = ApplicationManager.getApplication();
+    return application.isReadAccessAllowed() ? sdkHome.compute() : application.runReadAction(sdkHome);
+  }
+
+  // whether the entry is the project library that holds the Erlang SDK of the non-IDEA IDEs
+  public static boolean isSdkLibrary(@NotNull OrderEntry entry) {
+    return entry instanceof LibraryOrderEntry libraryEntry &&
+           LibraryTablesRegistrar.PROJECT_LEVEL.equals(libraryEntry.getLibraryLevel()) &&
+           LIBRARY_NAME.equals(libraryEntry.getLibraryName());
   }
 
   private static void updateModules(@NotNull Project project, @NotNull Library lib, boolean remove) {

@@ -18,8 +18,8 @@ package org.intellij.erlang.actions;
 
 import com.intellij.execution.configurations.GeneralCommandLine;
 import com.intellij.execution.process.OSProcessHandler;
-import com.intellij.execution.process.ProcessAdapter;
 import com.intellij.execution.process.ProcessEvent;
+import com.intellij.execution.process.ProcessListener;
 import com.intellij.notification.Notification;
 import com.intellij.notification.NotificationType;
 import com.intellij.notification.Notifications;
@@ -44,7 +44,7 @@ import com.intellij.util.ExceptionUtil;
 import org.intellij.erlang.emacs.EmacsSettings;
 import org.intellij.erlang.psi.ErlangFile;
 import org.intellij.erlang.sdk.ErlangSdkType;
-import org.intellij.erlang.utils.ErlangExternalToolsNotificationListener;
+import org.intellij.erlang.utils.ErlangExternalToolsConfigureAction;
 import org.jetbrains.annotations.NotNull;
 
 import java.io.File;
@@ -71,7 +71,7 @@ public class ErlangEmacsFormatAction extends AnAction implements DumbAware {
     final Project project = getEventProject(e);
     if (project == null) return;
     if (!(psiFile instanceof ErlangFile)) return;
-    VirtualFile virtualFile = psiFile.getVirtualFile();
+    final VirtualFile virtualFile = psiFile.getVirtualFile();
     if (virtualFile == null) return;
 
     final String groupId = StringUtil.notNullize(e.getPresentation().getText(), NOTIFICATION_TITLE);
@@ -80,10 +80,8 @@ public class ErlangEmacsFormatAction extends AnAction implements DumbAware {
       String emacsPath = EmacsSettings.getInstance(project).getEmacsPath();
       if (emacsPath.isEmpty()) {
         Notifications.Bus.notify(
-          new Notification(groupId, NOTIFICATION_TITLE,
-            "Emacs executable path is empty"+
-            "<br/><a href='configure'>Configure</a>",
-          NotificationType.WARNING, new ErlangExternalToolsNotificationListener(project)), project);
+          new Notification(groupId, NOTIFICATION_TITLE, "Emacs executable path is empty",
+          NotificationType.WARNING).addAction(new ErlangExternalToolsConfigureAction(project)), project);
         return;
       }
       commandLine.setExePath(emacsPath);
@@ -107,10 +105,18 @@ public class ErlangEmacsFormatAction extends AnAction implements DumbAware {
         return;
       }
 
+      final Document document = PsiDocumentManager.getInstance(project).getDocument(psiFile);
+      if (document == null) return;
+      final long modificationStamp = document.getModificationStamp();
+      final File inputFile = FileUtil.createTempFile("emacs-input", ".erl", true);
+      FileUtil.writeToFile(inputFile, document.getText().getBytes(virtualFile.getCharset()));
+
       boolean exists = new File(sdkPath, "lib/erlang/lib").exists();
 
       String emacsCommand = "\n" +
         "(progn (find-file \"" + virtualFile.getCanonicalPath() + "\")\n" +
+        "    (erase-buffer)\n" +
+        "    (insert-file-contents \"" + FileUtil.toSystemIndependentName(inputFile.getPath()) + "\")\n" +
         "    (setq erlang-root-dir \"" + sdkPath + "\")\n" +
         "    (setq load-path (cons (car (file-expand-wildcards (concat erlang-root-dir \"/lib/" + (exists ? "erlang/lib/" : "") + "tools-*/emacs\")))\n" +
         "                          load-path))\n" +
@@ -124,14 +130,20 @@ public class ErlangEmacsFormatAction extends AnAction implements DumbAware {
 
       commandLine.addParameter(emacsCommand);
 
-      ApplicationManager.getApplication().saveAll();
 
       final String commandLineString = commandLine.getCommandLineString();
       OSProcessHandler handler = new OSProcessHandler(commandLine.createProcess(), commandLineString);
-      handler.addProcessListener(new ProcessAdapter() {
+      handler.addProcessListener(new ProcessListener() {
         @Override
         public void processTerminated(@NotNull ProcessEvent event) {
           ApplicationManager.getApplication().invokeLater(() -> {
+            if (!virtualFile.isValid()) return;
+            if (document.getModificationStamp() != modificationStamp) {
+              Notifications.Bus.notify(new Notification(groupId, NOTIFICATION_TITLE,
+                virtualFile.getName() + " was changed while Emacs was running; the Emacs result was not applied",
+                NotificationType.WARNING), project);
+              return;
+            }
             try {
               final String emacsText = FileUtilRt.loadFile(tmpFile, true);
               if (StringUtil.isEmptyOrSpaces(emacsText)) {
@@ -141,14 +153,13 @@ public class ErlangEmacsFormatAction extends AnAction implements DumbAware {
                 LOG.warn("Emacs returned an empty file:\n" + commandLineString);
                 return;
               }
-              final Document document = PsiDocumentManager.getInstance(project).getDocument(psiFile);
-              if (document == null) return;
-              WriteCommandAction.writeCommandAction(project, psiFile)
+              PsiFile currentFile = PsiDocumentManager.getInstance(project).getPsiFile(document);
+              WriteCommandAction.writeCommandAction(project, currentFile == null ? PsiFile.EMPTY_ARRAY : new PsiFile[]{currentFile})
                 .withName(NOTIFICATION_TITLE)
                 .run(() -> document.setText(emacsText));
 
               Notifications.Bus.notify(new Notification(groupId, NOTIFICATION_TITLE,
-                psiFile.getName() + " formatted with Emacs",
+                virtualFile.getName() + " formatted with Emacs",
                 NotificationType.INFORMATION), project);
 
             } catch (Exception ex) {
@@ -157,7 +168,7 @@ public class ErlangEmacsFormatAction extends AnAction implements DumbAware {
                 NotificationType.ERROR), project);
               LOG.error(ex);
             }
-          });
+          }, project.getDisposed());
         }
       });
       handler.startNotify();

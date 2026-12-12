@@ -17,8 +17,14 @@
 package org.intellij.erlang.documentation;
 
 import com.intellij.psi.PsiComment;
+import com.intellij.psi.PsiElement;
 import com.intellij.psi.util.PsiTreeUtil;
+import com.intellij.util.ObjectUtils;
+import com.intellij.util.containers.ContainerUtil;
 import org.intellij.erlang.ErlangParserDefinition;
+import org.intellij.erlang.psi.ErlangAtomAttribute;
+import org.intellij.erlang.psi.ErlangAttribute;
+import org.intellij.erlang.psi.ErlangFile;
 import org.intellij.erlang.psi.ErlangFunction;
 import org.intellij.erlang.psi.ErlangSpecification;
 import org.intellij.erlang.psi.impl.ErlangPsiImplUtil;
@@ -26,8 +32,11 @@ import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.List;
+import java.util.Set;
 
 final class ErlangFunctionDocProvider implements ElementDocProvider {
+  private static final Set<String> FUNCTION_ANNOTATIONS = Set.of("doc", "compile", "dialyzer");
+
   @NotNull
   private final ErlangFunction myErlangFunction;
 
@@ -45,11 +54,15 @@ final class ErlangFunctionDocProvider implements ElementDocProvider {
   @Override
   public String getDocText() {
     ErlangFunction prevFunction = PsiTreeUtil.getPrevSiblingOfType(myErlangFunction, ErlangFunction.class);
-    ErlangSpecification spec = myErlangFunction.findSpecification();
-    PsiComment comment = PsiTreeUtil.getPrevSiblingOfType(myErlangFunction, PsiComment.class);
+    ErlangSpecification spec = findOwnSpecification(myErlangFunction);
+    PsiElement prev = PsiTreeUtil.skipWhitespacesBackward(myErlangFunction);
+    while (prev instanceof ErlangAttribute attribute && isFunctionAnnotation(attribute)) {
+      prev = PsiTreeUtil.skipWhitespacesBackward(prev);
+    }
+    PsiComment comment = ObjectUtils.tryCast(prev, PsiComment.class);
 
     String commentText = "";
-    if (spec != null && ErlangPsiImplUtil.notFromPreviousFunction(spec, prevFunction)) {
+    if (spec != null) {
       commentText += spec.getText().replaceFirst("spec", "<b>Specification:</b><br/>") + "<br/><br/>";
     }
     if (comment != null && comment.getTokenType() == ErlangParserDefinition.ERL_FUNCTION_DOC_COMMENT &&
@@ -58,5 +71,38 @@ final class ErlangFunctionDocProvider implements ElementDocProvider {
         ErlangDocUtil.collectPrevComments(comment), "%%", ErlangDocUtil.EDOC_FUNCTION_TAGS);
     }
     return ErlangDocUtil.wrapInPreTag(commentText);
+  }
+
+  @Nullable
+  private static ErlangSpecification findOwnSpecification(@NotNull ErlangFunction function) {
+    ErlangFile file = ObjectUtils.tryCast(function.getContainingFile(), ErlangFile.class);
+    if (file == null) return null;
+    List<ErlangFunction> others = ContainerUtil.filter(file.getFunctions(), f -> f != function &&
+      f.getArity() == function.getArity() && f.getName().equals(function.getName()));
+    if (others.isEmpty()) return function.findSpecification();
+    int offset = function.getTextOffset();
+    ErlangSpecification after = null;
+    ErlangSpecification separatedAfter = null;
+    for (ErlangSpecification spec : file.getSpecifications()) {
+      if (!ErlangPsiImplUtil.isSpecificationOf(spec, function)) continue;
+      int specOffset = spec.getTextOffset();
+      int from = Math.min(specOffset, offset);
+      int to = Math.max(specOffset, offset);
+      boolean separated = ContainerUtil.exists(others, f -> f.getTextOffset() > from && f.getTextOffset() < to);
+      if (specOffset < offset) {
+        if (!separated) return spec;
+      }
+      else if (!separated) {
+        if (after == null) after = spec;
+      }
+      else if (separatedAfter == null) separatedAfter = spec;
+    }
+    return after != null ? after : separatedAfter;
+  }
+
+  private static boolean isFunctionAnnotation(@NotNull ErlangAttribute attribute) {
+    if (attribute.getSpecification() != null) return true;
+    ErlangAtomAttribute atomAttribute = attribute.getAtomAttribute();
+    return atomAttribute != null && FUNCTION_ANNOTATIONS.contains(atomAttribute.getName());
   }
 }

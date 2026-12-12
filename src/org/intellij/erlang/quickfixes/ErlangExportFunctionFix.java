@@ -34,14 +34,17 @@ import com.intellij.psi.PsiAnchor;
 import com.intellij.psi.PsiDocumentManager;
 import com.intellij.psi.PsiElement;
 import com.intellij.psi.PsiFile;
+import com.intellij.psi.util.PsiTreeUtil;
 import com.intellij.util.Consumer;
 import com.intellij.util.containers.ContainerUtil;
 import org.intellij.erlang.psi.ErlangAttribute;
 import org.intellij.erlang.psi.ErlangExport;
 import org.intellij.erlang.psi.ErlangFile;
 import org.intellij.erlang.psi.ErlangFunction;
+import org.intellij.erlang.psi.ErlangQAtom;
 import org.intellij.erlang.psi.impl.ErlangElementFactory;
 import org.intellij.erlang.psi.impl.ErlangPsiImplUtil;
+import org.intellij.erlang.statistics.ErlangUsageCounters;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
@@ -49,14 +52,10 @@ import javax.swing.*;
 import java.awt.*;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Set;
 import java.util.stream.Collectors;
 
 public class ErlangExportFunctionFix extends LocalQuickFixAndIntentionActionOnPsiElement {
   private static final int MAX_EXPORT_STRING_LENGTH = 80;
-  private static final Set<String> RESERVED_WORDS = Set.of(
-    "after", "and", "andalso", "band", "begin", "bnot", "bor", "bsl", "bsr", "bxor", "case", "catch", "cond", "div", "else",
-    "end", "fun", "if", "let", "maybe", "not", "of", "or", "orelse", "receive", "rem", "try", "when", "xor");
 
   public ErlangExportFunctionFix(ErlangFunction function) {
     super(function);
@@ -80,9 +79,20 @@ public class ErlangExportFunctionFix extends LocalQuickFixAndIntentionActionOnPs
                      @Nullable Editor editor,
                      @NotNull PsiElement startElement,
                      @Nullable PsiElement endElement) {
+    ErlangUsageCounters.countQuickFix(project, getClass());
     if (startElement instanceof ErlangFunction) {
       processFunction(project, (ErlangFunction) startElement, editor);
     }
+  }
+
+  @Override
+  public boolean isAvailable(@NotNull Project project,
+                             @NotNull PsiFile file,
+                             @NotNull PsiElement startElement,
+                             @NotNull PsiElement endElement) {
+    return !(startElement instanceof ErlangFunction function) ||
+           !(file instanceof ErlangFile erlangFile) ||
+           canBeExported(erlangFile, function);
   }
 
   @Override
@@ -97,10 +107,13 @@ public class ErlangExportFunctionFix extends LocalQuickFixAndIntentionActionOnPs
                                       @Nullable Editor editor) {
     if (!(function.getContainingFile() instanceof ErlangFile file)) return;
 
-    var exports = getExportPsiElements(file);
+    if (!canBeExported(file, function)) return;
+
+    var macroAnchor = getMacroExportAnchor(file, function);
+    var exports = getExportsBelow(file, getExportPsiElements(file), macroAnchor);
 
     if (exports.isEmpty()) {
-      createNewExport(project, file, function, null);
+      createNewExport(project, file, function, macroAnchor);
       return;
     }
 
@@ -186,7 +199,7 @@ public class ErlangExportFunctionFix extends LocalQuickFixAndIntentionActionOnPs
                                                     boolean cellHasFocus) {
         var rendererComponent = super.getListCellRendererComponent(list, value, index, isSelected, cellHasFocus);
 
-        String text = ReadAction.compute(() -> {
+        String text = ReadAction.computeBlocking(() -> {
           PsiElement e = ((PsiAnchor) value).retrieve();
           if (e instanceof ErlangExport export && export.getExportFunctions() != null) {
             var exportText = export.getExportFunctions().getText();
@@ -217,7 +230,7 @@ public class ErlangExportFunctionFix extends LocalQuickFixAndIntentionActionOnPs
                                    @NotNull ErlangFunction function,
                                    @Nullable ErlangExport oldExport) {
     if (oldExport == null) return;
-    addToExport(project, oldExport, List.of(createExportPresentation(function)));
+    addToExport(project, oldExport, List.of(getExportText(function)));
   }
 
   /**
@@ -291,19 +304,12 @@ public class ErlangExportFunctionFix extends LocalQuickFixAndIntentionActionOnPs
     documentManager.commitDocument(document);
   }
 
-  @NotNull
-  public static String createExportPresentation(@NotNull ErlangFunction function) {
-    String name = function.getName();
-    String atom = RESERVED_WORDS.contains(name) ? "'" + name + "'" : ErlangPsiImplUtil.toAtomName(name);
-    return (atom != null ? atom : name) + "/" + function.getArity();
-  }
-
   private static void createNewExport(@NotNull Project project,
                                       @NotNull ErlangFile file,
                                       @NotNull ErlangFunction function,
                                       @Nullable PsiElement elementAfter) {
     if (elementAfter != null) {
-      file.addAfter(createExport(project, createExportPresentation(function)),
+      file.addAfter(createExport(project, getExportText(function)),
                     elementAfter);
       file.addAfter(ErlangElementFactory.createLeafFromText(project, "\n"), elementAfter);
       return;
@@ -312,14 +318,105 @@ public class ErlangExportFunctionFix extends LocalQuickFixAndIntentionActionOnPs
     var elementBefore = ErlangQuickFixBase.getAnchorElement(file);
 
     if (elementBefore != null) {
-      file.addBefore(createExport(project, createExportPresentation(function)),
-                     elementBefore);
-      file.addBefore(ErlangElementFactory.createLeafFromText(project, "\n\n"), elementBefore);
+      ErlangQuickFixBase.addFormBefore(file, createExport(project, getExportText(function)), "\n\n", elementBefore);
     }
+  }
+
+  @NotNull
+  public static String getExportText(@NotNull ErlangFunction function) {
+    return function.getAtomName().getText() + "/" + function.getArity();
   }
 
   private static PsiElement createExport(Project project, String text) {
     return ErlangElementFactory.createExportFromText(project, text);
+  }
+
+  /**
+   * For a function whose name is a macro whose {@code -define}s are all at the top level of this file, returns the last
+   * such {@code -define} above the function: the export entry must go below it. Returns {@code null} when the usual
+   * placement applies: the macro has no {@code -define} above the function, or the function or any {@code -define}
+   * of the macro is inside {@code -ifdef}/{@code -ifndef}/{@code -if}, whose active branch the plugin does not know.
+   */
+  @Nullable
+  static PsiElement getMacroExportAnchor(@NotNull ErlangFile file, @NotNull ErlangFunction function) {
+    return getMacroExportAnchor(file, function.getAtomName(), function);
+  }
+
+  /**
+   * The same as {@link #getMacroExportAnchor(ErlangFile, ErlangFunction)} for any element named by {@code nameAtom},
+   * for example a type definition, whose {@code -export_type} has the same constraints.
+   */
+  @Nullable
+  static PsiElement getMacroExportAnchor(@NotNull ErlangFile file, @Nullable ErlangQAtom nameAtom, @NotNull PsiElement element) {
+    var macros = nameAtom != null ? nameAtom.getMacros() : null;
+    var macrosName = macros != null ? macros.getMacrosName() : null;
+    if (macrosName == null) return null;
+
+    var name = ErlangPsiImplUtil.getNameIdentifier(macrosName).getText();
+    var definitions = ContainerUtil.filter(file.getMacroses(), d -> name.equals(d.getName()));
+    if (definitions.isEmpty()) return null;
+
+    var elementOffset = element.getTextRange().getStartOffset();
+    if (isInConditionalBlock(file, elementOffset)) return null;
+    for (var definition : definitions) {
+      if (isInConditionalBlock(file, definition.getTextRange().getStartOffset())) return null;
+    }
+
+    return ContainerUtil.findLast(definitions, d -> d.getTextRange().getEndOffset() <= elementOffset);
+  }
+
+  /**
+   * erlc rejects an {@code -export} below a function definition, so a macro-named function whose macro is defined
+   * below the first function of the file cannot be exported.
+   */
+  public static boolean canBeExported(@NotNull ErlangFile file, @NotNull ErlangFunction function) {
+    return canBeExported(file, function.getAtomName(), function);
+  }
+
+  /**
+   * The same as {@link #canBeExported(ErlangFile, ErlangFunction)} for any element named by {@code nameAtom}:
+   * erlc rejects an {@code -export_type} below a function definition too.
+   */
+  public static boolean canBeExported(@NotNull ErlangFile file, @Nullable ErlangQAtom nameAtom, @NotNull PsiElement element) {
+    var anchor = getMacroExportAnchor(file, nameAtom, element);
+    return anchor == null || anchor.getTextRange().getEndOffset() <= getFirstFunctionOffset(file);
+  }
+
+  @NotNull
+  static <T extends PsiElement> List<T> getExportsBelow(@NotNull ErlangFile file,
+                                                        @NotNull List<T> exports,
+                                                        @Nullable PsiElement anchor) {
+    if (anchor == null) return exports;
+    var anchorOffset = anchor.getTextRange().getEndOffset();
+    var firstFunctionOffset = getFirstFunctionOffset(file);
+    return ContainerUtil.filter(exports, export -> {
+      var offset = export.getTextRange().getStartOffset();
+      return offset >= anchorOffset && offset < firstFunctionOffset;
+    });
+  }
+
+  private static int getFirstFunctionOffset(@NotNull ErlangFile file) {
+    var first = ContainerUtil.getFirstItem(file.getFunctions());
+    return first != null ? first.getTextRange().getStartOffset() : Integer.MAX_VALUE;
+  }
+
+  static boolean isInConditionalBlock(@NotNull ErlangFile file, int offset) {
+    var depth = 0;
+    for (ErlangAttribute attribute : file.getAttributes()) {
+      if (attribute.getTextRange().getStartOffset() >= offset) break;
+      depth += getConditionalDepthChange(attribute);
+    }
+    return depth > 0;
+  }
+
+  private static int getConditionalDepthChange(@NotNull ErlangAttribute attribute) {
+    var directive = PsiTreeUtil.nextVisibleLeaf(attribute.getOpMinus());
+    var text = directive != null ? directive.getText() : "";
+    return switch (text) {
+      case "ifdef", "ifndef", "if" -> 1;
+      case "endif" -> -1;
+      default -> 0;
+    };
   }
 
   @NotNull
