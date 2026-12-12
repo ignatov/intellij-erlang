@@ -108,6 +108,8 @@ public class ErlangIntroduceVariableTest extends BasePlatformTestCase {
   public void testGuardOccurrenceNotReplaced()  { doTest(); }
   public void testSelectionInFunctionArguments() { doTest(); }
   public void testSelectionInMacroDefinition()   { doTestCannotPerform(); }
+  public void testSelectionInFunInMacroDefinition()      { doTestCannotPerform(); }
+  public void testSelectionInFunInRecordFieldDefault()  { doTestCannotPerform(); }
 
   public void testSelectionInGuardWithArgumentOccurrence() { doTest(); }
   public void testSelectionInGuardWithArgumentOccurrenceSingle() { doTestCannotPerform(SINGLE); }
