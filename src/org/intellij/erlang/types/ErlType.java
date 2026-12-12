@@ -22,6 +22,7 @@ import com.intellij.openapi.util.text.StringUtil;
 import com.intellij.psi.PsiElement;
 import com.intellij.psi.PsiPolyVariantReference;
 import com.intellij.psi.ResolveResult;
+import com.intellij.psi.tree.IElementType;
 import com.intellij.psi.util.PsiTreeUtil;
 import org.intellij.erlang.ErlangTypes;
 import org.intellij.erlang.psi.*;
@@ -236,20 +237,18 @@ public class ErlType {
 
       @Override
       public void visitAdditiveExpression(@NotNull ErlangAdditiveExpression addExpr) {
-        ErlType leftType = arithmeticOperandType(fromExpression(addExpr.getLeft()));
-        ErlType rightType = arithmeticOperandType(fromExpression(addExpr.getRight()));
-
-        if (leftType.equals(rightType)) {
-          result.set(leftType);
-          return;
+        List<ErlangExpression> operands = addExpr.getExpressionList();
+        ErlType type = arithmeticOperandType(fromExpression(addExpr.getLeft()));
+        for (int i = 1; i < operands.size(); i++) {
+          ErlType rightType = arithmeticOperandType(fromExpression(operands.get(i)));
+          PsiElement op = PsiTreeUtil.skipWhitespacesAndCommentsForward(operands.get(i - 1));
+          IElementType opType = op != null ? op.getNode().getElementType() : null;
+          boolean plusOrMinus = opType == ErlangTypes.ERL_OP_PLUS || opType == ErlangTypes.ERL_OP_MINUS;
+          if (type.equals(rightType)) continue;
+          type = plusOrMinus && (type.equals(FLOAT_TYPE) && isNumericOrUnknown(rightType) ||
+                                 rightType.equals(FLOAT_TYPE) && isNumericOrUnknown(type)) ? FLOAT_TYPE : ANY_TYPE;
         }
-
-        if (addExpr.getOpPlus() == null && addExpr.getOpMinus() == null) return;
-
-        if (leftType.equals(FLOAT_TYPE) && isNumericOrUnknown(rightType) ||
-            rightType.equals(FLOAT_TYPE) && isNumericOrUnknown(leftType)) {
-          result.set(FLOAT_TYPE);
-        }
+        if (operands.size() > 1) result.set(type);
       }
 
       @Override
