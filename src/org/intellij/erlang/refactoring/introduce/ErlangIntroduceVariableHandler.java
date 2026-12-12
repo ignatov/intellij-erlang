@@ -344,6 +344,7 @@ public class ErlangIntroduceVariableHandler implements RefactoringActionHandler 
   }
 
   private static boolean canIntroduce(@NotNull ErlangExpression expression, @NotNull List<PsiElement> occurrences) {
+    if (occurrences.isEmpty()) return false;
     return isValidIntroduceContext(expression) || ContainerUtil.exists(occurrences, ErlangIntroduceVariableHandler::isInArgumentDefinition);
   }
 
