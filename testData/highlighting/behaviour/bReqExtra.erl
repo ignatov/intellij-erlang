@@ -1,0 +1,2 @@
+-module(bReqExtra).
+-callback extra(term()) -> ok.

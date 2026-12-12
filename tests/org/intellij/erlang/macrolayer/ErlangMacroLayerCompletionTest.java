@@ -239,6 +239,42 @@ public class ErlangMacroLayerCompletionTest extends ErlangLightPlatformCodeInsig
           WRITTEN + "f(X) -> X#mr{m<caret>}.\ng(_) -> ok.\n", "mf1", "mf2");
   }
 
+  /** The items offered at {@code <caret>} for a lookup string, in order, each as the text of its target's line (or null). */
+  private List<String> targets(String text, String lookup) {
+    complete(text);
+    myFixture.complete(CompletionType.BASIC);
+    LookupElement[] items = myFixture.getLookupElements();
+    assertNotNull(items);
+    String fileText = myFixture.getFile().getText();
+    List<String> r = new ArrayList<>();
+    for (LookupElement e : items) {
+      if (!e.getLookupString().equals(lookup)) continue;
+      PsiElement psi = e.getPsiElement();
+      if (psi == null) { r.add(null); continue; }
+      int at = psi.getTextRange().getStartOffset();
+      int start = fileText.lastIndexOf('\n', at - 1) + 1;
+      int end = fileText.indexOf('\n', at);
+      r.add(fileText.substring(start, end < 0 ? fileText.length() : end));
+    }
+    if (myFixture.getLookup() != null) myFixture.getLookup().hideLookup(true);
+    return r;
+  }
+
+  // Issue 2023 review: the parameters of a source type come from a macro, so the copy counts another arity
+  public void testSourceTypeWithMacroParametersKeepsItsTarget() {
+    List<String> got = targets("-module(m).\n-export_type([zq_t/2, zq_u/0]).\n-define(PAR, ()).\n-define(ARGS, A, B).\n" +
+                               "-type zq_t(?ARGS) :: {?ARGS}.\n-type zq_u() :: [].\n-spec f?PAR -> zq_<caret>.\nf() -> ok.\n", "zq_t");
+    assertEquals(List.of("-type zq_t(?ARGS) :: {?ARGS}."), got);
+  }
+
+  // Issue 2023: a type made by a macro beside a source type of the same name and another arity
+  public void testMadeTypeBesideSourceTypeOfOtherArity() {
+    List<String> got = targets("-module(m).\n-export_type([zq_t/0, zq_t/1]).\n-define(PAR, ()).\n-define(T(N), -type N() :: []).\n" +
+                               "?T(zq_t).\n-type zq_t(X) :: [X].\n-spec f?PAR -> zq_<caret>.\nf() -> ok.\n", "zq_t");
+    Collections.sort(got);
+    assertEquals(List.of("-type zq_t(X) :: [X].", "?T(zq_t)."), got);
+  }
+
   /** The names are kept on the file (strings only) for the auto-popup, which uses them when the copy is one edit old. */
   public void testMadeNamesAreKeptOnTheFile() {
     complete(MADE + "g(_) -> zqh<caret>.\nf(_) -> ok.\n");
@@ -336,6 +372,63 @@ public class ErlangMacroLayerCompletionTest extends ErlangLightPlatformCodeInsig
     assertFalse(got.toString(), got.contains("small_order") || got.contains("big_order"));
   }
 
+  /** #1909: after {@code fun ssl_manager:} only the exports of ssl_manager are offered, not the functions ?TEST makes here. */
+  public void testFunctionMadeByMacroIsNotOfferedAfterFunOfAnotherModule() {
+    myFixture.addFileToProject("c/ssl_manager.erl", "-module(ssl_manager).\n-export([start_link/1, cache/0]).\n" +
+                                                    "start_link(_) -> ok.\ncache() -> ok.\n");
+    List<String> got = complete("-module(m).\n-export([all/0, small_order/0]).\n\n" +
+                                "-define(TEST(Name, Expr), Name() -> Expr).\n\n" +
+                                "?TEST(small_order, ok).\n\n" +
+                                "all() ->\n  small_order(),\n  fun ssl_manager:s<caret>.\n");
+    assertTrue(got.toString(), got.contains("start_link"));
+    assertFalse(got.toString(), got.contains("small_order"));
+  }
+
+  /** #1909: with a fragment macro in the clause, the made functions are still not offered after {@code fun} of another module. */
+  public void testFunctionMadeByMacroIsNotOfferedAfterFunOfAnotherModuleWithFragmentMacro() {
+    myFixture.addFileToProject("c/ssl_manager.erl", "-module(ssl_manager).\n-export([start_link/1, cache/0]).\n" +
+                                                    "start_link(_) -> ok.\ncache() -> ok.\n");
+    List<String> got = complete("-module(m).\n-export([all/0, small_order/0]).\n\n" +
+                                "-define(PAR, ()).\n-define(TEST(Name, Expr), Name() -> Expr).\n\n" +
+                                "?TEST(small_order, ok).\n\nlocal_fn() -> ok.\n\n" +
+                                "all() ->\n  local_fn?PAR,\n  fun ssl_manager:s<caret>.\n");
+    assertFalse(got.toString(), got.contains("small_order"));
+  }
+
+  /** #1909: after {@code fun} and the file's own module name the functions ?TEST makes there are offered, but only the exported ones. */
+  public void testExportedFunctionMadeByMacroIsOfferedAfterFunOfTheOwnModule() {
+    String text = "-module(shop).\n-export([all/0, small_order/0, small_fn/0]).\n\n" +
+                  "-define(TEST(Name, Expr), Name() -> Expr).\n\n" +
+                  "?TEST(small_order, ok).\n?TEST(small_hidden, ok).\n\nsmall_fn() -> ok.\n\n" +
+                  "all() ->\n  small_hidden(),\n  fun shop:s<caret>.\n";
+    PsiFile f = myFixture.addFileToProject("c/shop.erl", text.replace("<caret>", ""));
+    myFixture.configureFromExistingVirtualFile(f.getVirtualFile());
+    myFixture.doHighlighting();
+    myFixture.getEditor().getCaretModel().moveToOffset(text.indexOf("<caret>"));
+    myFixture.complete(CompletionType.BASIC);
+    List<String> got = myFixture.getLookupElementStrings();
+    assertNotNull(got);
+    assertTrue(got.toString(), got.contains("small_order"));
+    assertFalse(got.toString(), got.contains("small_hidden"));
+  }
+
+  /** #1909: with a fragment macro in the clause, after {@code fun} and the own module name the exported made functions are offered. */
+  public void testExportedFunctionMadeByMacroIsOfferedAfterFunOfTheOwnModuleWithFragmentMacro() {
+    String text = "-module(shop).\n-export([all/0, small_order/0, small_fn/0]).\n\n" +
+                  "-define(PAR, ()).\n-define(TEST(Name, Expr), Name() -> Expr).\n\n" +
+                  "?TEST(small_order, ok).\n?TEST(small_hidden, ok).\n\nlocal_fn() -> ok.\nsmall_fn() -> ok.\n\n" +
+                  "all() ->\n  small_hidden(),\n  local_fn?PAR,\n  fun shop:s<caret>.\n";
+    PsiFile f = myFixture.addFileToProject("c/shop.erl", text.replace("<caret>", ""));
+    myFixture.configureFromExistingVirtualFile(f.getVirtualFile());
+    myFixture.doHighlighting();
+    myFixture.getEditor().getCaretModel().moveToOffset(text.indexOf("<caret>"));
+    myFixture.complete(CompletionType.BASIC);
+    List<String> got = myFixture.getLookupElementStrings();
+    assertNotNull(got);
+    assertTrue(got.toString(), got.contains("small_order"));
+    assertFalse(got.toString(), got.contains("small_hidden"));
+  }
+
   /** #1538: after the file's own module name the functions ?TEST makes there are offered, but only the exported ones. */
   public void testExportedFunctionMadeByMacroIsOfferedAfterTheOwnModule() {
     String text = "-module(shop).\n-export([all/0, small_order/0]).\n\n" +
@@ -353,6 +446,70 @@ public class ErlangMacroLayerCompletionTest extends ErlangLightPlatformCodeInsig
     assertFalse(got.toString(), got.contains("hidden_order"));
   }
 
+  /** #1857: after the own module name the exported functions ?TEST makes are offered also when the clause uses a fragment macro. */
+  public void testExportedFunctionMadeByMacroIsOfferedAfterTheOwnModuleWithFragmentMacro() {
+    String text = "-module(shop).\n-export([all/0, small_order/0]).\n\n" +
+                  "-define(PAR, ()).\n-define(TEST(Name, Expr), Name() -> Expr).\n\n" +
+                  "?TEST(small_order, ok).\n?TEST(hidden_order, ok).\n\nlocal_fn() -> ok.\n\n" +
+                  "all() ->\n  hidden_order(),\n  local_fn?PAR,\n  shop:<caret>.\n";
+    PsiFile f = myFixture.addFileToProject("c/shop.erl", text.replace("<caret>", ""));
+    myFixture.configureFromExistingVirtualFile(f.getVirtualFile());
+    myFixture.doHighlighting();
+    myFixture.getEditor().getCaretModel().moveToOffset(text.indexOf("<caret>"));
+    myFixture.complete(CompletionType.BASIC);
+    List<String> got = myFixture.getLookupElementStrings();
+    assertNotNull(got);
+    assertTrue(got.toString(), got.contains("all"));
+    assertTrue(got.toString(), got.contains("small_order"));
+    assertFalse(got.toString(), got.contains("hidden_order"));
+  }
+
+  /** #1857: with a fragment macro in the clause, the made functions are still not offered after another module. */
+  public void testFunctionMadeByMacroIsNotOfferedAfterAnotherModuleWithFragmentMacro() {
+    myFixture.addFileToProject("c/ssl_manager.erl", "-module(ssl_manager).\n-export([start_link/1, cache/0]).\n" +
+                                                    "start_link(_) -> ok.\ncache() -> ok.\n");
+    List<String> got = complete("-module(m).\n-export([all/0, small_order/0]).\n\n" +
+                                "-define(PAR, ()).\n-define(TEST(Name, Expr), Name() -> Expr).\n\n" +
+                                "?TEST(small_order, ok).\n\nlocal_fn() -> ok.\n\n" +
+                                "all() ->\n  local_fn?PAR,\n  ssl_manager:<caret>.\n");
+    assertTrue(got.toString(), got.containsAll(List.of("cache", "start_link")));
+    assertFalse(got.toString(), got.contains("small_order"));
+  }
+
+  /** #1857: with a fragment macro and a prefix after the own module name, the exported made function is offered once. */
+  public void testExportedFunctionMadeByMacroIsOfferedOnceAfterTheOwnModuleWithFragmentMacroAndPrefix() {
+    String text = "-module(shop).\n-export([all/0, small_order/0, small_fn/0]).\n\n" +
+                  "-define(PAR, ()).\n-define(TEST(Name, Expr), Name() -> Expr).\n\n" +
+                  "?TEST(small_order, ok).\n\nsmall_fn() -> ok.\n\n" +
+                  "all() ->\n  small_fn?PAR,\n  shop:sm<caret>.\n";
+    PsiFile f = myFixture.addFileToProject("c/shop.erl", text.replace("<caret>", ""));
+    myFixture.configureFromExistingVirtualFile(f.getVirtualFile());
+    myFixture.doHighlighting();
+    myFixture.getEditor().getCaretModel().moveToOffset(text.indexOf("<caret>"));
+    myFixture.complete(CompletionType.BASIC);
+    List<String> got = myFixture.getLookupElementStrings();
+    assertNotNull(got);
+    assertEquals(got.toString(), List.of("small_fn", "small_order"), got.stream().sorted().toList());
+  }
+
+  /** #1850: after ?MODULE the functions ?TEST makes in the file are offered as after its own name, only the exported ones, once. */
+  public void testExportedFunctionMadeByMacroIsOfferedAfterModuleMacro() {
+    String text = "-module(shop).\n-export([all/0, small_order/0]).\n\n" +
+                  "-define(TEST(Name, Expr), Name() -> Expr).\n\n" +
+                  "?TEST(small_order, ok).\n?TEST(hidden_order, ok).\n\n" +
+                  "all() ->\n  hidden_order(),\n  ?MODULE:<caret>.\n";
+    PsiFile f = myFixture.addFileToProject("c/shop.erl", text.replace("<caret>", ""));
+    myFixture.configureFromExistingVirtualFile(f.getVirtualFile());
+    myFixture.doHighlighting();
+    myFixture.getEditor().getCaretModel().moveToOffset(text.indexOf("<caret>"));
+    myFixture.complete(CompletionType.BASIC);
+    List<String> got = myFixture.getLookupElementStrings();
+    assertNotNull(got);
+    assertEquals(got.toString(), 1, Collections.frequency(got, "small_order"));
+    assertTrue(got.toString(), got.contains("all"));
+    assertFalse(got.toString(), got.contains("hidden_order"));
+  }
+
   /** #1538: after a variable qualifier the file's functions are offered, and the functions ?TEST makes there with them. */
   public void testFunctionMadeByMacroIsOfferedAfterAVariableQualifier() {
     List<String> got = complete("-module(m).\n-export([all/0, small_order/0]).\n\n" +
@@ -360,6 +517,24 @@ public class ErlangMacroLayerCompletionTest extends ErlangLightPlatformCodeInsig
                                 "?TEST(small_order, ok).\nlocal_fn() -> ok.\n\n" +
                                 "all() ->\n  local_fn(),\n  Mod = m,\n  Mod:<caret>.\n");
     assertTrue(got.toString(), got.containsAll(List.of("local_fn", "small_order")));
+  }
+
+  /** #1856: after a variable qualifier and a prefix that only the made function matches, the made function is offered. */
+  public void testFunctionMadeByMacroIsOfferedAfterAVariableQualifierWithAPrefix() {
+    List<String> got = complete("-module(m).\n-export([all/0, small_order/0]).\n\n" +
+                                "-define(TEST(Name, Expr), Name() -> Expr).\n\n" +
+                                "?TEST(small_order, ok).\nlocal_fn() -> ok.\n\n" +
+                                "all() ->\n  local_fn(),\n  Mod = m,\n  Mod:sma<caret>.\n");
+    assertTrue(got.toString(), got.contains("small_order"));
+  }
+
+  /** #1856: after a qualifier that is another expression and a prefix that only the made function matches, it is offered once. */
+  public void testFunctionMadeByMacroIsOfferedAfterAnExpressionQualifierWithAPrefix() {
+    List<String> got = complete("-module(m).\n-export([all/0, small_order/0]).\n\n" +
+                                "-define(TEST(Name, Expr), Name() -> Expr).\n\n" +
+                                "?TEST(small_order, ok).\nlocal_fn() -> m.\n\n" +
+                                "all() ->\n  (local_fn()):sma<caret>.\n");
+    assertEquals(got.toString(), 1, Collections.frequency(got, "small_order"));
   }
 
   /** #1537: after {@code ssl_manager:} the functions of ssl_manager are offered, not the small_order/0 that ?DEF makes here. */
@@ -378,5 +553,82 @@ public class ErlangMacroLayerCompletionTest extends ErlangLightPlatformCodeInsig
                                 "-define(DEF(Name), Name() -> ok).\n?DEF(small_order).\nstart() -> ok.\n");
     assertTrue(got.toString(), got.contains("start_link"));
     assertFalse(got.toString(), got.contains("small_order"));
+  }
+
+
+  /** The caret right after the closing parenthesis of a macro use: its place in the copy is right after the expansion. */
+  public void testAfterTheClosingParenthesisOfAMacroUse() {
+    int taken0 = takenOver();
+    List<String> got = complete(HEAD + "f(Abc1, Abc2) ->\n  foo?PAR,\n  X1 = ?ID(Abc1)<caret>,\n  X1.\n");
+    assertTrue(got.toString(), got.containsAll(List.of("Abc1", "Abc2")));
+    assertEquals("through the copy", taken0 + 1, takenOver());
+  }
+
+  /** A variable that a macro binds, in a form with a syntax error after the caret: the main tree's position is whole. */
+  public void testVariableBoundThroughAMacroWithASyntaxErrorAfterTheCaret() {
+    check("variable bound by ?BIND(Xyz), error after the caret", MADE + "f(_) -> ?BIND(Xyz), Xy<caret>, ).\ng(_) -> ok.\n",
+          WRITTEN + "f(_) -> Xyz = 1, Xy<caret>, ).\ng(_) -> ok.\n", "Xyz");
+  }
+
+  /** A type in a spec that the main tree loses: the file's type and the type a macro makes, with their real targets. */
+  public void testTypeInASpecWithAMacro() {
+    String head = "-module(m).\n-export([f/0]).\n-define(PAR, ()).\n-define(T(N), -type N() :: integer()).\n-type zq_own() :: atom().\n";
+    check("type in a spec", head + "?T(zq_made).\n-spec f?PAR -> zq_<caret>.\nf() -> ok.\n",
+          head + "-type zq_made() :: integer().\n-spec f() -> zq_<caret>.\nf() -> ok.\n", "zq_own", "zq_made");
+    String text = head + "?T(zq_made).\n-spec f?PAR -> zq_<caret>.\nf() -> ok.\n";
+    PsiFile f = myFixture.addFileToProject("c/types.erl", text.replace("<caret>", "").replace("-module(m).", "-module(types)."));
+    myFixture.configureFromExistingVirtualFile(f.getVirtualFile());
+    myFixture.doHighlighting();
+    myFixture.getEditor().getCaretModel().moveToOffset(text.indexOf("<caret>") + "types".length() - 1);
+    Map<String, PsiElement> targets = new HashMap<>();
+    for (LookupElement e : myFixture.complete(CompletionType.BASIC)) targets.put(e.getLookupString(), e.getPsiElement());
+    PsiElement own = targets.get("zq_own"), made = targets.get("zq_made");
+    assertTrue(String.valueOf(own), own instanceof org.intellij.erlang.psi.ErlangTypeDefinition);
+    assertEquals("-type zq_own() :: atom().", own.getText());
+    assertSame(f, own.getContainingFile());
+    assertNotNull(made);
+    assertEquals("the name in ?T(zq_made)", "zq_made", made.getText());
+    assertSame(f, made.getContainingFile());
+    assertEquals(text.indexOf("?T(zq_made)") + "types".length() - 1 + 3, made.getTextRange().getStartOffset());
+  }
+
+  /** The fields of records that macros make, with a default, a type, none, and a record without fields. */
+  public void testFieldsOfRecordsMadeByAMacro() {
+    String head = "-module(m).\n-export([f/1]).\n";
+    check("fields of ?R2", head + "-define(R2, -record(mr2, {a1 = 1, a2 :: integer(), a3})).\n-define(R3, -record(mr3, {})).\n" +
+                           "?R2.\n?R3.\nf(X) -> X#mr2{a<caret>}.\n",
+          head + "-record(mr2, {a1 = 1, a2 :: integer(), a3}).\n-record(mr3, {}).\nf(X) -> X#mr2{a<caret>}.\n", "a1", "a2", "a3");
+    complete(head + "-define(R2, -record(mr2, {a1 = 1, a2 :: integer(), a3})).\n-define(R3, -record(mr3, {})).\n" +
+             "?R2.\n?R3.\nf(X) -> X#mr2{a<caret>}.\n");
+    ErlangMacroLayerCompletionContributor.Made made = myFixture.getFile().getUserData(ErlangMacroLayerCompletionContributor.MADE_NAMES);
+    assertNotNull(made);
+    assertEquals(Set.of("mr2", "mr3"), made.records().keySet());
+    assertEquals(List.of("a1", "a2", "a3"), made.fields().get("mr2"));
+    assertEquals(List.of(), made.fields().get("mr3"));
+  }
+
+  /**
+   * A completion that replaces a selection: the platform's copy is not the real text with an insertion at the caret, so
+   * the layer does not parse its copy and leaves the completion to the main tree. A selection shorter and longer than
+   * the dummy identifier.
+   */
+  public void testCompletionThatReplacesASelectionIsLeftToTheMainTree() {
+    for (String selected : List.of("xyz", "xyzxyzxyzxyzxyzxyzxyzxyz")) {
+      String text = HEAD + "f(Abc1, Abc2) ->\n  foo?PAR,\n  X1 = Ab" + selected + ",\n  X1.\n";
+      String module = "sel" + (myN++);
+      PsiFile f = myFixture.addFileToProject("c/" + module + ".erl", text.replace("-module(m).", "-module(" + module + ")."));
+      myFixture.configureFromExistingVirtualFile(f.getVirtualFile());
+      myFixture.doHighlighting();
+      int start = text.indexOf("Ab" + selected) + 2 + module.length() - 1;
+      myFixture.getEditor().getCaretModel().moveToOffset(start + selected.length());
+      myFixture.getEditor().getCaretModel().getPrimaryCaret().setSelection(start, start + selected.length());
+      ErlangMacroLayerLog.reset();
+      int taken0 = takenOver();
+      myFixture.complete(CompletionType.BASIC);
+      if (myFixture.getLookup() != null) myFixture.getLookup().hideLookup(true);
+      assertEquals(selected, taken0, takenOver());
+      assertEquals(selected, List.of("skip:no-dummy"), ErlangMacroLayerLog.events().stream()
+        .filter(e -> e.kind().equals("COMPLETION")).map(ErlangMacroLayerLog.Event::reason).toList());
+    }
   }
 }

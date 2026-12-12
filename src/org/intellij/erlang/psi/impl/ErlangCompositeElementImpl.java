@@ -20,21 +20,54 @@ import com.intellij.extapi.psi.ASTWrapperPsiElement;
 import com.intellij.lang.ASTNode;
 import com.intellij.navigation.ItemPresentation;
 import com.intellij.psi.PsiElement;
+import com.intellij.psi.PsiInvalidElementAccessException;
 import com.intellij.psi.PsiReference;
 import com.intellij.psi.ResolveState;
+import com.intellij.psi.impl.PsiManagerEx;
 import com.intellij.psi.scope.PsiScopeProcessor;
 import com.intellij.usageView.UsageViewUtil;
 import org.intellij.erlang.macrolayer.ErlangMacroLayerHosts;
 import org.intellij.erlang.macrolayer.ErlangMacroLayerTokenReference;
 import org.intellij.erlang.psi.ErlangCompositeElement;
+import org.intellij.erlang.psi.ErlangFakeBinaryExpression;
+import org.intellij.erlang.psi.ErlangReceiveExpression;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 import javax.swing.*;
+import java.util.ArrayList;
+import java.util.List;
 
 public class ErlangCompositeElementImpl extends ASTWrapperPsiElement implements ErlangCompositeElement {
+  private volatile PsiManagerEx myManager;
+
   public ErlangCompositeElementImpl(ASTNode node) {
     super(node);
+  }
+
+  /**
+   * The manager of an element never changes, so it is remembered. The inherited method walks up every ancestor on each
+   * call, and an operator chain such as {@code 1 + 1 + ... + 1} is as deep as it is long: asking it (or the project) for
+   * every element of the chain made highlighting quadratic. The walk stops at the first ancestor that knows its manager
+   * and tells it to the elements it passed.
+   */
+  @Override
+  public PsiManagerEx getManager() {
+    PsiManagerEx manager = myManager;
+    if (manager != null) return manager;
+    List<ErlangCompositeElementImpl> path = new ArrayList<>();
+    PsiElement element = this;
+    while (element instanceof ErlangCompositeElementImpl composite && composite.myManager == null) {
+      path.add(composite);
+      element = composite.getParent();
+    }
+    if (element == null) throw new PsiInvalidElementAccessException(this);
+    manager = (PsiManagerEx) element.getManager();
+    if (manager == null) return null;
+    for (ErlangCompositeElementImpl composite : path) {
+      composite.myManager = manager;
+    }
+    return manager;
   }
 
   @Override
@@ -60,6 +93,12 @@ public class ErlangCompositeElementImpl extends ASTWrapperPsiElement implements 
   }
 
   static boolean processDeclarations(@NotNull PsiElement element, @NotNull PsiScopeProcessor processor, @NotNull ResolveState state, PsiElement lastParent, @NotNull PsiElement place) {
+    // the right side of a match is evaluated first, so the left side sees the variables that the right side binds
+    if (processor instanceof ErlangVarProcessor && lastParent != null && element instanceof ErlangFakeBinaryExpression match && ErlangVarProcessor.isEvaluatedMatch(match)
+        && match.getLeft() == lastParent && match.getRight() != null
+        && !ErlangPsiImplUtil.processDeclarationRecursive(match.getRight(), processor, state, true)) return false;
+    // a place inside a receive sees none of the variables of its other clauses, so the walk skips them
+    if (processor instanceof ErlangVarProcessor && lastParent != null && element instanceof ErlangReceiveExpression) return processor.execute(element, state);
     return processor.execute(element, state) && ResolveUtil.processChildren(element, processor, state, lastParent, place);
   }
 

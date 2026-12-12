@@ -1,6 +1,8 @@
 package org.intellij.erlang.macrolayer;
 
 import com.intellij.codeInsight.TargetElementUtil;
+import com.intellij.refactoring.rename.inplace.MemberInplaceRenameHandler;
+import com.intellij.testFramework.fixtures.CodeInsightTestUtil;
 import com.intellij.codeInsight.template.impl.TemplateManagerImpl;
 import com.intellij.codeInsight.template.impl.TemplateState;
 import com.intellij.openapi.actionSystem.CommonDataKeys;
@@ -38,7 +40,7 @@ import static org.intellij.erlang.macrolayer.LayerTestSupport.*;
  * refusal that changes nothing.
  */
 public class ErlangMacroLayerRename6Test extends ErlangLightPlatformCodeInsightFixtureTestCase {
-  private final Map<String, PsiFile> myFiles = new LinkedHashMap<>();
+  private Map<String, PsiFile> myFiles = new LinkedHashMap<>();
   private final Map<String, String> myOriginal = new LinkedHashMap<>();
 
   @Override
@@ -313,6 +315,27 @@ public class ErlangMacroLayerRename6Test extends ErlangLightPlatformCodeInsightF
       String type = inBackground(() -> UsageViewUtil.getType(s.findElementAt(at)));
       System.out.println("LAYER-R6 type of " + c[0] + ": " + type);
       assertEquals(c[0], c[1], type);
+    }
+  }
+
+  /**
+   * #1819: the Rename action in place at the argument of ?TWO(two) (which makes two/0 and calls two/1) and at the plain
+   * clause two(_), with no copy built on the UI thread: both functions are renamed, the export and the call too.
+   */
+  public void testInplaceRenameOfAFunctionCalledByAMacroArgumentThatMakesAnotherArity() throws Exception {
+    for (String[] at : new String[][]{{"?TWO(two)", "6"}, {"two(_) -> ok.", "0"}}) {
+      myFiles.clear();
+      myOriginal.clear();
+      String name = "two" + (at[1].equals("6") ? "a" : "b") + ".erl";
+      String text = read(Paths.get("testData/macroLayer/nav", "two.erl")).replace("-module(two)", "-module(" + name.replace(".erl", "") + ")");
+      addFile(name, text);
+      highlightAll();
+      Editor editor = caretAt(name, at[0]);
+      editor.getCaretModel().moveToOffset(editor.getCaretModel().getOffset() + Integer.parseInt(at[1]));
+      CodeInsightTestUtil.doInlineRename(new MemberInplaceRenameHandler(), "three", myFixture);
+      PsiDocumentManager.getInstance(getProject()).commitAllDocuments();
+      assertTexts(name, "-export([two/0", "-export([three/0", name, "?TWO(two).", "?TWO(three).",
+                  name, "two(_) -> ok.", "three(_) -> ok.", name, "go() -> two().", "go() -> three().");
     }
   }
 }

@@ -20,6 +20,7 @@ import com.intellij.psi.stubs.StubElement;
 import com.intellij.psi.stubs.StubInputStream;
 import com.intellij.psi.stubs.StubOutputStream;
 import com.intellij.util.ArrayFactory;
+import org.intellij.erlang.macrolayer.ErlangMacroLayer;
 import org.intellij.erlang.psi.ErlangFunction;
 import org.intellij.erlang.psi.impl.ErlangFunctionImpl;
 import org.intellij.erlang.stubs.ErlangFunctionStub;
@@ -43,7 +44,8 @@ public class ErlangFunctionStubElementType extends ErlangNamedStubElementType<Er
 
   @Override
   public @NotNull ErlangFunctionStub createStub(@NotNull ErlangFunction psi, StubElement parentStub) {
-    return new ErlangFunctionStub(parentStub, this, psi.getName(), psi.getArity(), psi.isExported());
+    return new ErlangFunctionStub(parentStub, this, psi.getName(), psi.getArity(), psi.isExported(),
+                                  ErlangMacroLayer.continuesASplitForm(psi));
   }
 
   @Override
@@ -51,11 +53,13 @@ public class ErlangFunctionStubElementType extends ErlangNamedStubElementType<Er
     dataStream.writeName(stub.getName());
     dataStream.writeInt(stub.getArity());
     dataStream.writeBoolean(stub.isExported());
+    dataStream.writeBoolean(stub.continuesASplitForm());
   }
 
   @NotNull
   @Override
   public ErlangFunctionStub deserialize(@NotNull StubInputStream dataStream, StubElement parentStub) throws IOException {
-    return new ErlangFunctionStub(parentStub, this, dataStream.readName(), dataStream.readInt(), dataStream.readBoolean());
+    return new ErlangFunctionStub(parentStub, this, dataStream.readName(), dataStream.readInt(), dataStream.readBoolean(),
+                                  dataStream.readBoolean());
   }
 }

@@ -72,6 +72,7 @@ import org.intellij.erlang.parser.ErlangParserUtil;
 import org.intellij.erlang.psi.*;
 import org.intellij.erlang.rebar.util.RebarConfigUtil;
 import org.intellij.erlang.roots.ErlangIncludeDirectoryUtil;
+import org.intellij.erlang.runconfig.ErlangRunningState;
 import org.intellij.erlang.sdk.ErlangSdkRelease;
 import org.intellij.erlang.sdk.ErlangSdkType;
 import org.intellij.erlang.sdk.ErlangSystemUtil;
@@ -89,9 +90,11 @@ import java.util.regex.Pattern;
 import static com.intellij.patterns.PlatformPatterns.psiElement;
 
 public class ErlangPsiImplUtil {
-  public static final Set<String> KNOWN_MACROS = Set.of("MODULE", "MODULE_STRING", "FILE", "LINE", "MACHINE", "FUNCTION_NAME", "FUNCTION_ARITY", "OTP_RELEASE");
+  public static final Set<String> KNOWN_MACROS = Set.of("MODULE", "MODULE_STRING", "FILE", "LINE", "MACHINE", "BEAM", "FUNCTION_NAME", "FUNCTION_ARITY", "OTP_RELEASE");
+  // ?BEAM is left out: offering it would change the completion that the macro layer off tests compare with master
+  private static final Set<String> COMPLETION_MACROS = Set.of("MODULE", "MODULE_STRING", "FILE", "LINE", "MACHINE", "FUNCTION_NAME", "FUNCTION_ARITY", "OTP_RELEASE");
   private static final Set<String> PREDEFINED_MACROS_WITHOUT_PARAMETERS = Set.of(
-    "MODULE", "MODULE_STRING", "FILE", "LINE", "MACHINE", "FUNCTION_NAME", "FUNCTION_ARITY", "OTP_RELEASE");
+    "MODULE", "MODULE_STRING", "FILE", "LINE", "MACHINE", "BEAM", "FUNCTION_NAME", "FUNCTION_ARITY", "OTP_RELEASE");
   public static final Set<String> BUILT_IN_TYPES = Set.of(
     "any", "arity", "atom", "binary", "bitstring", "boolean", "byte", "char", "dynamic", "float", "function",
     "identifier", "integer", "iodata", "iolist", "list", "map", "maybe_improper_list", "mfa", "module", "neg_integer",
@@ -99,11 +102,20 @@ public class ErlangPsiImplUtil {
     "nonempty_improper_list", "nonempty_list", "nonempty_maybe_improper_list", "nonempty_string", "number", "pid",
     "port", "pos_integer", "reference", "string", "term", "timeout", "tuple"
   );
-  private static final Set<String> BUILT_IN_TYPES_WITHOUT_ZERO_ARITY = Set.of("nonempty_improper_list");
+  // the built-in types that are not only of arity 0, see erl_internal:is_type/2
+  private static final Map<String, List<Integer>> BUILT_IN_TYPE_ARITIES = Map.of(
+    "list", List.of(0, 1), "maybe_improper_list", List.of(0, 2), "nonempty_improper_list", List.of(2),
+    "nonempty_list", List.of(0, 1), "nonempty_maybe_improper_list", List.of(0, 2)
+  );
   public static final Key<LanguageConsoleImpl> ERLANG_CONSOLE = Key.create("ERLANG_CONSOLE");
 
   @NotNull
   private static final Pattern ATOM_PATTERN = Pattern.compile("[a-z][a-zA-Z_@0-9]*");
+  // erl_scan reserved words; maybe and else are reserved from OTP 25, quoting them is valid on every release
+  private static final Set<String> RESERVED_WORDS = Set.of(
+    "after", "and", "andalso", "band", "begin", "bnot", "bor", "bsl", "bsr", "bxor", "case", "catch", "cond", "div",
+    "else", "end", "fun", "if", "let", "maybe", "not", "of", "or", "orelse", "receive", "rem", "try", "when", "xor"
+  );
   private static final Pattern DECIMAL_WITH_SEPARATORS = Pattern.compile("[0-9]+(_[0-9]+)*");
   @NotNull
   private static final Pattern QUOTED_ATOM_NAME = Pattern.compile("(\\\\\\^.|\\\\.|[^'])*"); //see https://github.com/rvirding/leex/blob/master/examples/erlang_scan.xrl
@@ -142,6 +154,8 @@ public class ErlangPsiImplUtil {
 
       @Override
       public boolean isReferenceTo(@NotNull PsiElement element) {
+        // an atom in a -define body names the type that the macro's uses make of it: ?N() with -define(N, foo) (#1990)
+        if (element instanceof ErlangTypeDefinition) return ErlangMacroLayer.isReferenceThroughMacroUses(this, element);
         // the name of a typed record field (#933) is a record field, not a plain atom
         return element instanceof ErlangQAtom && !isTypedRecordFieldName((ErlangQAtom) element) &&
                standaloneAtom(o) && Objects.equals(element.getText(), getElement().getText());
@@ -452,8 +466,22 @@ public class ErlangPsiImplUtil {
     }
     ErlangQAtom moduleAtom = moduleReference == null ? null : moduleReference.getQAtom();
     ErlangQAtom nameAtom = o.getQAtom();
+    List<ErlangExpression> arguments = o.getArgumentList().getExpressionList();
+    // foo() in -type t() :: ?LIST(foo()). is parsed as a call, but erlc expands it into a type: a use of the type foo/0
+    if (nameAtom.getMacros() == null && inMacroArgumentOfType(o)) {
+      boolean uncertain = ContainerUtil.exists(arguments, a -> PsiTreeUtil.findChildOfType(a, ErlangMacros.class, false) != null);
+      return getModuleReference(o, nameAtom, arguments.size(), uncertain);
+    }
 
-    return new ErlangFunctionReferenceImpl(o, nameAtom, moduleAtom, o.getArgumentList().getExpressionList().size());
+    return new ErlangFunctionReferenceImpl(o, nameAtom, moduleAtom, arguments.size());
+  }
+
+  /** The element lies, through expressions only, in the argument list of a macro use that stands in a type. */
+  private static boolean inMacroArgumentOfType(@NotNull PsiElement o) {
+    for (PsiElement e = o.getParent(); e instanceof ErlangExpression || e instanceof ErlangArgumentList; e = e.getParent()) {
+      if (e instanceof ErlangArgumentList && e.getParent() instanceof ErlangIntType) return true;
+    }
+    return false;
   }
 
   @Nullable
@@ -471,8 +499,14 @@ public class ErlangPsiImplUtil {
   }
 
   static boolean isModule(@Nullable ErlangModuleRef moduleReference) {
-    if (moduleReference == null) return false;
-    return moduleReference.getQAtom().getText().equals("?MODULE");
+    return moduleReference != null && isModuleMacro(moduleReference.getQAtom());
+  }
+
+  /** {@code ?MODULE} or its quoted spelling {@code ?'MODULE'}, which epp also expands to the module name. */
+  private static boolean isModuleMacro(@NotNull ErlangQAtom atom) {
+    ErlangMacros macros = atom.getMacros();
+    ErlangMacrosName name = macros != null ? macros.getMacrosName() : null;
+    return name != null && "MODULE".equals(StringUtil.unquoteString(name.getText(), '\''));
   }
 
   @NotNull
@@ -636,13 +670,14 @@ public class ErlangPsiImplUtil {
    * Check whether expression is used in a binary expression after the colon, like <<_:Var>>
    */
   public static boolean isBinaryWidthExpression(PsiElement psiElement) {
-    ErlangMaxExpression maxParent = PsiTreeUtil.getParentOfType(psiElement, ErlangMaxExpression.class);
-    if (maxParent == null) return false;
-
-    PsiElement prevSib = PsiTreeUtil.getPrevSiblingOfType(maxParent, PsiElement.class);
-    if (prevSib == null) return false;
-
-    return prevSib.textMatches(":");
+    // the size of a segment is everything after its ':', as in <<X:N>> or <<X:(N*8)>>,
+    // except variables under a construct inside the size that can bind them, like a comprehension or a fun
+    ErlangBinElement element = PsiTreeUtil.getParentOfType(psiElement, ErlangBinElement.class, true,
+      ErlangListComprehension.class, ErlangFunExpression.class, ErlangCrClause.class, ErlangTryClause.class,
+      ErlangClauseBody.class, ErlangBeginEndExpression.class, ErlangTryExpression.class, ErlangMaybeExpression.class,
+      ErlangAssignmentExpression.class, ErlangMaybeMatchExpression.class);
+    PsiElement colon = element != null ? element.getColon() : null;
+    return colon != null && psiElement.getTextOffset() > colon.getTextOffset();
   }
 
   public static boolean inLeftPartOfAssignment(@NotNull PsiElement psiElement) {
@@ -681,7 +716,7 @@ public class ErlangPsiImplUtil {
 
       ErlangSdkRelease release = ErlangSdkType.getRelease(containingFile);
       if (moduleAtom != null) {
-        String moduleName = getName(moduleAtom);
+        String moduleName = getQualifierModuleName(moduleAtom);
         functions.addAll(getExternalFunctionForCompletion(containingFile.getProject(), moduleName));
 
         if (release == null || release.needBifCompletion(moduleName)) {
@@ -847,7 +882,7 @@ public class ErlangPsiImplUtil {
         concat,
         md -> LookupElementBuilder.create(md).withIcon(ErlangIcons.MACROS));
       List<LookupElement> stdMacros = new SmartList<>();
-      for (String m : KNOWN_MACROS) {
+      for (String m : COMPLETION_MACROS) {
         stdMacros.add(LookupElementBuilder.create(m).withIcon(ErlangIcons.MACROS));
       }
       return ContainerUtil.concat(fromFile, stdMacros);
@@ -909,22 +944,19 @@ public class ErlangPsiImplUtil {
       List<ErlangTypeDefinition> types = ContainerUtil.concat(erlangFile.getTypes(), getErlangTypeFromIncludes(erlangFile, true, "", -1));
       if (exportedOnly) {
         Set<String> exportedTypes = getExportedTypeSignatures(erlangFile);
-        types = ContainerUtil.filter(types, t -> exportedTypes.contains(t.getName() + "/" + getArity(t)));
+        types = ContainerUtil.filter(types, t -> exportedTypes.contains(getExportTypeSignature(t)));
       }
 
-      final ParenthesesInsertHandler<LookupElement> handler = new ParenthesesInsertHandler<>() {
-        @Override
-        protected boolean placeCaretInsideParentheses(InsertionContext context, LookupElement item) {
-          return BUILT_IN_TYPES_WITHOUT_ZERO_ARITY.contains(item.getLookupString());
-        }
-      };
-
       Set<String> typeNames = ContainerUtil.map2Set(types, t -> t.getName() + "/" + getArity(t));
-      List<String> builtInTypeNames = ContainerUtil.filter(BUILT_IN_TYPES, s ->
-        !typeNames.contains(s + "/" + (BUILT_IN_TYPES_WITHOUT_ZERO_ARITY.contains(s) ? 2 : 0)));
-      List<LookupElement> builtInTypes = addBuiltInTypes ? ContainerUtil.map(builtInTypeNames, s -> PrioritizedLookupElement.withPriority(
-        LookupElementBuilder.create(s).withIcon(ErlangIcons.TYPE).withInsertHandler(handler),
-        ErlangCompletionContributor.TYPE_PRIORITY)) : ContainerUtil.emptyList();
+      List<LookupElement> builtInTypes = new ArrayList<>();
+      for (String s : addBuiltInTypes ? BUILT_IN_TYPES : Set.<String>of()) {
+        List<Integer> arities = ContainerUtil.filter(BUILT_IN_TYPE_ARITIES.getOrDefault(s, List.of(0)), a -> !typeNames.contains(s + "/" + a));
+        if (arities.isEmpty()) continue;
+        builtInTypes.add(PrioritizedLookupElement.withPriority(
+          LookupElementBuilder.create(s).withIcon(ErlangIcons.TYPE).withTailText("/" + StringUtil.join(arities, ","))
+            .withInsertHandler(ParenthesesInsertHandler.getInstance(!arities.contains(0))),
+          ErlangCompletionContributor.TYPE_PRIORITY));
+      }
 
       List<LookupElement> foundedTypes = ContainerUtil.map(
         types,
@@ -947,11 +979,17 @@ public class ErlangPsiImplUtil {
         ErlangExportTypes exportTypes = exportTypeAttribute != null ? exportTypeAttribute.getExportTypes() : null;
         if (exportTypes == null) continue;
         for (ErlangExportType exportType : exportTypes.getExportTypeList()) {
-          result.add(getName(exportType.getQAtom()) + "/" + getArity(exportType.getInteger()));
+          result.add(ErlangRunningState.atomName(getName(exportType.getQAtom())) + "/" + getArity(exportType.getInteger()));
         }
       }
     }
     return result;
+  }
+
+  /** The name/arity of a type as {@link #getExportedTypeSignatures} has it: the atom name with its escapes decoded. */
+  @NotNull
+  public static String getExportTypeSignature(@NotNull ErlangTypeDefinition o) {
+    return ErlangRunningState.atomName(o.getName()) + "/" + getArity(o);
   }
 
   public static int getArity(@NotNull ErlangTypeDefinition o) {
@@ -1033,6 +1071,16 @@ public class ErlangPsiImplUtil {
   @NotNull
   public static String getName(@NotNull ErlangQAtom o) {
     return getNameIdentifier(o).getText();
+  }
+
+  /** The module that the qualifier of {@code module:} names: {@code ?MODULE} is the module of its own file. */
+  @NotNull
+  public static String getQualifierModuleName(@NotNull ErlangQAtom moduleAtom) {
+    if (isModuleMacro(moduleAtom)) {
+      ErlangModule module = moduleAtom.getContainingFile() instanceof ErlangFile file ? file.getModule() : null;
+      if (module != null) return module.getName();
+    }
+    return getName(moduleAtom);
   }
 
   @NotNull
@@ -1241,7 +1289,25 @@ public class ErlangPsiImplUtil {
 
   @SuppressWarnings("UnusedParameters")
   public static boolean processDeclarations(@NotNull ErlangListComprehension o, @NotNull PsiScopeProcessor processor, @NotNull ResolveState state, PsiElement lastParent, @NotNull PsiElement place) {
-    return processDeclarationRecursive(o, processor, state);
+    if (lastParent == null) return processDeclarationRecursive(o, processor, state);
+    // the qualifiers nearest to the place first: a qualifier sees the earlier ones, the template sees all of them, the last one first
+    // a filter is a bare expression, not an ErlangLcExpression, so the qualifiers are all the elements after '||'
+    List<ErlangCompositeElement> qualifiers = new SmartList<>();
+    boolean afterBars = false;
+    for (PsiElement child = o.getFirstChild(); child != null; child = child.getNextSibling()) {
+      if (child.getNode().getElementType() == ErlangTypes.ERL_OR_OR) afterBars = true;
+      else if (afterBars && child instanceof ErlangCompositeElement qualifier) qualifiers.add(qualifier);
+    }
+    int index = qualifiers.indexOf(lastParent);
+    if (index >= 0 && qualifiers.get(index) instanceof ErlangLcExpression generator) {
+      ErlangArgumentDefinition pattern = generator.getArgumentDefinition();
+      if (pattern != null && PsiTreeUtil.isAncestor(pattern, place, false) && !processDeclarationRecursive(pattern, processor, state)) return false;
+    }
+    for (int i = (index >= 0 ? index : qualifiers.size()) - 1; i >= 0; i--) {
+      if (!processDeclarationRecursive(qualifiers.get(i), processor, state)) return false;
+    }
+    // the earlier part of the template or the qualifier is already walked and its later part comes later than the place, so go on to the outer scopes
+    return true;
   }
 
   @SuppressWarnings("UnusedParameters")
@@ -1256,8 +1322,14 @@ public class ErlangPsiImplUtil {
     List<ErlangCrClause> crClauseList = o.getCrClauseList();
     boolean result = true;
     for (ErlangCrClause c : crClauseList) {
+      // the earlier part of the clause that holds the place is already walked; the rest of it comes later than the place
+      if (c == lastParent) continue;
       ErlangClauseBody clauseBody = c.getClauseBody();
-      if (clauseBody != null) result &= processDeclarationRecursive(clauseBody, processor, state);
+      boolean found = clauseBody != null && !processDeclarationRecursive(clauseBody, processor, state);
+      // a case met as an earlier sibling also exports the variables bound in its clause patterns
+      ErlangArgumentDefinition pattern = c.getArgumentDefinition();
+      if (!found && lastParent == null && pattern != null) found = !processDeclarationRecursive(pattern, processor, state);
+      result &= !found;
     }
     return result;
   }
@@ -1271,7 +1343,7 @@ public class ErlangPsiImplUtil {
     return processDeclarationRecursive(o, processor, state, false);
   }
 
-  private static boolean processDeclarationRecursive(ErlangCompositeElement o, @NotNull PsiScopeProcessor processor, @NotNull ResolveState state, boolean skipFunExpressions) {
+  static boolean processDeclarationRecursive(ErlangCompositeElement o, @NotNull PsiScopeProcessor processor, @NotNull ResolveState state, boolean skipFunExpressions) {
     Queue<ErlangCompositeElement> queue = new LinkedList<>();
     queue.add(o);
     while (!queue.isEmpty()) {
@@ -1288,7 +1360,7 @@ public class ErlangPsiImplUtil {
   }
 
   @NotNull
-  static Collection<ErlangFile> getIncludedFiles(@NotNull ErlangFile file) {
+  public static Collection<ErlangFile> getIncludedFiles(@NotNull ErlangFile file) {
     Set<ErlangFile> includedFiles = new LinkedHashSet<>();
     addIncludedFiles(file, includedFiles);
     return includedFiles;
@@ -1351,15 +1423,15 @@ public class ErlangPsiImplUtil {
     if (relativeToDirectParent != null) return new SmartList<>(relativeToDirectParent);
     //relative to direct parent include file was not found
     //let's search in include directories
-    if (containingVirtualFile != null) {
-      Module module = ModuleUtilCore.findModuleForFile(containingVirtualFile, project);
-      for (VirtualFile includeDir : ErlangIncludeDirectoryUtil.getIncludeDirectories(module)) {
-        ErlangFile includedFile = getRelativeErlangFile(project, relativePath, includeDir);
-        if (includedFile != null) return new SmartList<>(includedFile);
-      }
+    Module module = containingVirtualFile != null ? ModuleUtilCore.findModuleForFile(containingVirtualFile, project) : null;
+    for (VirtualFile includeDir : ErlangIncludeDirectoryUtil.getIncludeDirectories(module)) {
+      ErlangFile includedFile = getRelativeErlangFile(project, relativePath, includeDir);
+      if (includedFile != null) return new SmartList<>(includedFile);
     }
     //TODO consider providing source roots functionality to small IDEs
-    if (ErlangSystemUtil.isSmallIde()) {
+    //files of the SDK and of libraries have no module and no include roots: search their OTP application (#459)
+    boolean noModule = containingVirtualFile != null && module == null;
+    if (ErlangSystemUtil.isSmallIde() || noModule && !DumbService.isDumb(project)) {
       VirtualFile appRoot = getContainingOtpAppRoot(project, parent);
       return getDirectlyIncludedFilesForSmallIde(project, relativePath, appRoot);
     }
@@ -1572,7 +1644,7 @@ public class ErlangPsiImplUtil {
   }
 
   @NotNull
-  static List<ErlangFunction> getErlangFunctionsFromIncludes(@NotNull ErlangFile containingFile, boolean forCompletion, @NotNull String name, int arity) {
+  public static List<ErlangFunction> getErlangFunctionsFromIncludes(@NotNull ErlangFile containingFile, boolean forCompletion, @NotNull String name, int arity) {
     List<ErlangFunction> fromIncludes = new SmartList<>();
     for (ErlangFile file : getIncludedFiles(containingFile)) {
       if (!forCompletion) {
@@ -1895,6 +1967,18 @@ public class ErlangPsiImplUtil {
     return toAtomName(functionName) + "/" + arity;
   }
 
+  /** The name as a function head or a local call writes it: a reserved word such as {@code case} gets quotes. */
+  @NotNull
+  public static String toFunctionNameText(@NotNull String functionName) {
+    if (RESERVED_WORDS.contains(functionName)) return '\'' + functionName + '\'';
+    return Objects.requireNonNullElse(toAtomName(functionName), functionName);
+  }
+
+  @NotNull
+  public static String createFunctionNameTextPresentation(@NotNull String functionName, int arity) {
+    return toFunctionNameText(functionName) + "/" + arity;
+  }
+
   @NotNull
   public static String getQualifiedFunctionName(@NotNull ErlangFunction function) {
     PsiFile file = function.getContainingFile();
@@ -1986,13 +2070,27 @@ public class ErlangPsiImplUtil {
   public static ErlangSpecification findSpecification(@Nullable ErlangFunction function) {
     ErlangFile file = ObjectUtils.tryCast(function != null ? function.getContainingFile() : null, ErlangFile.class);
     if (file != null) {
-      String name = function.getName();
-      int arity = function.getArity();
       for (ErlangSpecification spec : file.getSpecifications()) {
-        if (name.equals(spec.getName()) && arity == spec.getArity()) return spec;
+        if (isSpecificationOf(spec, function)) return spec;
       }
     }
     return null;
+  }
+
+  public static boolean isSpecificationOf(@NotNull ErlangSpecification spec, @NotNull ErlangFunction function) {
+    if (function.getArity() != spec.getArity()) return false;
+    String name = function.getName();
+    String specName = spec.getName();
+    if (name.equals(specName)) return true;
+    return specName.isEmpty() && name.startsWith("?") && function.getAtomName().getMacros() != null &&
+           name.equals(getMacroSpecFunName(spec));
+  }
+
+  @Nullable
+  private static String getMacroSpecFunName(@NotNull ErlangSpecification spec) {
+    ErlangFunTypeSigs signature = getSignature(spec);
+    ErlangQAtom qAtom = signature != null ? signature.getSpecFun().getQAtom() : null;
+    return qAtom != null && qAtom.getMacros() != null ? getName(qAtom) : null;
   }
 
   public static boolean notFromPreviousFunction(@NotNull PsiElement spec, @Nullable ErlangFunction prevFunction) {
@@ -2268,6 +2366,14 @@ public class ErlangPsiImplUtil {
     return stub != null ? StringUtil.notNullize(stub.getName()) : null;
   }
 
+  // the name of a clause of a named fun, like the second Loop in `fun Loop(0) -> ok; Loop(_) -> ok end`
+  public static boolean isNamedFunClauseName(@NotNull PsiElement element) {
+    ErlangArgumentDefinition definition = PsiTreeUtil.getParentOfType(element, ErlangArgumentDefinition.class);
+    return definition != null
+           && definition.getParent() instanceof ErlangFunClause clause
+           && clause.getArgumentDefinition() == definition;
+  }
+
   public static boolean fromTheSameCaseExpression(@NotNull PsiElement origin, @NotNull PsiElement element) {
     if (element instanceof ErlangQVar && Objects.equals(origin.getText(), element.getText())) {
       ErlangCompositeElement cr2 = PsiTreeUtil.getParentOfType(element, ErlangCrClause.class);
@@ -2275,10 +2381,20 @@ public class ErlangPsiImplUtil {
       if (cr1 != null && cr2 != null) {
         ErlangCaseExpression ce1 = PsiTreeUtil.getParentOfType(element, ErlangCaseExpression.class);
         ErlangCaseExpression ce2 = PsiTreeUtil.getParentOfType(origin, ErlangCaseExpression.class);
-        if (Comparing.equal(ce1, ce2)) return true;
+        if (Comparing.equal(ce1, ce2) && Comparing.equal(bindingScope(element), bindingScope(origin))) return true;
       }
     }
     return false;
+  }
+
+  // a fun clause or a comprehension below the case starts a new scope; a variable that resolves
+  // is in the scope of the variable it resolves to
+  @Nullable
+  private static PsiElement bindingScope(@NotNull PsiElement variable) {
+    PsiReference reference = variable.getReference();
+    PsiElement binding = reference != null ? reference.resolve() : null;
+    PsiElement target = binding instanceof ErlangQVar ? binding : variable;
+    return PsiTreeUtil.getParentOfType(target, ErlangCaseExpression.class, ErlangFunClause.class, ErlangListComprehension.class);
   }
 
   public static class ErlangFunctionCallArgumentBase<T extends PsiElement> extends PatternCondition<T> {
@@ -2336,7 +2452,7 @@ public class ErlangPsiImplUtil {
     public boolean acceptsArgument(@NotNull ErlangFunctionCallExpression call, int position) {
       if (position != myPosition) return false;
 
-      ErlangFunctionReferenceImpl reference = (ErlangFunctionReferenceImpl)call.getReference();
+      if (!(call.getReference() instanceof ErlangFunctionReferenceImpl reference)) return false;
       ResolveResult[] variants = reference.multiResolve(true);
       for (ResolveResult variant : variants) {
         if (isExpectedFunction(ObjectUtils.tryCast(variant.getElement(), ErlangFunction.class))) {

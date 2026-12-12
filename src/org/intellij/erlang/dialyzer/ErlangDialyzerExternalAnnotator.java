@@ -40,6 +40,7 @@ import com.intellij.openapi.util.Key;
 import com.intellij.openapi.util.SystemInfo;
 import com.intellij.openapi.util.TextRange;
 import com.intellij.openapi.util.UserDataHolderEx;
+import com.intellij.openapi.util.io.FileUtil;
 import com.intellij.openapi.util.text.StringUtil;
 import com.intellij.openapi.vfs.VirtualFile;
 import com.intellij.profile.codeInspection.InspectionProjectProfileManager;
@@ -47,6 +48,7 @@ import com.intellij.psi.PsiFile;
 import com.intellij.util.ObjectUtils;
 import com.intellij.util.containers.ContainerUtil;
 import org.intellij.erlang.ErlangFileType;
+import org.intellij.erlang.sdk.ErlangSdkType;
 import org.intellij.erlang.sdk.ErlangSystemUtil;
 import org.intellij.erlang.statistics.ErlangUsageCounters;
 import org.intellij.erlang.statistics.ErlangUsageKey;
@@ -54,6 +56,8 @@ import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 import java.io.File;
+import java.io.IOException;
+import java.nio.charset.Charset;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
@@ -123,10 +127,8 @@ public class ErlangDialyzerExternalAnnotator extends ExternalAnnotator<ErlangDia
     if (canonicalPath == null) return null;
     Module module = ModuleUtilCore.findModuleForPsiElement(file);
     if (module == null) return null;
-    Sdk sdk = ModuleRootManager.getInstance(module).getSdk();
-    if (sdk == null) return null;
-    String homePath = sdk.getHomePath();
-    if (homePath == null) return null;
+    String homePath = erlangHomePath(module);
+    if (StringUtil.isEmpty(homePath)) return null;
 
     InspectionProfile profile = InspectionProjectProfileManager.getInstance(file.getProject()).getCurrentProfile();
     HighlightDisplayKey key = HighlightDisplayKey.find(ErlangDialyzerInspection.INSPECTION_SHORT_NAME);
@@ -137,7 +139,18 @@ public class ErlangDialyzerExternalAnnotator extends ExternalAnnotator<ErlangDia
 
     String currentPltPath = DialyzerSettings.getInstance(file.getProject()).getCurrentPltPath();
 
-    return new State(file.getProject(), dialyzerPath, currentPltPath, canonicalPath, workingDir);
+    State state = new State(file.getProject(), dialyzerPath, currentPltPath, canonicalPath, workingDir);
+    state.myText = file.getText();
+    state.myCharset = vFile.getCharset();
+    return state;
+  }
+
+  // outside IntelliJ IDEA the Erlang SDK is the path of Erlang External Tools; a module SDK of another type has no Dialyzer
+  @Nullable
+  private static String erlangHomePath(@NotNull Module module) {
+    if (ErlangSystemUtil.isSmallIde()) return ErlangSdkType.getSdkPath(module.getProject());
+    Sdk sdk = ModuleRootManager.getInstance(module).getSdk();
+    return sdk != null && sdk.getSdkType() == ErlangSdkType.getInstance() ? sdk.getHomePath() : ErlangSdkType.getSdkPath(module.getProject());
   }
 
   @Nullable
@@ -149,8 +162,7 @@ public class ErlangDialyzerExternalAnnotator extends ExternalAnnotator<ErlangDia
   @Nullable
   private static ProcessOutput runDialyzer(@NotNull State state) {
     try {
-      String[] params = StringUtil.isEmptyOrSpaces(state.myCurrentPltPath) ? new String[]{state.myFilePath} : new String[]{"--plt", state.myCurrentPltPath, state.myFilePath};
-      return ErlangSystemUtil.getProcessOutput(state.myWorkingDir, state.myDialyzerPath, params);
+      return ErlangSystemUtil.getProcessOutput(state.myWorkingDir, state.myDialyzerPath, dialyzerParameters(state).toArray(String[]::new));
     }
     catch (ExecutionException e) {
       LOG.debug(e);
@@ -158,11 +170,23 @@ public class ErlangDialyzerExternalAnnotator extends ExternalAnnotator<ErlangDia
     }
   }
 
+  // the copy of the module is in another directory, so its relative includes are looked up in the directory of the module
+  @NotNull
+  static List<String> dialyzerParameters(@NotNull State state) {
+    List<String> params = new ArrayList<>();
+    if (!StringUtil.isEmptyOrSpaces(state.myCurrentPltPath)) ContainerUtil.addAll(params, "--plt", state.myCurrentPltPath);
+    String analyzedPath = state.getAnalyzedPath();
+    String moduleDir = new File(state.myFilePath).getParent();
+    if (!analyzedPath.equals(state.myFilePath) && moduleDir != null) ContainerUtil.addAll(params, "-I", moduleDir);
+    params.add(analyzedPath);
+    return params;
+  }
+
   @Nullable
   State doAnnotate(State state, @NotNull Function<State, ProcessOutput> runner) {
     if (state == null) return null;
 
-    ProcessOutput output = runner.apply(state);
+    ProcessOutput output = runOnEditorText(state, runner);
     // without an exit code Dialyzer did not run: the executable or the working directory is missing
     boolean ok = output != null && output.isExitCodeSet() && !output.isTimeout() && output.getStderrLines().isEmpty() &&
                  !ContainerUtil.exists(output.getStdoutLines(), line -> line.startsWith("dialyzer: "));
@@ -188,6 +212,28 @@ public class ErlangDialyzerExternalAnnotator extends ExternalAnnotator<ErlangDia
       }
     }
     return state;
+  }
+
+  // Dialyzer reads the module from disk, where the editor may have unsaved changes, and apply() maps its line numbers
+  // onto the text of the editor: Dialyzer gets a copy of that text under the same base name, which parseProblems() matches
+  @Nullable
+  private static ProcessOutput runOnEditorText(@NotNull State state, @NotNull Function<State, ProcessOutput> runner) {
+    if (state.myText == null) return runner.apply(state);
+    File dir = null;
+    try {
+      dir = FileUtil.createTempDirectory("erlang-dialyzer", null);
+      File copy = new File(dir, baseName(state.myFilePath));
+      FileUtil.writeToFile(copy, state.myText.getBytes(state.myCharset));
+      state.myAnalyzedPath = copy.getPath();
+      return runner.apply(state);
+    }
+    catch (IOException e) {
+      LOG.debug(e);
+      return null;
+    }
+    finally {
+      if (dir != null) FileUtil.delete(dir);
+    }
   }
 
   @NotNull
@@ -255,6 +301,9 @@ public class ErlangDialyzerExternalAnnotator extends ExternalAnnotator<ErlangDia
     private final String myCurrentPltPath;
     private final String myFilePath;
     private final String myWorkingDir;
+    private String myText;
+    private Charset myCharset;
+    private String myAnalyzedPath;
 
     public State(Project project, String dialyzerPath, String currentPltPath, String filePath, String workingDir) {
       myProject = project;
@@ -262,6 +311,12 @@ public class ErlangDialyzerExternalAnnotator extends ExternalAnnotator<ErlangDia
       myCurrentPltPath = currentPltPath;
       myFilePath = filePath;
       myWorkingDir = workingDir;
+    }
+
+    // the file that Dialyzer analyzes: a copy of the text of the editor, or the module itself
+    @NotNull
+    String getAnalyzedPath() {
+      return ObjectUtils.notNull(myAnalyzedPath, myFilePath);
     }
   }
 }

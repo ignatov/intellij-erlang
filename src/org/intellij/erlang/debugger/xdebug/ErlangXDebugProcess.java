@@ -88,13 +88,15 @@ public class ErlangXDebugProcess extends XDebugProcess implements ErlangDebugger
   private final XBreakpointHandler<?>[] myBreakpointHandlers = new XBreakpointHandler[]{new ErlangLineBreakpointHandler(this)};
   private final ConcurrentHashMap<ErlangSourcePosition, XLineBreakpoint<ErlangLineBreakpointProperties>> myPositionToLineBreakpointMap =
     new ConcurrentHashMap<>();
-  // The temporary breakpoint of Run to Cursor, removed at the next suspend unless a user breakpoint is on its line then.
+  // The target of Run to Cursor, cleared at the next suspend. Without a user breakpoint on its line it has a temporary
+  // breakpoint, removed then unless a user breakpoint is on its line by that time.
   // The interpreter has one breakpoint per line, which a user breakpoint added there meanwhile shares.
   private final Object myRunToPositionLock = new Object();
   private ErlangSourcePosition myRunToPosition; // guarded by myRunToPositionLock
   // The answers carry no request id, and the meta process of the debugged pid loses an answer when a second
   // evaluation reaches it during the first one, so only the head of the queue is sent to the node.
   private final Deque<PendingEvaluation> myEvaluations = new ArrayDeque<>();
+  private volatile boolean myStartFailed = false;
 
   public ErlangXDebugProcess(@NotNull XDebugSession session, ExecutionEnvironment env, @NotNull SetUp setUp) throws ExecutionException {
     //TODO add debug build targets and make sure the project is built using them.
@@ -110,17 +112,24 @@ public class ErlangXDebugProcess extends XDebugProcess implements ErlangDebugger
     }
 
     try {
-      //TODO add the debugger node to disposable hierarchy (we may fail to initialize session so the session will not be stopped!)
       myDebuggerNode = new ErlangDebuggerNode(this);
     }
     catch (ErlangDebuggerNodeException e) {
       throw new ExecutionException(e);
     }
 
-    // it's important to set modules to interpret before running the debug target
-    myDebuggerNode.interpretModules(setUp.moduleSourcePaths());
-    //TODO split running debug target and debugger process spawning
-    myErlangProcessHandler = runDebugTarget(setUp);
+    try {
+      // it's important to set modules to interpret before running the debug target
+      myDebuggerNode.interpretModules(setUp.moduleSourcePaths());
+      //TODO split running debug target and debugger process spawning
+      myErlangProcessHandler = runDebugTarget(setUp);
+    }
+    catch (ExecutionException | RuntimeException | Error e) {
+      // the session is not created, so nothing else would stop the debugger node
+      myStartFailed = true;
+      myDebuggerNode.stop();
+      throw e;
+    }
 
     ErlangRunConfigurationBase<?> runConfig = getRunConfiguration();
     myLocationResolver = new ErlangDebugLocationResolver(runConfig.getProject(),
@@ -321,17 +330,24 @@ public class ErlangXDebugProcess extends XDebugProcess implements ErlangDebugger
     }
     else {
       boolean shouldSuspend = getSession().breakpointReached(breakpoint, null, suspendContext);
-      if (!shouldSuspend) {
-        resume(suspendContext);
+      if (shouldSuspend) {
+        removeRunToPositionBreakpoint();
+      }
+      else if (isRunToPosition(breakPosition)) {
+        // a user breakpoint that does not suspend must not let Run to Cursor run past its target
+        removeRunToPositionBreakpoint();
+        getSession().positionReached(suspendContext);
       }
       else {
-        removeRunToPositionBreakpoint();
+        resume(suspendContext);
       }
     }
   }
 
   @Override
   public void debuggerStopped() {
+    // the start error is already reported, and a session without a debug process has nothing to stop
+    if (myStartFailed) return;
     getSession().reportMessage("Debug process stopped", MessageType.INFO);
     getSession().stop();
   }
@@ -485,17 +501,36 @@ public class ErlangXDebugProcess extends XDebugProcess implements ErlangDebugger
 
   @Override
   public void runToPosition(@NotNull XSourcePosition position, @Nullable XSuspendContext context) {
+    ErlangSourcePosition target = ErlangSourcePosition.create(position);
+    // the interpreter accepts a breakpoint on a line without code and never stops there
+    VirtualFile file = position.getFile();
+    if (file.getFileType() == ErlangFileType.MODULE && !ReadAction.compute(
+      () -> ErlangLineBreakpointType.isLineBreakpointAvailable(file, position.getLine(), myLocationResolver.getProject()))) {
+      getSession().reportMessage("Run to Cursor cannot stop at line " + (position.getLine() + 1) + " of " +
+                                 target.getErlangModuleName() + ": the line has no executable code", MessageType.WARNING);
+      // the platform has marked the session as resumed, but the process has not moved
+      if (context != null) {
+        getSession().positionReached(context);
+      }
+      return;
+    }
     failUnsentEvaluationsOfLastSuspendedProcess();
     removeRunToPositionBreakpoint();
-    ErlangSourcePosition target = ErlangSourcePosition.create(position);
     synchronized (myRunToPositionLock) {
+      // the target is recorded even under a user breakpoint, so that removing that breakpoint during the run keeps the stop
+      myRunToPosition = target;
       // a user breakpoint on the line stops the process there already, and must outlive this run
       if (!myPositionToLineBreakpointMap.containsKey(target)) {
-        myRunToPosition = target;
         myDebuggerNode.setBreakpoint(target.getErlangModuleName(), target.getLine());
       }
     }
     myDebuggerNode.resume();
+  }
+
+  private boolean isRunToPosition(@Nullable ErlangSourcePosition position) {
+    synchronized (myRunToPositionLock) {
+      return position != null && position.equals(myRunToPosition);
+    }
   }
 
   private void removeRunToPositionBreakpoint() {
@@ -550,7 +585,7 @@ public class ErlangXDebugProcess extends XDebugProcess implements ErlangDebugger
 
   @NotNull
   private OSProcessHandler runDebugTarget(@NotNull SetUp setUp) throws ExecutionException {
-    OSProcessHandler erlangProcessHandler;
+    OSProcessHandler erlangProcessHandler = null;
     LOG.debug("Preparing to run debug target.");
     try {
       GeneralCommandLine commandLine = new GeneralCommandLine();
@@ -588,8 +623,12 @@ public class ErlangXDebugProcess extends XDebugProcess implements ErlangDebugger
         myDebuggerNode.runDebugger(entryPoint.getModuleName(), entryPoint.getFunctionName(), entryPoint.getArgsList());
       }
     }
-    catch (ExecutionException e) {
+    catch (ExecutionException | RuntimeException | Error e) {
       LOG.debug("Failed to run debug target.", e);
+      if (erlangProcessHandler != null) {
+        // the handler is not start-notified yet, so destroyProcess() would not kill it
+        erlangProcessHandler.getProcess().destroy();
+      }
       throw e;
     }
     LOG.debug("Debug target should now be running.");

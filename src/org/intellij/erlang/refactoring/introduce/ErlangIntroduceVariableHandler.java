@@ -30,6 +30,9 @@ import com.intellij.psi.PsiDocumentManager;
 import com.intellij.psi.PsiElement;
 import com.intellij.psi.PsiFile;
 import com.intellij.psi.PsiParserFacade;
+import com.intellij.psi.PsiPolyVariantReference;
+import com.intellij.psi.PsiReference;
+import com.intellij.psi.ResolveResult;
 import com.intellij.psi.codeStyle.CodeStyleManager;
 import com.intellij.psi.util.PsiTreeUtil;
 import com.intellij.refactoring.RefactoringActionHandler;
@@ -46,7 +49,6 @@ import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.LinkedHashSet;
 import java.util.List;
 
@@ -91,7 +93,15 @@ public class ErlangIntroduceVariableHandler implements RefactoringActionHandler 
         showCannotPerformError(project, editor);
       }
       else {
-        performOnElement(editor, selectedExpression);
+        List<PsiElement> occurrences = myReplaceStrategy == ReplaceStrategy.SINGLE
+                                       ? List.of(selectedExpression)
+                                       : getOccurrences(selectedExpression);
+        if (canIntroduce(selectedExpression, occurrences)) {
+          performOnElement(editor, selectedExpression);
+        }
+        else {
+          showCannotPerformError(project, editor);
+        }
       }
       return;
     }
@@ -136,7 +146,6 @@ public class ErlangIntroduceVariableHandler implements RefactoringActionHandler 
 
   private void performActionOnElementOccurrences(@NotNull final Editor editor,
                                                  @NotNull final ErlangExpression expression) {
-    if (!editor.getSettings().isVariableInplaceRenameEnabled()) return;
     switch (myReplaceStrategy) {
       case ASK -> new OccurrencesChooser<PsiElement>(editor) {
         @Override
@@ -164,7 +173,11 @@ public class ErlangIntroduceVariableHandler implements RefactoringActionHandler 
   private static void performInplaceIntroduce(@NotNull Editor editor,
                                               @NotNull ErlangExpression expression,
                                               boolean replaceAll) {
-    List<PsiElement> occurrences = new ArrayList<>(replaceAll ? getOccurrences(expression) : Collections.singletonList(expression));
+    List<PsiElement> occurrences = new ArrayList<>(replaceAll ? getOccurrences(expression) : List.of(expression));
+    if (!canIntroduce(expression, occurrences)) {
+      showCannotPerformError(expression.getProject(), editor);
+      return;
+    }
     PsiElement declaration = performElement(editor, expression, occurrences);
 
     ErlangQVar target = PsiTreeUtil.findChildOfType(declaration, ErlangQVar.class);
@@ -173,6 +186,10 @@ public class ErlangIntroduceVariableHandler implements RefactoringActionHandler 
     }
 
     editor.getCaretModel().moveToOffset(target.getTextRange().getStartOffset());
+    if (!editor.getSettings().isVariableInplaceRenameEnabled()) {
+      editor.getSelectionModel().removeSelection();
+      return;
+    }
     InplaceVariableIntroducer<PsiElement> introducer = new ErlangInplaceVariableIntroducer(target, editor, expression.getProject(), occurrences);
     introducer.performInplaceRefactoring(new LinkedHashSet<>());
   }
@@ -200,6 +217,10 @@ public class ErlangIntroduceVariableHandler implements RefactoringActionHandler 
     }
     if (declaration == null) {
       showCannotPerformError(project, editor);
+      return null;
+    }
+    if (usesVariablesUnboundAtAnchor(occurrences)) {
+      showCannotPerformError(project, editor, "Selected expression uses variables that are not bound where the new variable would be declared");
       return null;
     }
 
@@ -256,6 +277,29 @@ public class ErlangIntroduceVariableHandler implements RefactoringActionHandler 
     return parent.addBefore(declaration, anchor);
   }
 
+  private static boolean usesVariablesUnboundAtAnchor(@NotNull List<PsiElement> occurrences) {
+    if (ContainerUtil.exists(occurrences, ErlangIntroduceVariableHandler::isInArgumentDefinition)) return false;
+    PsiElement anchor = findAnchor(ContainerUtil.map(occurrences, ErlangRefactoringUtil::getPlace));
+    if (anchor == null) return false;
+    for (PsiElement occurrence : occurrences) {
+      List<ErlangExpression> operands = ErlangRefactoringUtil.getOperands((ErlangExpression) occurrence);
+      for (ErlangExpression operand : operands) {
+        for (ErlangQVar variable : PsiTreeUtil.findChildrenOfType(operand, ErlangQVar.class)) {
+          PsiReference reference = variable.getReference();
+          if (!(reference instanceof PsiPolyVariantReference polyReference)) continue;
+          for (ResolveResult result : polyReference.multiResolve(false)) {
+            PsiElement binding = result.getElement();
+            if (binding != null && PsiTreeUtil.isAncestor(anchor, binding, false) &&
+                !ContainerUtil.exists(operands, o -> PsiTreeUtil.isAncestor(o, binding, false))) {
+              return true;
+            }
+          }
+        }
+      }
+    }
+    return false;
+  }
+
   @Nullable
   private static PsiElement replaceLeftmostArgumentDefinition(@NotNull PsiElement declaration,
                                                               @NotNull List<PsiElement> occurrences) {
@@ -308,7 +352,15 @@ public class ErlangIntroduceVariableHandler implements RefactoringActionHandler 
   }
 
   private static boolean isValidIntroduceContext(@Nullable PsiElement element) {
-    return PsiTreeUtil.getParentOfType(element, ErlangClauseBody.class) != null;
+    return element != null && PsiTreeUtil.getParentOfType(ErlangRefactoringUtil.getPlace(element), ErlangClauseBody.class) != null;
+  }
+
+  private static boolean canIntroduce(@NotNull ErlangExpression expression, @NotNull List<PsiElement> occurrences) {
+    return isValidIntroduceContext(expression) || ContainerUtil.exists(occurrences, ErlangIntroduceVariableHandler::isInArgumentDefinition);
+  }
+
+  private static boolean isInArgumentDefinition(@NotNull PsiElement element) {
+    return PsiTreeUtil.getParentOfType(ErlangRefactoringUtil.getPlace(element), ErlangArgumentDefinition.class) != null;
   }
 
   @Nullable
@@ -316,7 +368,7 @@ public class ErlangIntroduceVariableHandler implements RefactoringActionHandler 
     PsiElement anchor = occurrences.getFirst();
     next:
     do {
-      ErlangCompositeElement clause = PsiTreeUtil.getParentOfType(anchor, ErlangClauseBody.class, ErlangTryExpressionsClause.class);
+      ErlangCompositeElement clause = PsiTreeUtil.getParentOfType(anchor, ErlangClauseBody.class, ErlangTryExpressionsClause.class, ErlangBeginEndBody.class);
 
       int minOffset = Integer.MAX_VALUE;
       for (PsiElement element : occurrences) {
@@ -348,8 +400,42 @@ public class ErlangIntroduceVariableHandler implements RefactoringActionHandler 
 
   @NotNull
   private static List<PsiElement> getOccurrences(@NotNull ErlangExpression expression) {
-    ErlangFunctionClause function = PsiTreeUtil.getParentOfType(ErlangRefactoringUtil.getPlace(expression), ErlangFunctionClause.class);
-    return ErlangRefactoringUtil.getOccurrences(expression, function);
+    ErlangArgumentDefinition pattern = getClausePattern(expression);
+    if (pattern == null) {
+      ErlangFunctionClause function = PsiTreeUtil.getParentOfType(ErlangRefactoringUtil.getPlace(expression), ErlangFunctionClause.class);
+      List<PsiElement> occurrences = ErlangRefactoringUtil.getOccurrences(expression, function);
+      occurrences.removeIf(o -> getClausePattern(o) != null);
+      if (ContainerUtil.exists(occurrences, ErlangIntroduceVariableHandler::isInArgumentDefinition)) {
+        return occurrences;
+      }
+      return ContainerUtil.filter(occurrences, ErlangIntroduceVariableHandler::isValidIntroduceContext);
+    }
+    PsiElement head = pattern.getParent();
+    PsiElement scope = head instanceof ErlangArgumentDefinitionList || head instanceof ErlangLcExpression ? head.getParent() : head;
+    List<PsiElement> occurrences = ErlangRefactoringUtil.getOccurrences(expression, scope);
+    occurrences.removeIf(o -> {
+      ErlangArgumentDefinition otherPattern = getClausePattern(o);
+      if (otherPattern != null && otherPattern.getParent() != head) return true;
+      return head instanceof ErlangLcExpression && otherPattern == null && isEvaluatedBeforeGenerator(o, (ErlangLcExpression) head);
+    });
+    return occurrences;
+  }
+
+  private static boolean isEvaluatedBeforeGenerator(@NotNull PsiElement element, @NotNull ErlangLcExpression generator) {
+    for (PsiElement child : generator.getParent().getChildren()) {
+      if (child instanceof ErlangLcExpression && PsiTreeUtil.isAncestor(child, ErlangRefactoringUtil.getPlace(element), false)) {
+        return child.getTextRange().getStartOffset() <= generator.getTextRange().getStartOffset();
+      }
+    }
+    return false;
+  }
+
+  @Nullable
+  private static ErlangArgumentDefinition getClausePattern(@NotNull PsiElement element) {
+    ErlangArgumentDefinition argDef = PsiTreeUtil.getParentOfType(ErlangRefactoringUtil.getPlace(element), ErlangArgumentDefinition.class);
+    if (argDef == null) return null;
+    PsiElement parent = argDef.getParent();
+    return parent instanceof ErlangArgumentDefinitionList && parent.getParent() instanceof ErlangFunctionClause ? null : argDef;
   }
 
   @Override

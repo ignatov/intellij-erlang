@@ -29,7 +29,7 @@ import static org.intellij.erlang.macrolayer.LayerTestSupport.*;
  * part of the code.
  */
 public class ErlangMacroLayerRenameAfterTypingTest extends ErlangLightPlatformCodeInsightFixtureTestCase {
-  private final Map<String, PsiFile> myFiles = new LinkedHashMap<>();
+  private Map<String, PsiFile> myFiles = new LinkedHashMap<>();
 
   @Override
   protected LightProjectDescriptor getProjectDescriptor() {

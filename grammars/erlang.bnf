@@ -89,7 +89,7 @@
   implements("case_expression|try_expression|receive_expression|maybe_expression")="org.intellij.erlang.psi.ErlangClauseOwner"
 }
 
-forms ::= console_expression | application_file_expression | form_with_period *
+forms ::= console_expression | application_file_expression | <<strayPeriodOr form_with_period>> *
 private application_file_expression ::= is_app app_expression period {recoverWhile=form_recover pin=2}
 private console_expression ::= is_console empty console_expression_or_empty {pin=2}
 private console_expression_or_empty ::= exprs period | empty {pin(".*")=1}
@@ -224,7 +224,8 @@ type_definition ::= '-' ('type'|'opaque'|'nominal') <<attribute_tail type_body>>
 }
 private type_body ::= q_atom argument_definition_list '::' top_type {pin=1}
 
-private type_ref_with_module ::= [module_ref ':'] type_ref
+private type_ref_with_module ::= [(macro_call_module_ref | module_ref) ':'] type_ref
+macro_call_module_ref ::= &'?' q_atom argument_list {elementType=module_ref} // ?M(1):t()
 
 type_ref ::= q_atom {
   methods = [getReference]
@@ -289,7 +290,9 @@ typed_expr ::= q_atom ['=' expression] ['::' top_type] {
 type_sig ::= fun_type type_sig_guard? {pin=1}
 type_sig_guard ::= when type_guard_list
 private type_guard_list ::= type_guard (',' type_guard)*
-type_guard ::= q_atom '(' top_type_list ')' | top_type
+type_guard ::= q_atom '(' top_type_list ')' | &macros top_type | var_type_guard // the macro can expand to a whole constraint: when ?C
+var_type_guard ::= q_var var_type_guard_tail {pin=1 elementType=top_type}
+private var_type_guard_tail ::= '::' type_list {pin=1}
 private top_type_list ::= top_type (',' top_type)*
 top_type ::= [q_var '::'] type_list
 private type_list ::= type ('|' type)*
@@ -312,7 +315,7 @@ record_like_type ::= '{' top_type_list? '}'
 private parenthesized_type ::= !('(' int_type ')' ('..' | int_type_op)) '(' top_type ')' {pin=2}
 
 int_type ::= int_type_operand (int_type_op int_type_operand)*
-private int_type_operand ::= int_type_prefix_op* (integer | macros !':' argument_list? | char | '(' int_type ')')
+private int_type_operand ::= int_type_prefix_op* (integer | macros argument_list? !':' | char | '(' int_type ')')
 private int_type_prefix_op ::= '+' | '-' | bnot
 private int_type_op ::= '+' | '-' | '*' | div | rem | band | bor | bxor | bsl | bsr
 fun_type_100_t ::= '(' ('...' | top_type_list?) ')' top_type_clause {extends=type pin(".*")=1}
@@ -434,7 +437,7 @@ comp_op_expression ::= expression comp_op expression
 list_op_expression ::= expression list_op expression { rightAssociative=true }
 multiplicative_expression ::= expression mult_op &(!(atom (',' | '>>'))) expression // for #141
 additive_expression ::= expression (add_op expression)+
-parenthesized_expression ::= '(' expression ')'
+parenthesized_expression ::= '(' (<<isMacroFragment>> &')' | expression) ')' {pin=1}
 
 private max_group ::=
     function_call_expression
@@ -512,16 +515,17 @@ private bin_comprehension_template ::= &(macros '(') generic_function_call_expre
 
 tuple_expression ::= '{' (&'}' | exprs) '}' {pin=1}
 
-record_expression ::= expression record_tail {
+record_expression ::= expression record_expression_tail {
   pin=2
   methods = [getReferenceInternal]
 }
+private record_expression_tail ::= <<recordNameBeforeField>> record_tail
 private record_tail ::= record_head (record_field_ref | record_tuple | ()) {pin=1}
 private record_head ::= record_head_classic | macros &('{'|'.' q_atom &(!('(')))
-private record_head_classic ::= record_hash record_ref {pin=1}
+private record_head_classic ::= record_hash <<recordName>> record_ref {pin=1}
 private record_hash ::= '#' &(!'{')
 record_field_ref ::= '.' q_atom {pin=1 elementType=record_field}
-record_ref ::= [module_ref ':'] q_atom {methods = [getReference]}
+record_ref ::= [module_ref ':' <<qualifiedRecordName>>] q_atom {methods = [getReference]}
 
 record_tuple ::= '{' record_fields? '}' {pin=1}
 private record_fields ::= record_field (',' record_field)* {pin(".*")=1}
@@ -538,8 +542,8 @@ module_ref ::= q_atom {
   methods = [getReference]
 }
 
-map_comprehension ::= '#' '{' <<comprehension_element map_assoc>> '||' lc_exprs '}' {
-  pin=4
+map_comprehension ::= '#' '{' <<isBinaryComprehension>> <<comprehension_element map_assoc>> '||' lc_exprs '}' {
+  pin=5
   methods=[processDeclarations]
   elementType=list_comprehension
 }
@@ -549,7 +553,8 @@ map_construct_expression ::= map_tuple {elementType=map_expression}
 map_expression ::= expression map_tuple {pin=2}
 map_tuple ::= '#' '{' map_entries? '}' {pin=2}
 private map_entries ::= map_entry (',' map_entry)* {pin(".*")=1}
-map_entry ::= expression (('=>' | ':=') expression)? {pin=1 recoverWhile=tuple_recoverer}
+map_entry ::= &map_macro_entry expression | expression (('=>' | ':=') expression) {pin(".*")=1 recoverWhile=tuple_recoverer}
+private map_macro_entry ::= macros argument_list? (',' | '}') // the macro can expand to a whole entry: #{?ENTRY}
 
 global_function_call_expression ::= module_ref ':' (function_call_expression)
 function_call_expression ::= q_atom argument_list &not_function_definition {
@@ -600,8 +605,9 @@ try_clause ::= <<guarded try_argument_definition>> clause_guard? clause_body {pi
 private try_argument_definition ::= [argument_definition ':'] argument_definition
 
 maybe_expression ::= maybe maybe_match_exprs [else cr_clauses] end {pin(".*")=1}
-maybe_match_exprs ::= (maybe_match_expression | expression) [',' maybe_match_exprs] (exprs_tail)* {pin=3 recoverWhile=exprs_recover}
-maybe_match_expression ::= expression '?=' expression { rightAssociative=true }
+maybe_match_exprs ::= maybe_match_expr [',' maybe_match_exprs] (exprs_tail)* {pin=3 recoverWhile=exprs_recover}
+private maybe_match_expr ::= expression maybe_match_expression?
+left maybe_match_expression ::= '?=' expression
 
 argument_list ::= '(' call_exprs? ')'
 

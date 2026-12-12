@@ -96,6 +96,11 @@ public class ErlangExtractFunctionHandler implements RefactoringActionHandler {
                                              }
 
                                              @Override
+                                             public boolean isApplicable(@NotNull ErlangExpression expression) {
+                                               return !inGuardOrPattern(expression);
+                                             }
+
+                                             @Override
                                              public void process(@NotNull Editor editor,
                                                                  @NotNull ErlangExpression expression) {
                                                perform(ErlangRefactoringUtil.getOperands(expression));
@@ -128,6 +133,7 @@ public class ErlangExtractFunctionHandler implements RefactoringActionHandler {
 
     if (commonParent instanceof ErlangExpression) {
       if (ErlangPsiImplUtil.inLeftPartOfAssignment(commonParent, false)) return Collections.emptyList();
+      if (inGuardOrPattern(commonParent)) return Collections.emptyList();
       ErlangExpression end = commonParent instanceof ErlangAdditiveExpression chain ? ErlangRefactoringUtil.getLeadingRunEnd(chain, second) : null;
       if (end != null) return ErlangRefactoringUtil.getOperands(ErlangRefactoringUtil.createLeadingRun((ErlangAdditiveExpression) commonParent, end));
       return new SmartList<>((ErlangExpression) commonParent);
@@ -141,10 +147,18 @@ public class ErlangExtractFunctionHandler implements RefactoringActionHandler {
 
     List<ErlangExpression> res = new ArrayList<>();
     for (PsiElement i = e; i != null && i.getTextOffset() <= second.getTextOffset(); i = i.getNextSibling()) {
-      if (i instanceof ErlangExpression) res.add((ErlangExpression) i);
+      if (i instanceof ErlangExpression) {
+        if (inGuardOrPattern(i)) return Collections.emptyList();
+        res.add((ErlangExpression) i);
+      }
     }
 
     return res;
+  }
+
+  private static boolean inGuardOrPattern(@NotNull PsiElement element) {
+    PsiElement context = PsiTreeUtil.getParentOfType(element, ErlangGuard.class, ErlangArgumentDefinition.class, ErlangClauseBody.class);
+    return context instanceof ErlangGuard || context instanceof ErlangArgumentDefinition;
   }
 
   private static void perform(@NotNull List<ErlangExpression> selection) {
@@ -167,7 +181,9 @@ public class ErlangExtractFunctionHandler implements RefactoringActionHandler {
                      : null;
     String shorten = ErlangRefactoringUtil.shorten(runText != null ? ErlangElementFactory.createExpressionFromText(project, runText) : last, "extracted");
     String name = CaseFormat.UPPER_CAMEL.to(CaseFormat.LOWER_UNDERSCORE, shorten);
-    ErlangExtractFunctionDialog dialog = new ErlangExtractFunctionDialog(project, name, inParams);
+    ErlangFile erlangFile = ObjectUtils.tryCast(first.getContainingFile(), ErlangFile.class);
+    name = uniqueName(erlangFile, name, inParams.size());
+    ErlangExtractFunctionDialog dialog = new ErlangExtractFunctionDialog(project, name, inParams, erlangFile);
 
     if (ApplicationManager.getApplication().isUnitTestMode() || dialog.showAndGet()) {
       String functionName = dialog.getFunctionName();
@@ -199,6 +215,19 @@ public class ErlangExtractFunctionHandler implements RefactoringActionHandler {
     }
 
     Disposer.dispose(dialog.getDisposable());
+  }
+
+  static boolean isTaken(@Nullable ErlangFile file, @NotNull String name, int arity) {
+    return file != null && (file.getFunction(name, arity) != null || file.getImportedFunction(name, arity) != null);
+  }
+
+  @NotNull
+  private static String uniqueName(@Nullable ErlangFile file, @NotNull String name, int arity) {
+    String result = name;
+    for (int i = 1; isTaken(file, result, arity); i++) {
+      result = name + i;
+    }
+    return result;
   }
 
   @NotNull

@@ -17,12 +17,18 @@
 package org.intellij.erlang.highlighting;
 
 import com.intellij.psi.PsiElement;
+import com.intellij.psi.PsiFile;
 import com.intellij.psi.PsiReference;
 import com.intellij.psi.util.PsiTreeUtil;
+import com.intellij.usageView.UsageInfo;
+import org.intellij.erlang.ErlangFileType;
 import org.intellij.erlang.inspection.ErlangIllegalGuardInspection;
+import org.intellij.erlang.inspection.ErlangIllegalPatternInspection;
+import org.intellij.erlang.inspection.ErlangUnresolvedFunctionInspection;
 import org.intellij.erlang.inspection.ErlangUnusedTypeInspection;
 import org.intellij.erlang.macrolayer.ErlangMacroLayer;
 import org.intellij.erlang.psi.ErlangExportType;
+import org.intellij.erlang.psi.ErlangFunction;
 import org.intellij.erlang.psi.ErlangTypeDefinition;
 import org.intellij.erlang.psi.ErlangTypeRef;
 
@@ -46,13 +52,20 @@ public class ErlangHighlightingTest extends ErlangHighlightingTestBase {
   public void testUnusedFunctionEunitIsNotTheFirstIncludeLib() { doTest("eunit_not_first_include_lib_tests.erl"); } // issue 1434
   public void testUnusedFunctionEunitHrlIncludedWithInclude() { doTest("include_eunit_hrl_tests.erl", "eunit.hrl"); } // issue 1504
   public void testDuplicate()         { doTest(); }
+  public void testDuplicateAfterSplitForm() { doTest(); } // issue 1609
+  public void testLoneDot()           { doTest(); } // issue 1646
+  public void testDuplicateAfterSplitFormMadeFunction() { doTest(); } // issue 1677
+  public void testDuplicateAfterSplitFormMadeFunctionOtherArity() { doTest(); } // issue 1677
   public void testmod2()              { doTest(); } // issue 29
   public void testx()                 { doTest(); } // issue 38
   public void testUnresolvedField()   { doTest(); }
+  public void testUnresolvedFieldInRecordType() { doTest(); } // issue 1725
+  public void testUnresolvedFieldInRecordTypeCases() { doTest(); } // issue 1725
   public void test34()                { doTest(); }
   public void test124()               { doTest(); }
   public void test149()               { doTest(); }
   public void testMismatchedHead()    { doTest(); }
+  public void testFunClausesArityMismatch() { doTest(); } // issue 1666
   public void test154()               { doTest(); }
   public void test154_2()             { doTest(); }
   public void test155()               { doTest(); }
@@ -60,12 +73,19 @@ public class ErlangHighlightingTest extends ErlangHighlightingTestBase {
   public void testIoFormat()          { doTest(); }
   public void testIoFormatTwoArgumentControls() { doTest(); }
   public void testIoFormatTwoArgumentControlsOneArgument() { doTest(); }
+  public void testIoFormatModifierControlCombination() { doTest(); } // issue 1724
   public void testSuppression()       { doTest(); }
   public void testVariableResolve()   { doTest(); }
   public void testBinaryComprehensionTemplate() { doTest(); }
   public void test190()               { doTest(); }
   public void testMacrosResolve()     { doTest(); }
   public void testIfConditionalCompilation() { doTest(); }
+  public void testIfElifDefinedMacro() { doTest(); } // issue 1636
+  public void testGeneratorExpressionDoesNotSeeOwnPattern() { doTest(); } // issue 1641
+  public void testGeneratorPatternScope() { doTest(); } // issue 1641
+  public void testRepeatedGeneratorPatterns() { doTest(); } // issue 1641
+  public void testGeneratorMapKeyPattern() { doTest(); } // issue 1641
+  public void testDefinedOutsideIfElif() { doTest(); } // issue 1636
   public void test200()               { doTest(); }
   public void testSpawnTest()         { doTest(); }
   public void test211()               { doTest(); }
@@ -83,6 +103,12 @@ public class ErlangHighlightingTest extends ErlangHighlightingTestBase {
     myFixture.checkHighlighting(true, false, false);
   }
 
+  public void testIllegalPatternSizeGuardBifsR15() {
+    myFixture.configureByFile("IllegalPatternSizeGuardBifsR15.erl");
+    myFixture.enableInspections(ErlangIllegalPatternInspection.class);
+    myFixture.checkHighlighting(true, false, false);
+  }
+
   public void testIllegalPattern()    { doTest(); }
   public void testIllegalPatternMacroBinary() { doTest(); } // issue 1125
   public void testIllegalPatternMacroListOp() { doTest(); } // issue 890
@@ -92,17 +118,39 @@ public class ErlangHighlightingTest extends ErlangHighlightingTestBase {
   public void testIllegalPatternListPrefix() { doTest(); }
   public void testIllegalPatternCatchClass() { doTest(); }
   public void testIllegalPatternMapKey() { doTest(); }
+  public void testMapConstructionMatchOperator() { doTest(); } // issue 1671
+  public void testMapConstructionMatchOperatorContexts() { doTest(); }
+  public void testMapComprehensionMatchOperatorOnlySyntaxError() {
+    myFixture.configureByText("mc.erl", "-module(mc).\n-export([f/1]).\nf(L) -> #{K := V || {K, V} <- L}.\n");
+    for (var info : myFixture.doHighlighting()) {
+      assertFalse(String.valueOf(info.getDescription()), String.valueOf(info.getDescription()).startsWith("only association operators"));
+    }
+  }
   public void testIllegalPatternPredefinedMacro() { doTest(); }
   public void testIllegalPatternBinarySegmentListOp() { doTest(); }
   public void testIllegalPatternCatchClassMatch() { doTest(); }
   public void testIllegalPatternQuotedPredefinedMacro() { doTest(); }
+  public void testIllegalPatternBeamMacro() { doTest(); }
   public void testIllegalPatternNestedMapKey() { doTest(); }
   public void testIllegalPatternMapKeyRecordGuard() { doTest(); }
   public void testIllegalPatternGuardMatch() { doTest(); }
   public void testIllegalPatternCatchClassMacroCall() { doTest(); }
   public void testIllegalPatternComputedSizeAndKey() { doTest(); } // issue 1501
   public void testIllegalPatternComputedSizeAndKeyValue() { doTest(); }
+  public void testUnboundVariableInComputedBinarySize() { doTest(); } // issue 1736
+  public void testUnboundVariableInBinarySize() { doTest(); } // issue 1736
+  public void testComputedBinarySizeScopes() { doTest(); } // issue 1736
+  public void testIllegalPatternMatchInSize() { doTest(); } // issue 1737
+  public void testIllegalPatternMatchChainInSize() { doTest(); }
   public void testUnresolvedFunction(){ doTest(); }
+  public void testUnresolvedBnotOperator() { doTest(); } // issue 1600
+  public void testIllegalGuardBnotOperator() { doTest(); } // issue 1600
+  public void testIllegalGuardListOpsAndSend() { doTest(); } // issue 1772
+  public void testIllegalGuardImportedFromInclude() { doTest("IllegalGuardImportedFromInclude.erl", "IllegalGuardImportedFromInclude.hrl"); } // issue 1804
+  public void testIllegalGuardFromNestedInclude() { doTest("IllegalGuardFromNestedInclude.erl", "IllegalGuardFromNestedInclude.hrl", "IllegalGuardFromNestedInclude2.hrl"); }
+  public void testIllegalGuardSkippedInInclude() { doTest("IllegalGuardSkippedInInclude.erl", "IllegalGuardSkippedInInclude.hrl"); }
+  public void testIllegalGuardUndecidedInInclude() { doTest("IllegalGuardUndecidedInInclude.erl", "IllegalGuardUndecidedInInclude.hrl"); }
+  public void testIllegalGuardUndecidedInInclude2() { doTest("IllegalGuardUndecidedInInclude2.erl", "IllegalGuardUndecidedInInclude2.hrl"); }
   public void test354()               { doTest(); }
   public void test364()               { doTest(); }
   public void test365()               { doTest(); }
@@ -111,7 +159,13 @@ public class ErlangHighlightingTest extends ErlangHighlightingTestBase {
   public void testInFunClause()       { doTest(); }
   public void testMapKeyInFunHead()   { doTest(); }
   public void testNamedFunVariables() { doTest(); }
+  public void testNamedFunUnusedName() { doTest(); } // issue 1642
   public void testAnonymousFunLaterClauseVariables() { doTest(); }
+  public void testFunHeadRepeatedVariable() { doTest(); } // issue 1640
+  public void testFunArgumentShadowsEarlierGeneratorVariable() { doTest(); } // issue 1652
+  public void testClausePatternInCallArgument() { doTest(); } // issue 1664
+  public void testComprehensionTemplateRematch() { doTest(); } // issue 1668
+  public void testComprehensionFilterBinding() { doTest(); } // issue 1668
   public void testDuplicateExport1()  { doTest(); }
   public void testDuplicateExport2()  { doTest(); }
   public void testArityDigitSeparators() { doTest(); }
@@ -139,6 +193,7 @@ public class ErlangHighlightingTest extends ErlangHighlightingTestBase {
   public void testFunVarArityInConstantMacroArguments() { doTest(); }
   public void testFunVarArityInMacroArgumentsInTypes() { doTest(); }
   public void testFunVarArityInPredefinedMacroArguments() { doTest(); }
+  public void testFunVarArityInBeamMacroArguments() { doTest(); }
   public void test536()               { doTest("536.erl", "536.hrl"); }
   public void testExportPseudoFunctions() { doTest(); }
   public void testBasedIntegers()         { doTest(); }
@@ -148,7 +203,20 @@ public class ErlangHighlightingTest extends ErlangHighlightingTestBase {
   public void testIncorrectModuleName() { doTest(); }
   public void testModuleAttributeInHeader() { doTest("ModuleAttributeInHeader.hrl"); }
   public void testCaseHeadVariable()  { doTest(); } // issue 982
+  public void testUnboundInRecursiveFun() { doTest(); } // issue 1650
+  public void testUnboundInOwnMatchRight() { doTest(); } // issue 1650
+  public void testUnboundInGuardBoundInBody() { doTest(); } // issue 1650
+  public void testUnboundInOwnBindingNeighbours() { doTest(); } // issue 1650
+  public void testUnboundInOwnBindingClausePattern() { doTest(); } // issue 1650
+  public void testUnboundInOwnBindingCasePatternTwice() { doTest(); } // issue 1650
+  public void testUnboundInOwnBindingReceive() { doTest(); } // issue 1650
+  public void testReceiveClauseScope() { doTest(); } // issue 1727
+  public void testCaseClauseRematchTwice() { doTest(); } // issue 1651
+  public void testCaseClauseUseBeforeMatch() { doTest(); } // issue 1651
+  public void testCaseClauseNestedCasePattern() { doTest(); } // issue 1651
+  public void testCatchClassVarAssignment() { doTest(); } // issue 1648
   public void testOptionalCallbacksTuple() { doTest(); } // issue 1120
+  public void testFunArgShadowsOtherCaseClauseVariable() { doTest(); } // issue 1654
 
   public void testAttributeAnnotations() {
     String testDataFile = getTestName(false) + ".erl";
@@ -264,6 +332,56 @@ public class ErlangHighlightingTest extends ErlangHighlightingTestBase {
     doTest();
   }
 
+  // issue 2127
+  public void testUnresolvedMacrosPredefinedUndef() {
+    enableUnresolvedMacroInspection();
+    doTest();
+  }
+
+  // epp keeps ?LINE, ?FUNCTION_NAME and ?FUNCTION_ARITY after an -undef of them
+  public void testUnresolvedMacrosPredefinedUndefCases() {
+    enableUnresolvedMacroInspection();
+    doTest();
+  }
+
+  public void testUnresolvedMacrosPredefinedUndefNotReported() {
+    enableUnresolvedMacroInspection();
+    doTest();
+  }
+
+  public void testUnresolvedMacrosPredefinedUndefHeader() {
+    enableUnresolvedMacroInspection();
+    doTest("UnresolvedMacrosPredefinedUndefHeader.erl", "UnresolvedMacrosPredefinedUndefHeader.hrl");
+  }
+
+  public void testUnresolvedMacrosPredefinedUndefBare() {
+    enableUnresolvedMacroInspection();
+    doTest();
+  }
+
+  public void testUnresolvedMacrosPredefinedUndefOff() {
+    ErlangMacroLayer.setModeForTests(ErlangMacroLayer.Mode.OFF, getTestRootDisposable());
+    enableUnresolvedMacroInspection();
+    doTest();
+  }
+
+  // issue 1596
+  public void testUnresolvedMacrosQuotedPredefined() {
+    enableUnresolvedMacroInspection();
+    doTest();
+  }
+
+  // issue 2131
+  public void testUnresolvedMacrosBeam() {
+    enableUnresolvedMacroInspection();
+    doTest();
+  }
+
+  public void testUnresolvedMacrosBeamBare() {
+    enableUnresolvedMacroInspection();
+    doTest();
+  }
+
   public void testMacroThenStringLiteral() {
     enableUnresolvedMacroInspection();
     doTest();
@@ -311,6 +429,92 @@ public class ErlangHighlightingTest extends ErlangHighlightingTestBase {
     doTest("UnusedTypeInHeader.hrl", "unused_type_in_header_user.erl");
   }
 
+  // issue 1687: erlc -Wall does not warn about a type that only an included header uses
+  public void testTypeUsedOnlyInIncludedHeaderIsNotUnused() {
+    myFixture.enableInspections(ErlangUnusedTypeInspection.class);
+    myFixture.addFileToProject("h.hrl", "-record(r, {a :: loc()}).\n");
+    myFixture.configureByText("m.erl", """
+      -module(m).
+      -export([f/0]).
+      -type loc() :: integer().
+      -type <warning descr="Unused type 'unused'">unused</warning>() :: atom().
+      -include("h.hrl").
+      f() -> #r{a = 1}.""");
+    myFixture.checkHighlighting(true, false, false);
+  }
+
+  public void testTypeUsedOnlyInNestedIncludedHeaderIsNotUnused() {
+    myFixture.enableInspections(ErlangUnusedTypeInspection.class);
+    myFixture.addFileToProject("inner.hrl", "-record(r, {a :: ?MODULE:loc(), b :: pair(atom())}).\n");
+    myFixture.addFileToProject("outer.hrl", "-include(\"inner.hrl\").\n");
+    myFixture.configureByText("m.erl", """
+      -module(m).
+      -export([f/0]).
+      -type loc() :: integer().
+      -type pair(A) :: {A, A}.
+      -include("outer.hrl").
+      f() -> #r{a = 1}.""");
+    myFixture.checkHighlighting(true, false, false);
+  }
+
+  public void testOtherArityRemoteOrBareAtomInHeaderIsNotUse() {
+    myFixture.enableInspections(ErlangUnusedTypeInspection.class);
+    myFixture.addFileToProject("h.hrl", "-record(r, {a :: loc(integer()), b :: other:loc(), c :: loc}).\n");
+    myFixture.configureByText("m.erl", """
+      -module(m).
+      -export([f/0]).
+      -type <warning descr="Unused type 'loc'">loc</warning>() :: integer().
+      -type loc(T) :: [T].
+      -include("h.hrl").
+      f() -> #r{a = [1]}.""");
+    myFixture.checkHighlighting(true, false, false);
+  }
+
+  // issue 1990: erlc expands ?N() to foo(), so foo() is used
+  public void testTypeNamedThroughMacroIsNotUnused() {
+    myFixture.enableInspections(ErlangUnusedTypeInspection.class);
+    myFixture.configureByText("m.erl", """
+      -module(m).
+      -export_type([t/0]).
+      -define(N, foo).
+      -type foo() :: [].
+      -type t() :: ?N().""");
+    myFixture.checkHighlighting(true, false, false);
+  }
+
+  // issue 1990: a macro body that names the type only as a value, or with another arity, is no use of it
+  public void testTypeNamedThroughMacroAsValueOrOtherArityIsUnused() {
+    myFixture.enableInspections(ErlangUnusedTypeInspection.class);
+    myFixture.configureByText("m.erl", """
+      -module(m).
+      -export([f/0]).
+      -export_type([t/0]).
+      -define(N, foo).
+      -define(B, bar).
+      -type <warning descr="Unused type 'foo'">foo</warning>() :: [].
+      -type <warning descr="Unused type 'bar'">bar</warning>(T) :: [T].
+      -type t() :: ?B().
+      f() -> ?N.""");
+    myFixture.checkHighlighting(true, false, false);
+  }
+
+  // issue 1684: a header whose extension is not lowercase is still an Erlang header
+  public void testNoUnusedTypeInUppercaseHeader() {
+    myFixture.enableInspections(ErlangUnusedTypeInspection.class);
+    myFixture.configureByFiles("UnusedTypeInUppercaseHeader.HRL", "unused_type_in_uppercase_header_user.erl");
+    assertEquals(ErlangFileType.HEADER, myFixture.getFile().getFileType());
+    setUpInspections(myFixture);
+    myFixture.checkHighlighting(true, false, false);
+  }
+
+  // issue 1684: the unused function inspection skips such a header too
+  public void testNoUnusedFunctionInUppercaseHeader() {
+    myFixture.configureByText("fns.HRL", "f() -> ok.\n");
+    assertEquals(ErlangFileType.HEADER, myFixture.getFile().getFileType());
+    setUpInspections(myFixture);
+    myFixture.checkHighlighting(true, false, false);
+  }
+
   // issue 1561
   public void testModuleMacroQualifiedType() {
     myFixture.enableInspections(ErlangUnusedTypeInspection.class);
@@ -330,6 +534,25 @@ public class ErlangHighlightingTest extends ErlangHighlightingTestBase {
     PsiElement resolved = ref.getReference().resolve();
     assertInstanceOf(resolved, ErlangTypeDefinition.class);
     assertEquals("priv", ((ErlangTypeDefinition) resolved).getName());
+  }
+
+  // issue 2043: erlc compiles ?'MODULE':t() as a use of the local type t, as ?MODULE:t()
+  public void testQuotedModuleMacroQualifiedType() {
+    myFixture.enableInspections(ErlangUnusedTypeInspection.class);
+    myFixture.configureByText("c.erl", """
+      -module(c).
+      -export_type([u/0]).
+      -type t() :: integer().
+      -type u() :: ?'MODULE':t().""");
+    myFixture.checkHighlighting();
+    ErlangTypeRef ref = null;
+    for (ErlangTypeRef r : PsiTreeUtil.findChildrenOfType(myFixture.getFile(), ErlangTypeRef.class)) {
+      if (r.getParent().getText().equals("?'MODULE':t()")) ref = r;
+    }
+    assertNotNull(ref);
+    PsiElement resolved = ref.getReference().resolve();
+    assertInstanceOf(resolved, ErlangTypeDefinition.class);
+    assertEquals("t", ((ErlangTypeDefinition) resolved).getName());
   }
 
   // issue 1561: ?MOD:t() is not a use of the local type t
@@ -354,6 +577,127 @@ public class ErlangHighlightingTest extends ErlangHighlightingTestBase {
     myFixture.checkHighlighting();
   }
 
+  // issue 2046: with -define(MOD, other), ?MOD:t() is the type t of other, also without the macro layer
+  public void testOtherMacroQualifiedTypeResolvesToOtherModuleWithoutMacroLayer() {
+    ErlangMacroLayer.setModeForTests(ErlangMacroLayer.Mode.OFF, getTestRootDisposable());
+    myFixture.addFileToProject("other.erl", "-module(other).\n-export_type([t/0]).\n-type t() :: atom().\n");
+    myFixture.configureByText("own.erl", """
+      -module(own).
+      -export_type([u/0]).
+      -define(MOD, other).
+      -type u() :: ?MOD:t().""");
+    ErlangTypeRef ref = null;
+    for (ErlangTypeRef r : PsiTreeUtil.findChildrenOfType(myFixture.getFile(), ErlangTypeRef.class)) {
+      if (r.getParent().getText().equals("?MOD:t()")) ref = r;
+    }
+    assertNotNull(ref);
+    PsiElement resolved = ref.getReference().resolve();
+    assertInstanceOf(resolved, ErlangTypeDefinition.class);
+    assertEquals("other.erl", resolved.getContainingFile().getName());
+  }
+
+  // issue 2046: find usages of the type t of other finds ?MOD:t()
+  public void testOtherMacroQualifiedTypeIsUsageOfOtherModuleTypeWithoutMacroLayer() {
+    ErlangMacroLayer.setModeForTests(ErlangMacroLayer.Mode.OFF, getTestRootDisposable());
+    myFixture.addFileToProject("own.erl", """
+      -module(own).
+      -export_type([u/0]).
+      -define(MOD, other).
+      -type u() :: ?MOD:t().""");
+    myFixture.configureByText("other.erl", "-module(other).\n-export_type([t/0]).\n-type <caret>t() :: atom().\n");
+    List<String> usages = new ArrayList<>();
+    for (UsageInfo u : myFixture.findUsages(myFixture.getElementAtCaret())) {
+      usages.add(u.getFile().getName() + ":" + u.getElement().getParent().getText());
+    }
+    usages.sort(null);
+    assertEquals(List.of("other.erl:[t/0]", "own.erl:?MOD:t()"), usages);
+  }
+
+  // issue 2046: a macro qualifier that is not one plain atom names no module
+  public void testOtherMacroQualifiedTypeUnresolvedForOtherMacrosWithoutMacroLayer() {
+    ErlangMacroLayer.setModeForTests(ErlangMacroLayer.Mode.OFF, getTestRootDisposable());
+    myFixture.addFileToProject("other.erl", "-module(other).\n-export_type([t/0]).\n-type t() :: atom().\n");
+    myFixture.addFileToProject("another.erl", "-module(another).\n-export_type([t/0]).\n-type t() :: atom().\n");
+    myFixture.configureByText("own.erl", """
+      -module(own).
+      -export_type([u/0]).
+      -ifdef(X).
+      -define(BRANCH, other).
+      -else.
+      -define(BRANCH, another).
+      -endif.
+      -define(PARAM(), other).
+      -define(EXPR, other:t).
+      -define(QUOTED, 'other').
+      -type t() :: integer().
+      -type u() :: {?BRANCH:t(), ?PARAM:t(), ?EXPR:t(), ?UNDEFINED:t(), ?QUOTED:t()}.""");
+    List<String> resolved = new ArrayList<>();
+    for (ErlangTypeRef r : PsiTreeUtil.findChildrenOfType(myFixture.getFile(), ErlangTypeRef.class)) {
+      if (!r.getParent().getText().startsWith("?")) continue;
+      PsiElement target = r.getReference().resolve();
+      resolved.add(r.getParent().getText() + "=" + (target == null ? null : target.getContainingFile().getName()));
+    }
+    assertEquals(List.of("?BRANCH:t()=null", "?PARAM:t()=null", "?EXPR:t()=null", "?UNDEFINED:t()=null", "?QUOTED:t()=other.erl"), resolved);
+  }
+
+  // issue 2046: ?MOD(third):t() is not the type t of the module of -define(MOD, other)
+  public void testMacroCallQualifiedTypeIsNotTypeOfParameterlessMacroModule() {
+    doTestMacroCallQualifiedTypeIsNotTypeOfParameterlessMacroModule();
+  }
+
+  public void testMacroCallQualifiedTypeIsNotTypeOfParameterlessMacroModuleWithoutMacroLayer() {
+    ErlangMacroLayer.setModeForTests(ErlangMacroLayer.Mode.OFF, getTestRootDisposable());
+    doTestMacroCallQualifiedTypeIsNotTypeOfParameterlessMacroModule();
+  }
+
+  private void doTestMacroCallQualifiedTypeIsNotTypeOfParameterlessMacroModule() {
+    myFixture.addFileToProject("third.erl", "-module(third).\n-export_type([t/0]).\n-type t() :: atom().\n");
+    myFixture.addFileToProject("own.erl", """
+      -module(own).
+      -export_type([u/0, v/0]).
+      -define(MOD, other).
+      -define(MOD(X), X).
+      -type u() :: ?MOD(third):t().
+      -type v() :: ?MOD:t().""");
+    myFixture.configureByText("other.erl", "-module(other).\n-export_type([t/0]).\n-type <caret>t() :: atom().\n");
+    List<String> usages = new ArrayList<>();
+    for (UsageInfo u : myFixture.findUsages(myFixture.getElementAtCaret())) {
+      usages.add(u.getFile().getName() + ":" + u.getElement().getParent().getText());
+    }
+    usages.sort(null);
+    assertEquals(List.of("other.erl:[t/0]", "own.erl:?MOD:t()"), usages);
+    PsiFile own = myFixture.getPsiManager().findFile(myFixture.findFileInTempDir("own.erl"));
+    for (ErlangTypeRef r : PsiTreeUtil.findChildrenOfType(own, ErlangTypeRef.class)) {
+      if (!r.getParent().getText().equals("?MOD(third):t()")) continue;
+      PsiElement target = r.getReference().resolve();
+      assertFalse(target != null && "other.erl".equals(target.getContainingFile().getName()));
+      return;
+    }
+    fail("no ?MOD(third):t()");
+  }
+
+  // issue 2042: ?MOD(1):t() is a remote type, not a use of the local type t
+  public void testArgumentMacroQualifiedTypeIsNotUseOfLocalType() {
+    doTestArgumentMacroQualifiedTypeIsNotUseOfLocalType();
+  }
+
+  public void testArgumentMacroQualifiedTypeIsNotUseOfLocalTypeWithoutMacroLayer() {
+    ErlangMacroLayer.setModeForTests(ErlangMacroLayer.Mode.OFF, getTestRootDisposable());
+    doTestArgumentMacroQualifiedTypeIsNotUseOfLocalType();
+  }
+
+  private void doTestArgumentMacroQualifiedTypeIsNotUseOfLocalType() {
+    myFixture.enableInspections(ErlangUnusedTypeInspection.class);
+    myFixture.addFileToProject("other.erl", "-module(other).\n-export_type([t/0]).\n-type t() :: atom().\n");
+    myFixture.configureByText("own.erl", """
+      -module(own).
+      -export_type([u/0]).
+      -define(MOD(X), other).
+      -type <warning descr="Unused type 't'">t</warning>() :: integer().
+      -type u() :: ?MOD(1):t().""");
+    myFixture.checkHighlighting();
+  }
+
   // issue 1554: a bare atom in a type is not a use of the type with the same name
   public void testAtomInTypeIsNotUseOfType() {
     myFixture.enableInspections(ErlangUnusedTypeInspection.class);
@@ -371,6 +715,24 @@ public class ErlangHighlightingTest extends ErlangHighlightingTestBase {
     PsiElement resolved = useOfTreeA.getReference().resolve();
     assertInstanceOf(resolved, ErlangTypeDefinition.class);
     assertEquals(1, ((ErlangTypeDefinition) resolved).getArity());
+  }
+
+  // issue 1001: the parameterized type known_transport(X) next to known_transport()
+  public void testParameterizedTypeNextToNullaryTypeResolvesByArity() {
+    myFixture.enableInspections(ErlangUnusedTypeInspection.class);
+    myFixture.configureByText("tr.erl", "-module(tr).\n-export([tcp/0, is_tls/1]).\n-export_type([transport/0]).\n" +
+                                        "-type transport_atom() :: udp | tcp | tls.\n" +
+                                        "-type transport() :: known_transport() | other_transport().\n" +
+                                        "-type known_transport() :: {transport, transport_atom()}.\n" +
+                                        "-type known_transport(X) :: {transport, X}.\n" +
+                                        "-type other_transport() :: {other_transport, binary()}.\n" +
+                                        "-spec tcp() -> known_transport(tcp).\ntcp() -> {transport, tcp}.\n" +
+                                        "-spec is_tls(known_transport()) -> boolean().\nis_tls({transport, T}) -> T =:= tls.\n");
+    myFixture.checkHighlighting(true, false, false);
+    assertResolvesToArity(findTypeRef("known_transport(tcp)").getReference(), 1);
+    for (ErlangTypeRef ref : PsiTreeUtil.findChildrenOfType(myFixture.getFile(), ErlangTypeRef.class)) {
+      if (ref.getParent().getText().equals("known_transport()")) assertResolvesToArity(ref.getReference(), 0);
+    }
   }
 
   public void testExportTypeResolvesByArity() {
@@ -459,6 +821,70 @@ public class ErlangHighlightingTest extends ErlangHighlightingTestBase {
     myFixture.configureByText("h.hrl", "-define(X, a).\n-type <caret>t() :: a.\n-type t(A) :: {A}.\n-type u() :: t(?X).\n");
     myFixture.renameElementAtCaret("zz");
     myFixture.checkResult("-define(X, a).\n-type zz() :: a.\n-type t(A) :: {A}.\n-type u() :: t(?X).\n");
+  }
+
+  // issue 1989: erlc -Wall reports only bar() as unused, foo() is used inside the macro argument
+  public void testTypeUsedInsideMacroArgumentIsNotUnused() {
+    myFixture.enableInspections(ErlangUnusedTypeInspection.class);
+    myFixture.configureByText("t.erl", """
+      -module(t).
+      -export_type([t/0]).
+      -define(LIST(X), [X]).
+      -type foo() :: [].
+      -type <warning descr="Unused type 'bar'">bar</warning>() :: [].
+      -type t() :: ?LIST(foo()).""");
+    myFixture.checkHighlighting(true, false, false);
+  }
+
+  // issue 1989
+  public void testRenameTypeUsedInsideMacroArgument() {
+    myFixture.configureByText("t.erl", "-module(t).\n-export_type([t/0]).\n-define(LIST(X), [X]).\n" +
+                                       "-type <caret>foo() :: [].\n-type t() :: ?LIST(foo()).\n");
+    myFixture.renameElementAtCaret("zz");
+    myFixture.checkResult("-module(t).\n-export_type([t/0]).\n-define(LIST(X), [X]).\n" +
+                          "-type zz() :: [].\n-type t() :: ?LIST(zz()).\n");
+  }
+
+  public void testTypeUsedInsideMacroArgumentIsNotUnusedWithLayerOff() {
+    ErlangMacroLayer.setModeForTests(ErlangMacroLayer.Mode.OFF, getTestRootDisposable());
+    myFixture.enableInspections(ErlangUnusedTypeInspection.class);
+    myFixture.configureByText("t.erl", """
+      -module(t).
+      -export_type([t/0]).
+      -define(PAIR(X, Y), {X, Y}).
+      -type foo() :: [].
+      -type bar(A) :: [A].
+      -type <warning descr="Unused type 'baz'">baz</warning>() :: [].
+      -type t() :: ?PAIR(foo(), {bar(integer()), atom()}).""");
+    myFixture.checkHighlighting(true, false, false);
+  }
+
+  public void testTypeUsedInsideMacroArgumentResolvesToCountedArity() {
+    myFixture.configureByText("t.erl", "-module(t).\n-define(LIST(X), [X]).\n-type foo() :: a.\n-type foo(A) :: [A].\n" +
+                                       "-type t() :: ?LIST(foo(a)).\n");
+    assertResolvesToArity(myFixture.getFile().findReferenceAt(myFixture.getFile().getText().indexOf("foo(a)")), 1);
+  }
+
+  public void testRemoteTypeUsedInsideMacroArgumentResolves() {
+    myFixture.addFileToProject("m.erl", "-module(m).\n-export_type([foo/0]).\n-type foo() :: a.\n");
+    myFixture.configureByText("t.erl", "-module(t).\n-define(LIST(X), [X]).\n-type t() :: ?LIST(m:foo()).\n");
+    PsiElement resolved = myFixture.getFile().findReferenceAt(myFixture.getFile().getText().indexOf("foo()")).resolve();
+    assertEquals("foo/0", describe(resolved));
+    assertEquals("m.erl", resolved.getContainingFile().getName());
+  }
+
+  public void testTypeUsedInsideMacroArgumentIsNotUnresolvedFunction() {
+    myFixture.enableInspections(ErlangUnresolvedFunctionInspection.class);
+    myFixture.configureByText("t.erl", "-module(t).\n-export_type([t/0]).\n-define(LIST(X), [X]).\n-type foo() :: [].\n" +
+                                       "-type t() :: ?LIST(foo()).\n");
+    myFixture.checkHighlighting(true, false, false);
+  }
+
+  public void testFunctionCallInsideMacroArgumentOfExpressionResolvesToFunction() {
+    myFixture.configureByText("t.erl", "-module(t).\n-define(LIST(X), [X]).\n-type foo() :: a.\n" +
+                                       "foo() -> a.\nbar() -> ?LIST(foo()).\n");
+    PsiElement resolved = myFixture.getFile().findReferenceAt(myFixture.getFile().getText().lastIndexOf("foo()")).resolve();
+    assertInstanceOf(resolved, ErlangFunction.class);
   }
 
   private static String describe(PsiElement element) {

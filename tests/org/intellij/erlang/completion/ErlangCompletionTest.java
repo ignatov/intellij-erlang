@@ -29,6 +29,7 @@ import com.intellij.testFramework.fixtures.DefaultLightProjectDescriptor;
 import com.intellij.util.ArrayUtilRt;
 import com.intellij.util.containers.ContainerUtil;
 import org.intellij.erlang.index.ErlangModuleIndex;
+import org.intellij.erlang.macrolayer.ErlangMacroLayer;
 import org.intellij.erlang.psi.impl.ErlangPsiImplUtil;
 import org.intellij.erlang.sdk.ErlangSdkRelease;
 import org.intellij.erlang.sdk.ErlangSdkType;
@@ -122,6 +123,7 @@ public class ErlangCompletionTest extends ErlangCompletionTestBase {
   }
 
   public void testVariablesFromCaseHead() { doTestInclude("foo() -> case V = 1 of _ -> <caret> end.", "V"); }
+  public void testVariableFromComprehensionFilter() { doTestInclude("foo(L) -> [X<caret> || Xg <- L, Xf = Xg].", "Xg", "Xf"); } // issue 1668
   public void testNoFunVariablesFromCaseHead() { doTestVariants("foo() -> case (fun(Yy) -> Zz = Yy end)(1) of _ -> <caret> end.", CompletionType.BASIC, 1, CheckType.EXCLUDES, "Yy", "Zz"); }
   public void testFunctions() {
     doTestInclude(
@@ -166,6 +168,19 @@ public class ErlangCompletionTest extends ErlangCompletionTestBase {
       "bar(A)-> #foo{<caret>}", "id", "two");
   }
   
+  // issue 1669
+  public void testRecordFieldsOfRecordNamedLikeVariable() {
+    doTestEquals(
+      "-record('Foo', {id, two}).\n" +
+      "bar(A)-> #Foo{<caret>}", "id", "two");
+  }
+
+  public void testRecordFieldsOfRecordNamedLikeReservedWord() {
+    doTestEquals(
+      "-record('when', {id, two}).\n" +
+      "bar(A)-> A#when{<caret>}", "id", "two");
+  }
+
   public void testRecordFieldsFromTypedMacro() {
     doTestEquals(
       "-define(BASE(M), module = M :: atom(), id :: atom()).\n" +
@@ -384,6 +399,49 @@ public class ErlangCompletionTest extends ErlangCompletionTestBase {
     assertEquals(presentations.toString(), 2, new HashSet<>(presentations).size());
   }
 
+  public void testBuiltInTypeShowsArityNextToLocalTypeOfSameName() {
+    myFixture.configureByText("a.erl", """
+      -type list(A, B) :: {A, B}.
+      -type t() :: lis<caret>.""");
+    LookupElement[] elements = myFixture.completeBasic();
+    assertNotNull(elements);
+    List<String> presentations = ContainerUtil.mapNotNull(elements, e -> {
+      if (!e.getLookupString().equals("list")) return null;
+      LookupElementPresentation p = LookupElementPresentation.renderElement(e);
+      return p.getItemText() + "|" + p.getTailText();
+    });
+    assertEquals(presentations.toString(), 2, presentations.size());
+    for (String presentation : presentations) {
+      assertTrue(presentations.toString(), presentation.startsWith("list|/"));
+    }
+  }
+
+  public void testBuiltInTypeWithTwoAritiesShowsBoth() {
+    myFixture.configureByText("a.erl", "-type t() :: nonempty_lis<caret>.");
+    LookupElement[] elements = myFixture.completeBasic();
+    assertNotNull(elements);
+    LookupElement element = ContainerUtil.find(elements, e -> e.getLookupString().equals("nonempty_list"));
+    assertNotNull(element);
+    assertEquals("/0,1", LookupElementPresentation.renderElement(element).getTailText());
+  }
+
+  public void testLocalTypeHidesOneArityOfBuiltInType() {
+    myFixture.configureByText("a.erl", """
+      -type list() :: [a].
+      -type t() :: lis<caret>.""");
+    LookupElement[] elements = myFixture.completeBasic();
+    assertNotNull(elements);
+    List<String> tails = ContainerUtil.mapNotNull(elements, e ->
+      e.getLookupString().equals("list") ? LookupElementPresentation.renderElement(e).getTailText() : null);
+    assertSameElements(tails, "/0", "/1");
+    myFixture.getLookup().setCurrentItem(ContainerUtil.find(elements, e ->
+      e.getLookupString().equals("list") && "/1".equals(LookupElementPresentation.renderElement(e).getTailText())));
+    myFixture.finishLookup(Lookup.NORMAL_SELECT_CHAR);
+    myFixture.checkResult("""
+      -type list() :: [a].
+      -type t() :: list(<caret>).""");
+  }
+
   public void testNoUndefinedOrDeprecatedBuiltInTypes() {
     doTestVariants("-type foo() :: <caret>.", CompletionType.BASIC, 1, CheckType.EXCLUDES, "improper_list", "bool");
   }
@@ -463,6 +521,17 @@ public class ErlangCompletionTest extends ErlangCompletionTestBase {
     doTestEquals("-spec f() -> other3:h<caret>.", "h", "h2");
   }
 
+  public void testModuleQualifiedTypesExportedWithEscapedAtom() {
+    myFixture.addFileToProject("other4.erl", """
+      -module(other4).
+      -export_type(['\\x74t'/0, tu/0]).
+      -type tt() :: ok.
+      -type tu() :: ok.
+      -type tpriv() :: ok.
+      """);
+    doTestEquals("-spec f() -> other4:t<caret>.", "tt", "tu");
+  }
+
   public void testModuleQualifiedTypesOfOwnModuleInHeader() {
     myFixture.addFileToProject("own.erl", """
       -module(own).
@@ -524,6 +593,144 @@ public class ErlangCompletionTest extends ErlangCompletionTestBase {
       -type priv_list() :: [priv()].
       -spec f() -> ?MODULE:p<caret>.""");
     doTestVariantsInner(CompletionType.BASIC, 1, CheckType.EQUALS, "priv", "priv_list");
+  }
+
+  // issue 2046: ?MOD: with -define(MOD, other) offers the exported types of other
+  public void testOtherMacroQualifiedTypes() {
+    doTestOtherMacroQualifiedTypes();
+  }
+
+  public void testOtherMacroQualifiedTypesWithoutMacroLayer() {
+    ErlangMacroLayer.setModeForTests(ErlangMacroLayer.Mode.OFF, getTestRootDisposable());
+    doTestOtherMacroQualifiedTypes();
+  }
+
+  private void doTestOtherMacroQualifiedTypes() {
+    myFixture.addFileToProject("other.erl", "-module(other).\n-export_type([t/0, t2/0]).\n-type t() :: atom().\n-type t2() :: t().\n-type hidden() :: t().\n");
+    myFixture.configureByText("own.erl", """
+      -module(own).
+      -define(MOD, other).
+      -type priv() :: integer().
+      -spec f() -> ?MOD:<caret>.""");
+    doTestVariantsInner(CompletionType.BASIC, 1, CheckType.EQUALS, "t", "t2");
+  }
+
+  // issue 2046: ?MOD(third): offers nothing of the module of -define(MOD, other)
+  public void testMacroCallQualifiedTypes() {
+    doTestMacroCallQualifiedTypes("t", "t3");
+  }
+
+  public void testMacroCallQualifiedTypesWithoutMacroLayer() {
+    ErlangMacroLayer.setModeForTests(ErlangMacroLayer.Mode.OFF, getTestRootDisposable());
+    doTestMacroCallQualifiedTypes();
+  }
+
+  private void doTestMacroCallQualifiedTypes(String... expected) {
+    myFixture.addFileToProject("other.erl", "-module(other).\n-export_type([t/0, t2/0]).\n-type t() :: atom().\n-type t2() :: t().\n");
+    myFixture.addFileToProject("third.erl", "-module(third).\n-export_type([t/0, t3/0]).\n-type t() :: atom().\n-type t3() :: t().\n");
+    myFixture.configureByText("own.erl", """
+      -module(own).
+      -define(MOD, other).
+      -define(MOD(X), X).
+      -spec f() -> ?MOD(third):<caret>.""");
+    doTestVariantsInner(CompletionType.BASIC, 1, CheckType.EQUALS, expected);
+  }
+
+  // issue 2043
+  public void testModuleQualifiedTypesOfQuotedModuleMacro() {
+    myFixture.configureByText("own.erl", """
+      -module(own).
+      -type priv() :: integer().
+      -type priv_list() :: [priv()].
+      -spec f() -> ?'MODULE':<caret>.""");
+    doTestVariantsInner(CompletionType.BASIC, 1, CheckType.EQUALS, "priv", "priv_list");
+  }
+
+  // issue 2043
+  public void testQuotedModuleMacroQualifiedFunctions() {
+    myFixture.configureByText("own.erl", """
+      -module(own).
+      -export([all/0, exported_fn/0]).
+      exported_fn() -> ok.
+      priv_fn() -> ok.
+      all() -> ?'MODULE':<caret>.""");
+    doTestVariantsInner(CompletionType.BASIC, 1, CheckType.EQUALS, "all", "exported_fn", "module_info", "module_info");
+  }
+
+  public void testModuleMacroQualifiedFunctions() {
+    doTestModuleMacroQualifiedFunctions();
+  }
+
+  public void testModuleMacroQualifiedFunctionsWithoutMacroLayer() {
+    ErlangMacroLayer.setModeForTests(ErlangMacroLayer.Mode.OFF, getTestRootDisposable());
+    doTestModuleMacroQualifiedFunctions();
+  }
+
+  public void testModuleMacroQualifiedFunctionsWithPrefix() {
+    myFixture.configureByText("own.erl", """
+      -module(own).
+      -export([all/0, exported_fn/0, exported_other/0]).
+      exported_fn() -> ok.
+      exported_other() -> ok.
+      all() -> ?MODULE:exported_<caret>.""");
+    doTestVariantsInner(CompletionType.BASIC, 1, CheckType.EQUALS, "exported_fn", "exported_other");
+  }
+
+  public void testModuleMacroQualifiedFunctionsBeforeComma() {
+    myFixture.configureByText("own.erl", """
+      -module(own).
+      -export([all/0, exported_fn/0]).
+      exported_fn() -> ok.
+      priv_fn() -> ok.
+      all() -> ?MODULE:<caret>, ok.""");
+    doTestVariantsInner(CompletionType.BASIC, 1, CheckType.EQUALS, "all", "exported_fn", "module_info", "module_info");
+  }
+
+  public void testOtherMacroQualifiedFunctions() {
+    myFixture.configureByText("own.erl", """
+      -module(own).
+      -export([all/0, exported_fn/0]).
+      -define(OTHER, own).
+      exported_fn() -> ok.
+      all() -> ?OTHER:<caret>.""");
+    doTestVariantsInner(CompletionType.BASIC, 1, CheckType.EQUALS, "module_info", "module_info");
+  }
+
+  public void testModuleMacroQualifiedFunctionsOmitModulesStartingWithTheModuleName() {
+    doTestModuleMacroQualifiedFunctionsOmitOwnHelper("all() -> ?MODULE:<caret>.");
+  }
+
+  public void testModuleMacroQualifiedFunctionsBeforeCommaOmitModulesStartingWithTheModuleName() {
+    doTestModuleMacroQualifiedFunctionsOmitOwnHelper("all() -> ?MODULE:<caret>, ok.");
+  }
+
+  public void testModuleMacroQualifiedFunctionsWithoutMacroLayerOmitModulesStartingWithTheModuleName() {
+    ErlangMacroLayer.setModeForTests(ErlangMacroLayer.Mode.OFF, getTestRootDisposable());
+    doTestModuleMacroQualifiedFunctionsOmitOwnHelper("all() -> ?MODULE:<caret>.");
+  }
+
+  private void doTestModuleMacroQualifiedFunctionsOmitOwnHelper(@NotNull String body) {
+    myFixture.addFileToProject("own_helper.erl", "-module(own_helper).\n-export([help/0]).\nhelp() -> ok.\n");
+    String header = "-module(own).\n-export([all/0, exported_fn/0]).\nexported_fn() -> ok.\n";
+    myFixture.configureByText("own.erl", header + body);
+    LookupElement[] elements = myFixture.completeBasic();
+    assertNotNull(elements);
+    List<String> strings = ContainerUtil.map(elements, LookupElement::getLookupString);
+    assertFalse(strings.toString(), strings.contains("own_helper:help"));
+    myFixture.getLookup().setCurrentItem(ContainerUtil.find(elements, e -> e.getLookupString().equals("exported_fn")));
+    myFixture.finishLookup(Lookup.NORMAL_SELECT_CHAR);
+    myFixture.checkResult(header + body.replace("?MODULE:<caret>", "?MODULE:exported_fn()<caret>"));
+  }
+
+  private void doTestModuleMacroQualifiedFunctions() {
+    myFixture.configureByText("own.erl", """
+      -module(own).
+      -export([all/0, exported_fn/0]).
+      exported_fn() -> ok.
+      priv_fn() -> ok.
+      all() -> ?MODULE:<caret>.""");
+    doTestVariantsInner(CompletionType.BASIC, 1, CheckType.EQUALS, "all", "exported_fn", "module_info", "module_info");
+    // means "all/0", "exported_fn/0", "module_info/0", "module_info/1"
   }
 
   private void addTypesRemoteModule() {
@@ -873,6 +1080,51 @@ public class ErlangCompletionTest extends ErlangCompletionTestBase {
     doCheckResult("foo() -> fun <caret>", "foo() -> fun foo/0", Lookup.NORMAL_SELECT_CHAR);
   }
 
+  public void testRemoteFunctionExpressionWithoutPrefix() {
+    myFixture.configureByText("mymodule.erl",
+                              "-module(mymodule). -export(['тест'/3, 'dec_D-1'/2, bar/1]). 'тест'(A, B, C) -> ok. 'dec_D-1'(A, B) -> ok. bar(A) -> ok.");
+    doTestEquals("foo() -> fun mymodule:<caret>", "bar", "dec_D-1", "тест", "module_info");
+  }
+
+  public void testRemoteFunctionExpressionWithoutPrefixInsertsArity() {
+    doCheckQuotedRemoteFunction("foo() -> fun mymodule:<caret>", "dec_D-1", "foo() -> fun mymodule:'dec_D-1'/2<caret>");
+  }
+
+  public void testRemoteFunctionExpressionWithoutPrefixAsCallArgument() {
+    doCheckRemoteFunctionExpressionWithoutPrefix("foo(L) -> lists:map(fun mymodule:<caret>, L).");
+  }
+
+  public void testRemoteFunctionExpressionWithoutPrefixInMatch() {
+    doCheckRemoteFunctionExpressionWithoutPrefix("foo() -> F = fun mymodule:<caret>, F.");
+  }
+
+  public void testRemoteFunctionExpressionWithoutPrefixInLaterExpression() {
+    doCheckRemoteFunctionExpressionWithoutPrefix("foo() -> X = 1, fun mymodule:<caret>.");
+  }
+
+  public void testRemoteFunctionExpressionWithoutPrefixInList() {
+    doCheckRemoteFunctionExpressionWithoutPrefix("foo() -> [fun mymodule:<caret>].");
+  }
+
+  public void testQuotedRemoteFunctionExpressionWithoutPrefixAsCallArgument() {
+    doCheckRemoteFunctionExpressionWithoutPrefix("foo(L) -> lists:map(fun 'mymodule':<caret>, L).");
+  }
+
+  public void testVariableModuleFunctionExpressionWithoutPrefixAsCallArgument() {
+    myFixture.configureByText("mymodule.erl", "-module(mymodule). -export([bar/1]). bar(A) -> ok.");
+    doTestVariants("foo(L, Mod) -> lists:map(fun Mod:<caret>, L).", CompletionType.BASIC, 1, CheckType.EXCLUDES, "bar");
+  }
+
+  private void doCheckRemoteFunctionExpressionWithoutPrefix(@NotNull String text) {
+    myFixture.configureByText("mymodule.erl", "-module(mymodule). -export([bar/1]). bar(A) -> ok.");
+    doTestEquals(text, "bar", "module_info");
+  }
+
+  public void testModuleMacroFunctionExpressionWithoutPrefix() {
+    doTestInclude("bar(A) -> A. foo() -> fun ?MODULE:<caret>", "bar", "foo");
+    assertDoesntContain(myFixture.getLookupElementStrings(), "a", "lists");
+  }
+
   public void testRemoteFunctionExpressionQuotedWithStartQuote() {
     doCheckQuotedRemoteFunction("foo() -> fun mymodule:'те<caret>", "тест", "foo() -> fun mymodule:'тест'/3<caret>");
   }
@@ -1003,6 +1255,17 @@ public class ErlangCompletionTest extends ErlangCompletionTestBase {
     doTestVariantsInner(CompletionType.BASIC, 1, CheckType.INCLUDES, "testapp/");
   }
 
+  public void testIncludeCompletionBeforeOpeningQuote() {
+    myFixture.addFileToProject("x.hrl", "");
+    myFixture.configureByText("m.erl", "-module(m).\n-include(<caret>\"x.hrl\").\n");
+    assertEmpty(myFixture.completeBasic());
+  }
+
+  public void testIncludeLibCompletionBeforeOpeningQuote() {
+    myFixture.configureByText("m.erl", "-module(m).\n-include_lib(<caret>\"kernel/include/file.hrl\").\n");
+    assertEmpty(myFixture.completeBasic());
+  }
+
   public void testSmartInteger() {
     doSmartTest("""
                   -spec g(A :: integer()) -> integer().
@@ -1014,6 +1277,90 @@ public class ErlangCompletionTest extends ErlangCompletionTestBase {
                       B3 = 1 + 1*1,
                       g(<caret>);""",
                 CheckType.EQUALS, "B4", "B3", "g");
+  }
+
+  // issue 2112: a variable bound to a macro use has the type of the macro's value
+  public void testSmartAtomMacroUse() {
+    doSmartTest("""
+                  -define(TIMEOUT, 5000).
+                  -define(SERVER, ?MODULE).
+                  -define(MODE, normal).
+                  -spec g(A :: atom()) -> integer().
+                  g(A) -> 1.
+                  foo() ->
+                      O = ok,
+                      M = ?MODULE,
+                      S = ?SERVER,
+                      N = ?MODE,
+                      T = ?TIMEOUT,
+                      g(<caret>);""",
+                CheckType.EQUALS, "O", "M", "S", "N");
+  }
+
+  public void testSmartAtomMacroDefinedInBothBranches() {
+    doSmartTest("""
+                  -ifdef(debug).
+                  -define(LEVEL, debug).
+                  -else.
+                  -define(LEVEL, info).
+                  -endif.
+                  -spec g(A :: atom()) -> integer().
+                  g(A) -> 1.
+                  foo() ->
+                      O = ok,
+                      P = pp,
+                      L = ?LEVEL,
+                      g(<caret>);""",
+                CheckType.EQUALS, "O", "P", "L");
+  }
+
+  public void testSmartIntegerConstrainedWithWhen() {
+    doSmartTest("""
+                  -spec g(A) -> integer() when A :: integer().
+                  g(A) -> 1.
+                  foo() ->
+                      B = 2 / 1,
+                      B2 = "",
+                      B4 = (1),
+                      B3 = 1 + 1*1,
+                      g(<caret>);""",
+                CheckType.EQUALS, "B4", "B3", "g");
+  }
+
+  public void testSmartIntegerConstrainedWithIsSubtype() {
+    doSmartTest("""
+                  -spec g(A) -> integer() when is_subtype(A, integer()).
+                  g(A) -> 1.
+                  foo() ->
+                      B = 2 / 1,
+                      B2 = "",
+                      B4 = (1),
+                      B3 = 1 + 1*1,
+                      g(<caret>);""",
+                CheckType.EQUALS, "B4", "B3", "g");
+  }
+
+  public void testSmartConstraintOfAnotherVariableIgnored() {
+    doSmartTest("""
+                  -spec g(A, C) -> integer() when C :: integer().
+                  g(A, C) -> 1.
+                  foo() ->
+                      B4 = (1),
+                      B3 = 1 + 1*1,
+                      g(<caret>);""",
+                CheckType.EQUALS);
+  }
+
+  public void testSmartIntegerConstrainedInOneOfSpecClauses() {
+    doSmartTest("""
+                  -spec g(A) -> integer() when A :: integer(); (A) -> string() when A :: string().
+                  g(A) -> 1.
+                  foo() ->
+                      B = 2 / 1,
+                      B4 = (1),
+                      B3 = 1 + 1*1,
+                      g(<caret>);""",
+                CheckType.INCLUDES, "B4", "B3");
   }
 
   public void testSmartIntegerProductWithSpaces() {
@@ -1050,6 +1397,20 @@ public class ErlangCompletionTest extends ErlangCompletionTestBase {
                 CheckType.INCLUDES, "B", "C");
   }
 
+  // issue 2016: div, rem and band of integers give integer()
+  public void testSmartIntegerDivRemBand() {
+    doSmartTest("""
+                  -spec g(A :: integer()) -> integer().
+                  g(A) -> A.
+                  foo() ->
+                      B = 6 div 2,
+                      R = 7 rem 2,
+                      N = 6 band 3,
+                      C = 1,
+                      g(<caret>);""",
+                CheckType.INCLUDES, "B", "R", "N", "C");
+  }
+
   public void testSmartFloatDivisionWithSpaces() {
     doSmartTest("""
                   -spec g(A :: float()) -> float().
@@ -1070,6 +1431,28 @@ public class ErlangCompletionTest extends ErlangCompletionTestBase {
                       C = 1.0,
                       g(<caret>);""",
                 CheckType.EXCLUDES, "B");
+  }
+
+  public void testSmartIntegerProductWithNegatedOperand() {
+    doSmartTest("""
+                  -spec g(A :: integer()) -> integer().
+                  g(A) -> A.
+                  foo() ->
+                      B = -2 * 3,
+                      C = 1,
+                      g(<caret>);""",
+                CheckType.INCLUDES, "B", "C");
+  }
+
+  public void testSmartFloatProductWithNegatedOperand() {
+    doSmartTest("""
+                  -spec g(A :: float()) -> float().
+                  g(A) -> A.
+                  foo() ->
+                      B = 2 * -3.0,
+                      C = 1.0,
+                      g(<caret>);""",
+                CheckType.INCLUDES, "B", "C");
   }
 
   public void testSmartFloatProductOfUnknownOperandAndFloat() {
@@ -1095,6 +1478,18 @@ public class ErlangCompletionTest extends ErlangCompletionTestBase {
                 CheckType.INCLUDES, "B", "C");
   }
 
+  public void testSmartFloatSumOfIntegerAndFloat() {
+    doSmartTest("""
+                  -spec g(A :: float()) -> float().
+                  g(A) -> A.
+                  foo() ->
+                      B = 1 + 2.0,
+                      B2 = 1 + 2 * 3.0,
+                      C = 1.0,
+                      g(<caret>);""",
+                CheckType.INCLUDES, "B", "B2", "C");
+  }
+
   public void testSmartCompositeTypes() {
     doSmartTest(
       """
@@ -1106,6 +1501,34 @@ public class ErlangCompletionTest extends ErlangCompletionTestBase {
             new(atom, <caret>);
         new(Func, ClauseSpecs) -> ok.""",
       CheckType.EQUALS, "Fun", "Fun2" , "Str"
+    );
+  }
+
+  public void testSmartFunctionType() {
+    doSmartTest(
+      """
+        -spec g(function()) -> ok.
+        g(_) -> ok.
+        h() ->
+            Str = "",
+            Fun = fun () -> ok end,
+            Fun2 = fun () -> ok end,
+            g(<caret>).""",
+      CheckType.EQUALS, "Fun", "Fun2"
+    );
+  }
+
+  public void testSmartFunctionTypeInUnion() {
+    doSmartTest(
+      """
+        -spec new(Func::atom(), function() | string()) -> integer().
+        new(Func, StubFun) ->
+            Str = "",
+            Fun = fun () -> ok end,
+            Fun2 = fun () -> ok end,
+            new(atom, <caret>);
+        new(Func, ClauseSpecs) -> ok.""",
+      CheckType.EQUALS, "Fun", "Fun2", "Str"
     );
   }
 
@@ -1137,8 +1560,55 @@ public class ErlangCompletionTest extends ErlangCompletionTestBase {
     );
   }
 
+  // issue 2020: $a * $b is the integer 9506, so B fits an integer() argument
+  public void testSmartIntegerArgumentOffersProductOfChars() {
+    doSmartTest(
+      """
+        -spec foo(integer()) -> ok.
+        foo(_I) -> ok.
+        bar() ->
+            N = 1,
+            B = $a * $b,
+            foo(<caret>).""",
+      CheckType.INCLUDES, "B", "N"
+    );
+  }
+
+  public void testSmartIntegerArgumentOffersChar() {
+    doSmartTest(
+      """
+        -spec foo(integer()) -> ok.
+        foo(_I) -> ok.
+        bar() ->
+            N = 1,
+            C = $a,
+            foo(<caret>).""",
+      CheckType.INCLUDES, "C", "N"
+    );
+  }
+
+  public void testSmartCharArgumentDoesNotOfferInteger() {
+    doSmartTest(
+      """
+        -spec foo(char()) -> ok.
+        foo(_C) -> ok.
+        bar() ->
+            I = 1,
+            foo(<caret>).""",
+      CheckType.EXCLUDES, "I"
+    );
+  }
+
   public void testSmartSecondArgumentOfBifWithLowerArityOverload() {
     myFixture.configureByText("a.erl", "foo(N) -> spawn(N, <caret>).");
+    myFixture.complete(CompletionType.SMART);
+  }
+
+  // issue 1989: foo(...) in a macro argument inside a type has a type reference, not a function reference
+  public void testSmartInArgumentOfTypeInsideMacroArgument() {
+    myFixture.configureByText("a.erl", "-define(LIST(X), [X]).\n-type foo(A) :: [A].\n-type t() :: ?LIST(foo(<caret>)).\n");
+    myFixture.complete(CompletionType.SMART);
+    myFixture.configureByText("b.erl", "-define(LIST(X), [X]).\n-type foo(A) :: [A].\n-type t() :: ?LIST(foo(X<caret>)).\n");
     myFixture.complete(CompletionType.SMART);
   }
 

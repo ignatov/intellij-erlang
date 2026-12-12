@@ -97,8 +97,13 @@ final class ErlangMacroLayerAnswers {
       return rr.length > 0 ? rr[0].getElement() : null;
     }
     if (ref instanceof ErlangFunctionReference fr && isRemoteCall(element)) {
-      ErlangMacroLayer.mark(o, ErlangMacroLayer.isRemoteEnabled() ? "remote" : "gate:remote-off");
-      return ErlangMacroLayer.isRemoteEnabled() ? remoteFallback(file, element, fr) : null;
+      if (ErlangMacroLayer.isRemoteEnabled()) {
+        ErlangMacroLayer.mark(o, "remote");
+        return remoteFallback(file, element, fr);
+      }
+      PsiElement made = splitFormRemoteFallback(file, element, fr);
+      ErlangMacroLayer.mark(o, made != null ? "remote:split-form" : "gate:remote-off");
+      return made;
     }
     if (!ErlangMacroLayer.isGateWide() && isMacroNameReference(ref, element)) {
       ErlangMacroLayer.mark(o, "gate:macro-name");
@@ -232,7 +237,7 @@ final class ErlangMacroLayerAnswers {
     if (cached != null) return cached == NO_ANSWER ? null : (PsiElement)cached;
     PsiElement answer = null;
     if (ref instanceof ErlangRecordReferenceImpl rr) answer = ErlangMacroLayer.exit(copy.recordsMadeByMacros().get(rr.getCanonicalText()), file);
-    else if (ref instanceof ErlangTypeReferenceImpl tr) answer = ErlangMacroLayer.exit(copy.typesMadeByMacros().get(tr.getCanonicalText()), file);
+    else if (ref instanceof ErlangTypeReferenceImpl tr) answer = ErlangMacroLayer.exit(copy.typeMadeByMacros(tr.getCanonicalText(), tr.getArity(), tr.isArityUncertain()), file);
     else {
       // a field: resolve the verbatim copy of the reference (its record is made by a macro)
       PsiReference c = correspondingReference(copy, ref, 0, true);
@@ -386,6 +391,25 @@ final class ErlangMacroLayerAnswers {
         ErlangMacroLayer.REMOTE_ANSWERED.incrementAndGet();
         return ErlangMacroLayer.exit(real, file);
       }
+    }
+    return null;
+  }
+
+  /**
+   * Remote call m:f() where master's f in m is one that the recovery made from the rest of a split form
+   * ({@code setup?PAR, hello().}) while a macro of m makes f ({@code ?DEF(hello).}): the made one. On with the remote
+   * layer off too, as the same call inside m goes there (#1608).
+   */
+  static @Nullable PsiElement splitFormRemoteFallback(@NotNull ErlangFile file, @NotNull PsiElement element, @NotNull ErlangFunctionReference fr) {
+    if (!(element.getParent() instanceof ErlangGlobalFunctionCallExpression g)) return null;
+    String moduleName = ErlangPsiImplUtil.getName(g.getModuleRef().getQAtom());
+    for (ErlangFile target : ErlangModuleIndex.getFilesByName(file.getProject(), moduleName, GlobalSearchScope.allScope(file.getProject()))) {
+      ProgressManager.checkCanceled();
+      ErlangFunction function = target.getFunction(fr.getName(), fr.getArity());
+      if (function == null || !ErlangMacroLayer.isHiddenByMadeFunction(function)) continue;
+      Copy copy = ErlangMacroLayer.getCopy(target, "split-form-function");
+      PsiElement real = copy == null ? null : copy.functionsMadeByMacros().get(fr.getName() + "/" + fr.getArity());
+      if (real != null) return ErlangMacroLayer.exit(real, file);
     }
     return null;
   }

@@ -1,0 +1,1 @@
+-callback init() -> #sta<caret>te{}.

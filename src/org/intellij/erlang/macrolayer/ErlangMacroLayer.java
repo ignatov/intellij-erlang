@@ -14,6 +14,7 @@ import com.intellij.openapi.util.ModificationTracker;
 import com.intellij.openapi.util.TextRange;
 import com.intellij.openapi.util.registry.Registry;
 import com.intellij.psi.*;
+import com.intellij.psi.impl.source.resolve.reference.impl.PsiMultiReference;
 import com.intellij.psi.impl.source.tree.LeafPsiElement;
 import com.intellij.psi.util.PsiModificationTracker;
 import com.intellij.psi.util.PsiTreeUtil;
@@ -24,6 +25,7 @@ import org.intellij.erlang.parser.macro.ErlangMacroExpander.Form;
 import org.intellij.erlang.parser.macro.ErlangMacroExpander.FormStatus;
 import org.intellij.erlang.psi.*;
 import org.intellij.erlang.psi.impl.ErlangPsiImplUtil;
+import org.intellij.erlang.psi.impl.ErlangVariableReferenceImpl;
 import org.intellij.erlang.macrolayer.ErlangMacroLayerCopies.CopyHolder;
 import org.intellij.erlang.macrolayer.ErlangMacroLayerTables.IncludeTracker;
 import org.intellij.erlang.macrolayer.ErlangMacroLayerTables.TableCache;
@@ -35,6 +37,7 @@ import org.jetbrains.annotations.TestOnly;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
 
@@ -286,34 +289,51 @@ public final class ErlangMacroLayer {
     @NotNull Map<String, PsiElement> recordsMadeByMacros() {
       Map<String, PsiElement> map = myRecordsMadeByMacros;
       if (map == null) {
-        map = madeByMacros(copyFile == null ? List.of() : copyFile.getRecords(),
-                           name -> realFile instanceof ErlangFile rf && rf.getRecord(name) != null);
+        map = madeByMacros(copyFile == null ? List.of() : copyFile.getRecords(), r -> String.valueOf(r.getName()),
+                           r -> realFile instanceof ErlangFile rf && rf.getRecord(String.valueOf(r.getName())) != null);
         myRecordsMadeByMacros = map;
       }
       return map;
     }
 
-    /** Local types whose definition exists only in an expansion, by name, with real targets. */
+    /** Local types whose definition exists only in an expansion, by name/arity, with real targets. */
     @NotNull Map<String, PsiElement> typesMadeByMacros() {
       Map<String, PsiElement> map = myTypesMadeByMacros;
       if (map == null) {
-        map = madeByMacros(copyFile == null ? List.of() : copyFile.getTypes(),
-                           name -> realFile instanceof ErlangFile rf && rf.getType(name) != null);
+        map = madeByMacros(copyFile == null ? List.of() : copyFile.getTypes(), d -> d.getName() + "/" + d.getArity(),
+                           d -> realFile instanceof ErlangFile rf && rf.getType(d.getName(), d.getArity()) != null);
         myTypesMadeByMacros = map;
       }
       return map;
     }
 
-    private @NotNull Map<String, PsiElement> madeByMacros(@NotNull List<? extends PsiNameIdentifierOwner> defs,
-                                                          @NotNull Predicate<String> masterSees) {
+    /**
+     * The local type made by the expansions that a reference {@code name(...)} with {@code arity} arguments means;
+     * with an uncertain or unknown arity, as the main resolve, any arity of that name.
+     */
+    @Nullable PsiElement typeMadeByMacros(@NotNull String name, int arity, boolean arityUncertain) {
+      Map<String, PsiElement> types = typesMadeByMacros();
+      if (arity >= 0) {
+        PsiElement type = types.get(name + "/" + arity);
+        if (type != null || !arityUncertain) return type;
+      }
+      for (Map.Entry<String, PsiElement> e : types.entrySet()) {
+        if (name.equals(e.getKey().substring(0, e.getKey().lastIndexOf('/')))) return e.getValue();
+      }
+      return null;
+    }
+
+    private <T extends PsiNameIdentifierOwner> @NotNull Map<String, PsiElement> madeByMacros(@NotNull List<? extends T> defs,
+                                                                                             @NotNull Function<T, String> key,
+                                                                                             @NotNull Predicate<T> masterSees) {
       Map<String, Integer> made = new HashMap<>();
-      for (PsiNameIdentifierOwner d : defs) made.merge(String.valueOf(d.getName()), 1, Integer::sum);
+      for (T d : defs) made.merge(key.apply(d), 1, Integer::sum);
       Map<String, PsiElement> map = new LinkedHashMap<>();
-      for (PsiNameIdentifierOwner d : defs) {
+      for (T d : defs) {
         ProgressManager.checkCanceled();
-        String name = String.valueOf(d.getName());
+        String name = key.apply(d);
         PsiElement id = d.getNameIdentifier();
-        if (id == null || made.get(name) > 1 || masterSees.test(name)) continue;
+        if (id == null || made.get(name) > 1 || masterSees.test(d)) continue;
         int at = id.getTextRange().getStartOffset();
         if (expansion.kindAt(at) == ErlangMacroExpander.SRC_VERBATIM || !isUsableTarget(at)) continue;
         PsiElement real = toReal(d);
@@ -561,6 +581,10 @@ public final class ErlangMacroLayer {
 
   public static void prepareSearch(@NotNull PsiElement target, @NotNull SearchScope scope) {
     ErlangMacroLayerCopies.prepareSearch(target, scope);
+  }
+
+  public static void prepareSearch(@NotNull PsiElement target, @NotNull Supplier<? extends SearchScope> scopeSupplier) {
+    ErlangMacroLayerCopies.prepareSearch(target, scopeSupplier);
   }
 
   static long quietMillis() {
@@ -906,7 +930,16 @@ public final class ErlangMacroLayer {
       PsiElement attribute = PsiTreeUtil.nextVisibleLeaf(first);
       if (attribute != null && ErlangMacroExpander.isDirectiveName(attribute.getText())) return false;
     }
-    return usesNeedSubstitution(t, form, first);
+    return splitFormHasError(t, form) || usesNeedSubstitution(t, form, first);
+  }
+
+  /** A piece before the form, back to the one that ends its source form, is broken: the recovery split a broken form. */
+  private static boolean splitFormHasError(@NotNull Table t, @NotNull PsiElement form) {
+    for (PsiElement prev = PsiTreeUtil.skipWhitespacesAndCommentsBackward(form); prev != null && !endsSourceForm(prev);
+         prev = PsiTreeUtil.skipWhitespacesAndCommentsBackward(prev)) {
+      if (prev instanceof PsiErrorElement || formHasError(t, prev)) return true;
+    }
+    return false;
   }
 
   /** Some {@code ?} of the form is not a use of a plain macro in a plain slot (or of a predefined or invisible macro). */
@@ -1055,6 +1088,55 @@ public final class ErlangMacroLayer {
     return r;
   }
 
+  /**
+   * The tokens that declare a function a macro makes and are also a call of this function, of the same name and
+   * another arity ({@code two} in {@code ?TWO(two).} with {@code -define(TWO(N), N() -> N(1)).} and a plain
+   * {@code two(_) -> ok.}): renaming one of the two functions renames the token, so it renames the other too (#1819).
+   */
+  public static @NotNull List<PsiElement> madeNamesCallingFunction(@NotNull ErlangFunction function) {
+    ErlangFile file = ErlangMacroLayerTables.layerFile(function);
+    if (file == null || function.getContainingFile() != file) return List.of();
+    Copy copy = ErlangMacroLayerCopies.getCopy(file, "rename");
+    if (copy == null) return List.of();
+    String name = function.getName();
+    List<PsiElement> r = new ArrayList<>();
+    for (Map.Entry<String, PsiElement> e : copy.functionsMadeByMacros().entrySet()) {
+      ProgressManager.checkCanceled();
+      String key = e.getKey();
+      int slash = key.lastIndexOf('/');
+      if (!name.equals(key.substring(0, slash)) || key.substring(slash + 1).equals(String.valueOf(function.getArity()))) continue;
+      PsiElement real = e.getValue();
+      if (real.getContainingFile() != file) continue;
+      PsiElement leaf = file.findElementAt(real.getTextRange().getStartOffset());
+      if (leaf != null && functionsCalledByMadeName(leaf).contains(function)) r.add(leaf);
+    }
+    return r;
+  }
+
+  /**
+   * The functions of the file, of the same name and another arity, that the token declaring a made function also
+   * calls ({@code two/1} at {@code two} in {@code ?TWO(two).}, see {@link #madeNamesCallingFunction}).
+   */
+  public static @NotNull List<ErlangFunction> functionsCalledByMadeName(@NotNull PsiElement madeName) {
+    if (!isMadeNameDeclaration(madeName)) return List.of();
+    PsiFile file = madeName.getContainingFile();
+    PsiReference ref = file == null ? null : file.findReferenceAt(madeName.getTextRange().getStartOffset());
+    if (ref == null) return List.of();
+    String name = StringUtil.unquoteString(madeName.getText(), '\'');
+    List<ErlangFunction> r = new ArrayList<>();
+    for (PsiReference one : ref instanceof PsiMultiReference multi ? multi.getReferences() : new PsiReference[]{ref}) {
+      List<PsiElement> targets = new ArrayList<>();
+      if (one instanceof PsiPolyVariantReference poly) {
+        for (ResolveResult result : poly.multiResolve(false)) targets.add(result.getElement());
+      }
+      else targets.add(one.resolve());
+      for (PsiElement target : targets) {
+        if (target instanceof ErlangFunction f && f.getContainingFile() == file && name.equals(f.getName()) && !r.contains(f)) r.add(f);
+      }
+    }
+    return r;
+  }
+
   /** A function of the real file that is one of the source, not one the recovery made from the rest of a split form. */
   private static boolean isSourceFunction(@NotNull ErlangFile file, @Nullable ErlangFunction function) {
     return function != null && !(function.getParent() == file && continuesASplitForm(function));
@@ -1071,6 +1153,31 @@ public final class ErlangMacroLayer {
     return copy != null && copy.functionsMadeByMacros().containsKey(function.getName() + "/" + function.getArity());
   }
 
+  /**
+   * A top-level function that the recovery made from the rest of a split form ({@code setup?PAR, hello().}) while the
+   * expanded file has no function of that name and arity: the source defines none (#2201). False when there is no copy.
+   */
+  public static boolean isOnlyARecoveryFunction(@NotNull ErlangFunction function) {
+    if (!isEnabled()) return false;
+    ErlangFile file = layerFile(function);
+    if (file == null || isSourceFunction(file, function)) return false;
+    Copy copy = getCopy(file, "split-form-function");
+    return copy != null && copy.copyFile != null && copy.copyFile.getFunction(function.getName(), function.getArity()) == null;
+  }
+
+  /**
+   * With the layer on, a top-level function that the recovery made from the rest of a split form ({@code setup?PAR, hello().})
+   * is no function of the source: the first function of the source with the same name and arity ({@code hello() -> ok.}),
+   * even a later one, is the one meant. The function itself when it is one of the source or when the source has no such one.
+   */
+  public static @Nullable ErlangFunction preferSourceFunction(@NotNull ErlangFile file, @Nullable ErlangFunction function) {
+    if (function == null || !isEnabled() || isSourceFunction(file, function)) return function;
+    for (ErlangFunction other : file.getFunctionsByName(function.getName())) {
+      if (other.getArity() == function.getArity() && isSourceFunction(file, other)) return other;
+    }
+    return function;
+  }
+
   /** The top-level element continues a form that the parser's recovery split: the element before it ends no form. */
   public static boolean continuesASplitForm(@NotNull PsiElement topLevel) {
     PsiElement prev = PsiTreeUtil.skipWhitespacesAndCommentsBackward(topLevel);
@@ -1082,8 +1189,10 @@ public final class ErlangMacroLayer {
     ErlangFile file = ErlangMacroLayerTables.layerFile(leaf);
     Copy copy = file == null ? null : ErlangMacroLayerCopies.getCopy(file, "named-element");
     String kind = copy == null ? null : copy.madeNameKinds().get(leaf.getTextRange());
-    // a local type made by a macro is left out: no rename is offered at its token (ErlangMacroLayerRename6Test)
-    return "function".equals(kind) || "record".equals(kind) || "record field".equals(kind);
+    // a local type made by a macro counts only at an argument of a macro use (?TY(t)., #1823): no rename is offered
+    // at its token in a -define body (ErlangMacroLayerRename6Test)
+    return "function".equals(kind) || "record".equals(kind) || "record field".equals(kind) ||
+           "type".equals(kind) && PsiTreeUtil.getParentOfType(leaf, ErlangMacrosBody.class) == null;
   }
 
   /** The kind of a name made by a macro at this token of a real .erl file, from a copy that is there; or null. */
@@ -1133,17 +1242,20 @@ public final class ErlangMacroLayer {
    * now (the caller then refuses the rename with a message). The uses of a name made by a macro resolve to the name's
    * leaf ({@code made} in {@code ?MK(made).}, {@code mr} in {@code -define(R, -record(mr, {mf})).}), and the uses of a
    * free variable of a header macro body to an {@link ErlangMacroLayerHeaderTarget}; started at the token itself, the
-   * rename would take the atom or the variable of the token and edit only that token. Every other element is given
-   * back as it is.
+   * rename would take the atom or the variable of the token and edit only that token. A variable that only a macro
+   * binds ({@code I} in the guard of {@code ?match(I when is_integer(I), E)}) is renamed from the binding that the
+   * up-to-date copy gives it (#2060). Every other element is given back as it is.
    */
   public static @Nullable PsiElement renameTargetOfMacroToken(@NotNull PsiElement element) {
     if (!isEnabled()) return element;
     if (element instanceof ErlangQVar v) {
       PsiElement h = headerBodyVariableTarget(v);
-      return h != null ? h : element;
+      if (h != null) return h;
+      PsiElement b = bindingByMacro(v);
+      return b != null ? b : element;
     }
     if (!(element instanceof ErlangQAtom q) || q.getAtom() == null) return element;
-    PsiElement leaf = PsiTreeUtil.firstChild(q);
+    PsiElement leaf = q.getAtom().getAtomName(); // inside the quotes of a quoted atom (#1820)
     if (leaf == null || !isNameMadeByMacro(leaf)) return element;
     ErlangFile file = ErlangMacroLayerTables.layerFile(leaf);
     if (file == null) return element; // a header body: master's rename and the header targets
@@ -1155,6 +1267,56 @@ public final class ErlangMacroLayer {
       return null;
     }
     return copy.madeNameKinds().containsKey(leaf.getTextRange()) ? leaf : element;
+  }
+
+  /**
+   * The variable of the real file that binds a use only a macro binds, when the copy of the file is built and up to
+   * date (never builds); else null. Without the copy the rename keeps the use, and its conflicts refuse it.
+   */
+  private static @Nullable ErlangQVar bindingByMacro(@NotNull ErlangQVar v) {
+    return bindingByMacro(v, true);
+  }
+
+  /**
+   * The variable outside the macro bodies of the file that binds a use only a macro binds ({@code I} in
+   * {@code ?match(I when is_integer(I), E)}), from the layer as it answers now (off the UI thread it builds the copy);
+   * else null. A rename whose target was taken before the copy was there renames that binding and its uses too (#2105).
+   * A binding in the -define body of the macro whose argument holds the use ({@code A} of {@code ?M(A + 1)} with
+   * {@code -define(M(E), (fun() -> A = 1, E end)())}) is given too (#2146).
+   */
+  public static @Nullable ErlangQVar argumentBindingByMacro(@NotNull ErlangQVar v) {
+    if (!isEnabled()) return null;
+    ErlangQVar b = bindingByMacro(v, false);
+    if (b == null) return null;
+    ErlangMacrosBody body = PsiTreeUtil.getParentOfType(b, ErlangMacrosBody.class);
+    if (body == null) return b;
+    ErlangMacrosDefinition def = PsiTreeUtil.getParentOfType(body, ErlangMacrosDefinition.class);
+    return def != null && !isMacroParameter(def, b.getText()) && isInArgumentOfMacro(v, def) ? b : null;
+  }
+
+  private static boolean isInArgumentOfMacro(@NotNull PsiElement element, @NotNull ErlangMacrosDefinition def) {
+    ErlangMacrosName name = def.getMacrosName();
+    if (name == null) return false;
+    for (ErlangArgumentList args = PsiTreeUtil.getParentOfType(element, ErlangArgumentList.class); args != null;
+         args = PsiTreeUtil.getParentOfType(args, ErlangArgumentList.class)) {
+      PsiElement callee = PsiTreeUtil.skipWhitespacesAndCommentsBackward(args);
+      ErlangMacros macros = callee instanceof ErlangMacros m ? m : callee instanceof ErlangQAtom q ? q.getMacros() : null;
+      ErlangMacrosName called = macros == null ? null : macros.getMacrosName();
+      if (called != null && called.getText().equals(name.getText())) return true;
+    }
+    return false;
+  }
+
+  private static @Nullable ErlangQVar bindingByMacro(@NotNull ErlangQVar v, boolean onlyWithCachedCopy) {
+    if (PsiTreeUtil.getParentOfType(v, ErlangMacrosBody.class) != null) return null;
+    ErlangFile file = layerFile(v);
+    if (file == null || onlyWithCachedCopy && cachedCopy(file) == null || !(v.getReference() instanceof ErlangVariableReferenceImpl ref)) return null;
+    ResolveResult[] answers = ref.resolveOnlyThroughMacroLayer();
+    for (ResolveResult r : answers) if (r.getElement() == v || v.isEquivalentTo(r.getElement())) return null;
+    for (ResolveResult r : answers) {
+      if (r.getElement() instanceof ErlangQVar q && q.isValid() && q.getContainingFile() == v.getContainingFile()) return q;
+    }
+    return null;
   }
 
   /**

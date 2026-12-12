@@ -20,7 +20,6 @@ import com.intellij.openapi.module.Module;
 import com.intellij.openapi.module.ModuleUtilCore;
 import com.intellij.openapi.project.Project;
 import com.intellij.psi.PsiElement;
-import com.intellij.psi.search.GlobalSearchScope;
 import com.intellij.psi.search.ProjectAndLibrariesScope;
 import com.intellij.util.ArrayUtil;
 import com.intellij.util.containers.ContainerUtil;
@@ -28,6 +27,7 @@ import org.intellij.erlang.index.ErlangModuleIndex;
 import org.intellij.erlang.psi.ErlangModule;
 import org.intellij.erlang.psi.ErlangQAtom;
 import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
 
 import java.util.List;
 
@@ -38,22 +38,27 @@ public class ErlangModuleReferenceImpl extends ErlangQAtomBasedReferenceImpl {
 
   @Override
   public PsiElement resolveInner() {
+    return resolveModule(myElement, myReferenceName);
+  }
+
+  /** The module with this name that a module reference at the context resolves to. */
+  @Nullable
+  static ErlangModule resolveModule(@NotNull PsiElement context, @NotNull String name) {
     // the index order, the one the function of a remote call resolves by, so that dup and f of dup:f() pick one copy
-    List<ErlangModule> modules = ErlangModuleIndex.getModulesByName(myElement.getProject(), myReferenceName, getSearchScope());
-    return ContainerUtil.getFirstItem(modules);
+    Project project = context.getProject();
+    Module module = ModuleUtilCore.findModuleForPsiElement(context);
+    if (module != null) {
+      List<ErlangModule> modules = ErlangModuleIndex.getModulesByName(project, name, module.getModuleWithDependenciesAndLibrariesScope(true));
+      if (!modules.isEmpty()) return modules.get(0);
+    }
+    // rebar3 compiles each app of an umbrella with all of them on the code path,
+    // also those that are no dependency of the IDE module, like an app missing from the applications list (#762)
+    return ContainerUtil.getFirstItem(ErlangModuleIndex.getModulesByName(project, name, new ProjectAndLibrariesScope(project)));
   }
 
   @NotNull
   @Override
   public Object @NotNull [] getVariants() {
     return ArrayUtil.EMPTY_OBJECT_ARRAY;
-  }
-
-  @NotNull
-  private GlobalSearchScope getSearchScope() {
-    Project project = myElement.getProject();
-    Module module = ModuleUtilCore.findModuleForPsiElement(myElement);
-    return module != null ? module.getModuleWithDependenciesAndLibrariesScope(true) :
-           new ProjectAndLibrariesScope(project);
   }
 }

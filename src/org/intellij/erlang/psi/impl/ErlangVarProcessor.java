@@ -20,8 +20,11 @@ import com.intellij.openapi.progress.ProgressManager;
 import com.intellij.openapi.util.Comparing;
 import com.intellij.openapi.util.Key;
 import com.intellij.psi.PsiElement;
+import com.intellij.psi.PsiFile;
 import com.intellij.psi.ResolveState;
 import com.intellij.psi.scope.PsiScopeProcessor;
+import com.intellij.psi.util.CachedValueProvider;
+import com.intellij.psi.util.CachedValuesManager;
 import com.intellij.psi.util.PsiTreeUtil;
 import com.intellij.util.SmartList;
 import com.intellij.util.containers.ContainerUtil;
@@ -36,6 +39,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 
 import static org.intellij.erlang.psi.impl.ErlangPsiImplUtil.*;
 
@@ -44,11 +48,11 @@ public class ErlangVarProcessor implements PsiScopeProcessor {
   private final List<ErlangQVar> myVarList = new SmartList<>();
   private final String myRequestedName;
   private final PsiElement myOrigin;
-  // the earlier bindings of the variables met in this resolve; null when the processor collects only the variables it meets
+  // the earlier bindings of the variables of the file met so far; null when the processor collects only the variables it meets
   @Nullable private final Map<ErlangQVar, List<ErlangQVar>> myEarlierBindings;
 
   public ErlangVarProcessor(String requestedName, PsiElement origin) {
-    this(requestedName, origin, new HashMap<>());
+    this(requestedName, origin, getEarlierBindingsOfFile(origin));
   }
 
   private ErlangVarProcessor(String requestedName, PsiElement origin, @Nullable Map<ErlangQVar, List<ErlangQVar>> earlierBindings) {
@@ -69,10 +73,29 @@ public class ErlangVarProcessor implements PsiScopeProcessor {
     if (!psiElement.getText().equals(myRequestedName)) return true;
     if (psiElement.equals(myOrigin)) return true;
     if (isNamedFunDeclaration(myOrigin)) return true;
-    if (inFunArgList(myOrigin)) {
-      if (!inMapPatternKey(myOrigin)) return true;
+    if (isBinaryWidthExpression(myOrigin)) {
+      // a segment size in a pattern is a use: it refers to an earlier segment of its own binary
+      // or to a variable bound before the pattern, never to another variable of the same pattern
+      PsiElement pattern = getPattern(myOrigin);
+      if (pattern != null && PsiTreeUtil.isAncestor(pattern, psiElement, false)) {
+        // the outermost binary of the pattern around the size, so that a binary nested in the size sees the segments before it
+        ErlangBinaryExpression binary = null;
+        for (PsiElement e = myOrigin; e != null; e = e.getParent()) {
+          if (e instanceof ErlangBinaryExpression b) binary = b;
+          if (e == pattern) break;
+        }
+        if (!PsiTreeUtil.isAncestor(binary, psiElement, false) || psiElement.getTextOffset() > myOrigin.getTextOffset()) return true;
+      }
+    }
+    else if (inFunArgList(myOrigin)) {
       ErlangArgumentDefinitionList originArgList = PsiTreeUtil.getParentOfType(myOrigin, ErlangArgumentDefinitionList.class);
-      if (PsiTreeUtil.isAncestor(originArgList, psiElement, false)) return true;
+      boolean inOriginArgList = PsiTreeUtil.isAncestor(originArgList, psiElement, false);
+      // a map key in a fun head refers to an outer variable; any other variable there shadows the outer ones
+      // and matches only an earlier occurrence in the same head
+      if (inMapPatternKey(myOrigin)) {
+        if (inOriginArgList) return true;
+      }
+      else if (!inOriginArgList || psiElement.getTextOffset() > myOrigin.getTextOffset()) return true;
     }
     if (inFunArgList(psiElement) && inMapPatternKey(psiElement)) return true;
     
@@ -89,19 +112,26 @@ public class ErlangVarProcessor implements PsiScopeProcessor {
     boolean inMacroDefinition = PsiTreeUtil.isAncestor(macroDefinition, psiElement, false) && inDefinitionOrAssignment;
     boolean inBinaryWidthExpression = isBinaryWidthExpression(psiElement);
     
-    if (inAssignment && inBinaryWidthExpression) return true;
+    if (inBinaryWidthExpression) return true;
     
     if (inFunction || inModule(psiElement) || inSpecification || inMacroDefinition) {
       boolean inArgumentList = inArgumentList(psiElement);
       boolean inArgumentListBeforeAssignment =
-        PsiTreeUtil.getParentOfType(psiElement, ErlangArgumentList.class, ErlangAssignmentExpression.class) instanceof ErlangArgumentList;
+        PsiTreeUtil.getParentOfType(psiElement, ErlangArgumentList.class, ErlangAssignmentExpression.class,
+                                    ErlangMaybeMatchExpression.class) instanceof ErlangArgumentList;
       if (inArgumentList && inArgumentListBeforeAssignment && !inDefinitionBeforeArgumentList(psiElement)) return true;
       if (inDifferentCrClauses(psiElement)) return true;
       if (hasNarrowerParentScope(psiElement)) return true;
+      if (boundInOwnOrLaterQualifier(psiElement)) return true;
+      if (outsideOwnGeneratorPattern(psiElement)) return true;
+      if (boundAfterOrigin(psiElement)) return true;
       // put all possible variables to list
       ErlangQVar var = (ErlangQVar) psiElement;
-      List<ErlangQVar> found = myEarlierBindings == null || var.getTextOffset() >= myOrigin.getTextOffset()
-                               ? List.of(var) : getEarlierBindings(var, myEarlierBindings);
+      // the right side of the origin's own match lies after the origin, but a variable there can match a binding before the match
+      List<ErlangQVar> found = inRightSideOfOriginMatch(var) ? getEarlierBindings(var, myEarlierBindings != null ? myEarlierBindings : getEarlierBindingsOfFile(var))
+                               // a later variable, like a clause pattern in a filter seen from the result of a comprehension,
+                               // stands for its own earlier binding, like the generator variable that it matches
+                               : myEarlierBindings == null ? List.of(var) : getEarlierBindings(var, myEarlierBindings);
       for (ErlangQVar v : found) {
         if (!myVarList.contains(v)) myVarList.add(v);
       }
@@ -111,9 +141,17 @@ public class ErlangVarProcessor implements PsiScopeProcessor {
     return true;
   }
 
+  // the earlier bindings of a variable depend only on the file, so all resolves in the file share them until the file changes
+  @NotNull
+  private static Map<ErlangQVar, List<ErlangQVar>> getEarlierBindingsOfFile(@NotNull PsiElement origin) {
+    PsiFile file = origin.getContainingFile();
+    if (file == null) return new HashMap<>();
+    return CachedValuesManager.getCachedValue(file, () -> CachedValueProvider.Result.create(new ConcurrentHashMap<>(), file));
+  }
+
   // a variable that matches an earlier binding, like X in `X = 1, case X = g() of ...`, is not a binding itself.
   // Only earlier variables are followed, so the lookup always moves towards the start of the file and terminates.
-  // The lookup is iterative and remembers the answer for every variable, so each variable is resolved once per resolve.
+  // The lookup is iterative and remembers the answer for every variable, so each variable is resolved once per version of the file.
   @NotNull
   private static List<ErlangQVar> getEarlierBindings(@NotNull ErlangQVar var, @NotNull Map<ErlangQVar, List<ErlangQVar>> earlierBindings) {
     Map<ErlangQVar, List<ErlangQVar>> candidates = new HashMap<>();
@@ -165,6 +203,22 @@ public class ErlangVarProcessor implements PsiScopeProcessor {
            && PsiTreeUtil.getPrevSiblingOfType(clause, ErlangFunClause.class) == null;
   }
 
+  // the whole pattern that psiElement is in: the head of a function or fun, the pattern of a clause or a generator,
+  // or the left side of a match; null outside patterns
+  @Nullable
+  private static PsiElement getPattern(@NotNull PsiElement psiElement) {
+    for (PsiElement child = psiElement, parent = psiElement.getParent();
+         parent != null && !(parent instanceof ErlangClauseBody) && !(parent instanceof PsiFile);
+         child = parent, parent = parent.getParent()) {
+      if (parent instanceof ErlangArgumentDefinition) {
+        return parent.getParent() instanceof ErlangArgumentDefinitionList ? parent.getParent() : parent;
+      }
+      if (parent instanceof ErlangAssignmentExpression assignment && assignment.getLeft() == child) return child;
+      if (parent instanceof ErlangMaybeMatchExpression match && match.getLeft() == child) return child;
+    }
+    return null;
+  }
+
   private static boolean inFunArgList(PsiElement psiElement) {
     ErlangArgumentDefinitionList list = PsiTreeUtil.getParentOfType(psiElement, ErlangArgumentDefinitionList.class);
     return list != null && list.getParent() instanceof ErlangFunClause;
@@ -197,12 +251,75 @@ public class ErlangVarProcessor implements PsiScopeProcessor {
       }
     }
     if (narrowestParentScopeOwner instanceof ErlangCrClause) {
-      ErlangCaseExpression caseExpr = PsiTreeUtil.getParentOfType(psiElement, ErlangCaseExpression.class);
-      if (Comparing.equal(
-        PsiTreeUtil.getParentOfType(caseExpr, ErlangClauseBody.class),
+      // the variables bound in the clauses of a case or a receive are visible after it
+      PsiElement clauseOwner = narrowestParentScopeOwner.getParent() instanceof ErlangReceiveExpression receive
+                               ? receive : PsiTreeUtil.getParentOfType(psiElement, ErlangCaseExpression.class);
+      // inside the receive, the other clauses, the guards and the after part do not see the patterns of its clauses
+      boolean originInReceive = clauseOwner instanceof ErlangReceiveExpression && PsiTreeUtil.isAncestor(clauseOwner, myOrigin, false);
+      if (!originInReceive && Comparing.equal(
+        PsiTreeUtil.getParentOfType(clauseOwner, ErlangClauseBody.class),
         PsiTreeUtil.getParentOfType(myOrigin, ErlangClauseBody.class))) return false;
     }
     return narrowestParentScopeOwner != null && !PsiTreeUtil.isAncestor(narrowestParentScopeOwner, myOrigin, false);
+  }
+
+  // a qualifier of a comprehension sees neither the pattern of its own generator nor the later qualifiers
+  private boolean boundInOwnOrLaterQualifier(PsiElement psiElement) {
+    for (ErlangLcExpression qualifier = PsiTreeUtil.getParentOfType(myOrigin, ErlangLcExpression.class);
+         qualifier != null;
+         qualifier = PsiTreeUtil.getParentOfType(qualifier, ErlangLcExpression.class)) {
+      ErlangArgumentDefinition pattern = qualifier.getArgumentDefinition();
+      if (pattern != null && !PsiTreeUtil.isAncestor(pattern, myOrigin, false) && PsiTreeUtil.isAncestor(pattern, psiElement, false)) return true;
+      for (PsiElement next = qualifier.getNextSibling(); next != null; next = next.getNextSibling()) {
+        if (next instanceof ErlangLcExpression && PsiTreeUtil.isAncestor(next, psiElement, false)) return true;
+      }
+    }
+    return false;
+  }
+
+  // the left side of a match is bound after its right side is evaluated, and a clause body after the head and the guard of its clause
+  private boolean boundAfterOrigin(PsiElement psiElement) {
+    for (PsiElement parent = psiElement.getParent(); parent != null && !(parent instanceof PsiFile); parent = parent.getParent()) {
+      if (parent instanceof ErlangFakeBinaryExpression match && isEvaluatedMatch(match)) {
+        if (PsiTreeUtil.isAncestor(match.getLeft(), psiElement, false) && PsiTreeUtil.isAncestor(match.getRight(), myOrigin, false)) return true;
+      }
+      else if (parent instanceof ErlangClauseBody body) {
+        if (!PsiTreeUtil.isAncestor(body, myOrigin, false) && PsiTreeUtil.isAncestor(body.getParent(), myOrigin, false)) return true;
+      }
+    }
+    return false;
+  }
+
+  private boolean inRightSideOfOriginMatch(PsiElement psiElement) {
+    for (PsiElement parent = psiElement.getParent(); parent != null && !(parent instanceof PsiFile); parent = parent.getParent()) {
+      if (parent instanceof ErlangFakeBinaryExpression match && isEvaluatedMatch(match)
+          && PsiTreeUtil.isAncestor(match.getRight(), psiElement, false) && PsiTreeUtil.isAncestor(match.getLeft(), myOrigin, false)) return true;
+    }
+    return false;
+  }
+
+  // a match whose right side is evaluated before its left side is bound; in a pattern, like the head of a clause or the left side
+  // of a match, `=` is an alias and both of its sides are bound together
+  static boolean isEvaluatedMatch(@NotNull ErlangFakeBinaryExpression match) {
+    return (match instanceof ErlangAssignmentExpression || match instanceof ErlangMaybeMatchExpression)
+           && PsiTreeUtil.getParentOfType(match, ErlangArgumentDefinition.class, true, ErlangClauseBody.class) == null
+           && !inLeftPartOfAssignment(match);
+  }
+
+  // a variable bound in the pattern of a generator is a new one, which shadows any variable of the same name outside the pattern;
+  // a map key of the pattern is a use of a variable bound before the pattern, never a binding
+  private boolean outsideOwnGeneratorPattern(PsiElement psiElement) {
+    if (inMapPatternKey(psiElement) && inGeneratorPattern(psiElement)) return true;
+    ErlangArgumentDefinition pattern = PsiTreeUtil.getParentOfType(myOrigin, ErlangArgumentDefinition.class);
+    if (pattern == null || !(pattern.getParent() instanceof ErlangLcExpression)) return false;
+    if (isBinaryWidthExpression(myOrigin)) return false;
+    boolean inPattern = PsiTreeUtil.isAncestor(pattern, psiElement, false);
+    return inMapPatternKey(myOrigin) == inPattern;
+  }
+
+  private static boolean inGeneratorPattern(PsiElement psiElement) {
+    ErlangArgumentDefinition pattern = PsiTreeUtil.getParentOfType(psiElement, ErlangArgumentDefinition.class);
+    return pattern != null && pattern.getParent() instanceof ErlangLcExpression;
   }
 
   private boolean inDifferentCrClauses(PsiElement psiElement) {

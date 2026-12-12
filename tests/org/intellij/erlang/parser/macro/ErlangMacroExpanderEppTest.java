@@ -1,5 +1,6 @@
 package org.intellij.erlang.parser.macro;
 
+import com.intellij.openapi.util.TextRange;
 import com.intellij.psi.TokenType;
 import com.intellij.psi.tree.IElementType;
 import org.intellij.erlang.ErlangParserDefinition;
@@ -196,9 +197,54 @@ public class ErlangMacroExpanderEppTest extends ErlangLightPlatformCodeInsightFi
     assertEquals("f ( ) -> [ 2 ] .", form("-module(k).\n-define(K(X), ?G).\n-define(G(Y), [Y]).\n-define(H(X), ?K(X)(2)).\nf() -> ?H(a).\n", "f()"));
   }
 
+  /** #1917: the same at the top level: ?G at the end of K's body takes the (3) after ?K(a). epp (erlc -E): [3]. */
+  public void testTopLevelBodyEndingWithAUseTakesTheArgumentsAfterIt() {
+    assertEquals("g ( ) -> [ 3 ] .", form("-module(k).\n-define(K(X), ?G).\n-define(G(Y), [Y]).\ng() -> ?K(a)(3).\n", "g()"));
+  }
+
+  /** #1917: the use covers the arguments it took, which are expanded with it; a later use is its own. epp: [m], m. */
+  public void testTopLevelUseCoversTheArgumentsItTakes() {
+    String text = "-module(k).\n-define(K(X), ?G).\n-define(G(Y), [Y]).\n-define(M, m).\ng() -> ?K(a)(?M), ?M.\n";
+    Expansion x = expand(text);
+    assertEquals("g ( ) -> [ m ] , m .", form(x, "g()"));
+    Form f = x.formAtSource(text.indexOf("g()"));
+    assertTrue(f.complete);
+    assertEquals(2, f.substitutedUses);
+    int use = text.indexOf("?K");
+    assertEquals(TextRange.create(use, text.indexOf(", ?M")),
+                 x.useSourceRange(x.text.indexOf("[", f.expStart) + 1));
+  }
+
+  /** #1917: a body whose last macro takes no arguments leaves the list after the use in the text. epp: [x](3). */
+  public void testTopLevelBodyEndingWithAUseWithoutParametersLeavesTheArguments() {
+    assertEquals("g ( ) -> [ x ] ( 3 ) .", form("-module(k).\n-define(K(X), ?G).\n-define(G, [x]).\ng() -> ?K(a)(3).\n", "g()"));
+  }
+
   /** ??X of an argument with quoted atoms (probe s). epp: "f ( 'A' , 'a b' , x )". */
   public void testStringifyOfQuotedAtoms() {
     assertEquals("f ( ) -> \"f ( 'A' , 'a b' , x )\" .", form("-module(s).\n-define(S(X), ??X).\nf() -> ?S(f('A', 'a b', x)).\n", "f()"));
+  }
+
+  /** #1921: epp writes an atom in its canonical form, so ??X of 'abc' is "abc" (erlc -P, OTP 27). */
+  public void testStringifyDropsQuotesAtomDoesNotNeed() {
+    assertEquals("f ( ) -> \"f ( abc , b )\" .", form("-module(s).\n-define(S(X), ??X).\nf() -> ?S(f('abc', 'b')).\n", "f()"));
+  }
+
+  /** #1921: reserved words and atoms that do not start with a lowercase letter keep their quotes; Latin-1 letters are name characters (erlc -P, OTP 27). */
+  public void testStringifyKeepsQuotesAtomNeeds() {
+    assertEquals("f ( ) -> \"f ( 'maybe' , 'else' , 'cond' , a@B_1 , \u00DFb , a\u00C0 , 'a\u00D7' , '_a' )\" .",
+                 form("-module(s).\n-define(S(X), ??X).\nf() -> ?S(f('maybe', 'else', 'cond', 'a@B_1', '\u00DFb', 'a\u00C0', 'a\u00D7', '_a')).\n", "f()"));
+  }
+
+  /** #1918: ??X of a string with a real line break. epp (erlc -P): "\"a\\nb\"", a backslash and n, not a newline. */
+  public void testStringifyOfStringWithLineBreak() {
+    assertEquals("f ( ) -> \"\\\"a\\\\nb\\\"\" .", form("-module(s).\n-define(S(X), ??X).\nf() -> ?S(\"a\nb\").\n", "f()"));
+  }
+
+  /** #1918: ??X of strings with a real tab, \001 and DEL. epp (erlc -P): "\"a\\tb\"" and "\"a\\001\\db\"". */
+  public void testStringifyOfStringWithControlCharacters() {
+    assertEquals("f ( ) -> \"\\\"a\\\\tb\\\"\" .", form("-module(s).\n-define(S(X), ??X).\nf() -> ?S(\"a\tb\").\n", "f()"));
+    assertEquals("f ( ) -> \"\\\"a\\\\001\\\\db\\\"\" .", form("-module(s).\n-define(S(X), ??X).\nf() -> ?S(\"a\u0001\u007Fb\").\n", "f()"));
   }
 
   /** -define(X foo) is badly formed for epp and defines nothing (probe d): ?X stays as it is. */

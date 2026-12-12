@@ -23,12 +23,12 @@ import com.intellij.psi.PsiElement;
 import com.intellij.psi.PsiFile;
 import com.intellij.psi.PsiReference;
 import com.intellij.psi.impl.source.resolve.reference.impl.PsiMultiReference;
-import com.intellij.psi.util.PsiTreeUtil;
 import org.intellij.erlang.macrolayer.ErlangMacroLayer;
 import org.intellij.erlang.psi.ErlangQAtom;
 import org.intellij.erlang.psi.impl.ErlangBareMacroReference;
 import org.intellij.erlang.psi.impl.ErlangMacroResolve;
 import org.intellij.erlang.psi.impl.ErlangMacrosReferenceImpl;
+import org.intellij.erlang.psi.impl.ErlangPsiImplUtil;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
@@ -67,9 +67,20 @@ public class ErlangTargetElementEvaluator extends TargetElementEvaluatorEx2 impl
       }
     }
     PsiElement element = ref.getElement();
-    if (!(element instanceof ErlangQAtom) || ref.resolve() != null) return null;
-    // the argument of ?TEST(big_order, ...) that makes a function name: its leaf is the declaration (#1484)
-    PsiElement leaf = PsiTreeUtil.firstChild(element);
+    // a bare atom in a type: the platform joins the atom's reference and the type reference of the type_ref around it
+    // into one multi-reference whose element is the type_ref (#1992); the atom is the target, as it is in a body
+    if (!(element instanceof ErlangQAtom) && ref instanceof PsiMultiReference multi) {
+      for (PsiReference r : multi.getReferences()) {
+        if (r.getElement() instanceof ErlangQAtom atom && ErlangPsiImplUtil.standaloneAtom(atom)) {
+          element = atom;
+          break;
+        }
+      }
+    }
+    if (!(element instanceof ErlangQAtom q) || ref.resolve() != null) return null;
+    // the argument of ?TEST(big_order, ...) that makes a function name: its leaf is the declaration (#1484); for a
+    // quoted name, ?TEST('big order', ...), the atom name leaf inside the quotes (#1820)
+    PsiElement leaf = q.getAtom() != null ? q.getAtom().getAtomName() : null;
     return leaf != null && ErlangMacroLayer.isMadeNameDeclaration(leaf) ? leaf : element;
   }
 }

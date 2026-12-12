@@ -90,8 +90,10 @@ public final class ErlangMacroLayerCompletionContributor extends CompletionContr
     // the main tree's items, by name and target: a copy item is dropped only when the main tree has the same one
     // (bar/0 and bar/1 have the same name and both stay)
     Set<Object> seen = new HashSet<>();
+    Set<String> seenFunctions = new HashSet<>();
     result.runRemainingContributors(parameters, r -> {
       seen.add(key(r.getLookupElement()));
+      if (r.getLookupElement().getPsiElement() instanceof ErlangFunction f) seenFunctions.add(f.getName() + "/" + f.getArity());
       result.passResult(r);
     });
     ourLastMainNanos = System.nanoTime() - t0;
@@ -101,9 +103,14 @@ public final class ErlangMacroLayerCompletionContributor extends CompletionContr
     if (p != null) {
       TAKEN_OVER.incrementAndGet();
       result.runRemainingContributors(parameters.withPosition(p.position, p.offset), r -> {
+        if (r.getLookupElement().getPsiElement() instanceof ErlangFunction f) seenFunctions.add(f.getName() + "/" + f.getArity());
         LookupElement real = realLookup(p, r.getLookupElement());
         if (!seen.contains(key(real))) result.passResult(r.withLookupElement(real));
       });
+      // after the own module name the contributors offer the real file's functions only (from the index), not the
+      // exported ones that expansions make (#1857): as addMadeNames does
+      ErlangQAtom moduleAtom = moduleQualifier(p.position, PsiTreeUtil.getParentOfType(p.position, ErlangColonQualifiedExpression.class));
+      if (moduleAtom != null && isOwnModule(moduleAtom, p.real)) addMadeFunctions(result, Made.of(p.copy), p.real, seenFunctions, true, false);
     }
     ourLastTotalNanos = System.nanoTime() - t0;
     result.stopHere();
@@ -244,21 +251,14 @@ public final class ErlangMacroLayerCompletionContributor extends CompletionContr
     // after module: only that module's exports: the made functions only after this module's own name, and only the exported ones;
     // after a variable or another expression the main provider offers the file's functions, and the made ones with them
     ErlangColonQualifiedExpression qualified = PsiTreeUtil.getParentOfType(position, ErlangColonQualifiedExpression.class);
-    ErlangQAtom moduleAtom = ErlangPsiImplUtil.getQAtom(qualified);
+    ErlangQAtom moduleAtom = moduleQualifier(position, qualified);
     boolean ownModule = moduleAtom != null && isOwnModule(moduleAtom, real);
+    // the main provider's condition, not the prefix-filtered results: Mod:sma offers the made small_order/0 (#1856)
+    boolean afterExpression = qualified != null && moduleAtom == null && PsiTreeUtil.getParentOfType(position, ErlangClauseBody.class) != null;
     // in -import(other, [...]) only other's functions: importing a function the file defines is an error
     boolean imports = PsiTreeUtil.getParentOfType(position, ErlangImportFunctions.class) != null;
-    if ((moduleAtom == null ? saw[0] || export || functionPosition(position) : ownModule) && !afterRadix && !inBraces && !imports) {
-      for (Map.Entry<String, PsiElement> e : made.functions().entrySet()) {
-        // a function the recovery made from the rest of a split form has the same name/arity: offered once
-        if (seenFunctions.contains(e.getKey())) continue;
-        if (ownModule && !real.isExported(e.getKey())) continue;
-        int slash = e.getKey().lastIndexOf('/');
-        String name = e.getKey().substring(0, slash);
-        int arity = Integer.parseInt(e.getKey().substring(slash + 1));
-        LookupElement l = ErlangPsiImplUtil.createFunctionLookupElement(name, arity, withArity, ErlangCompletionContributor.MODULE_FUNCTIONS_PRIORITY);
-        result.addElement(new RealTarget(l, realTarget(e.getValue(), real)));
-      }
+    if ((moduleAtom == null ? saw[0] || export || afterExpression || functionPosition(position) : ownModule) && !afterRadix && !inBraces && !imports) {
+      addMadeFunctions(result, made, real, seenFunctions, ownModule, withArity);
     }
     if ((afterRadix || saw[1]) && !inBraces) {
       for (Map.Entry<String, PsiElement> e : made.records().entrySet()) {
@@ -271,6 +271,21 @@ public final class ErlangMacroLayerCompletionContributor extends CompletionContr
     }
     MADE_ADDED.incrementAndGet();
     result.stopHere();
+  }
+
+  /** The functions that expansions make and that are not offered yet; after the own module name only the exported ones. */
+  private static void addMadeFunctions(@NotNull CompletionResultSet result, @NotNull Made made, @NotNull ErlangFile real,
+                                       @NotNull Set<String> seenFunctions, boolean ownModule, boolean withArity) {
+    for (Map.Entry<String, PsiElement> e : made.functions().entrySet()) {
+      // a function the recovery made from the rest of a split form has the same name/arity: offered once
+      if (seenFunctions.contains(e.getKey())) continue;
+      if (ownModule && !real.isExported(e.getKey())) continue;
+      int slash = e.getKey().lastIndexOf('/');
+      String name = e.getKey().substring(0, slash);
+      int arity = Integer.parseInt(e.getKey().substring(slash + 1));
+      LookupElement l = ErlangPsiImplUtil.createFunctionLookupElement(name, arity, withArity, ErlangCompletionContributor.MODULE_FUNCTIONS_PRIORITY);
+      result.addElement(new RealTarget(l, realTarget(e.getValue(), real)));
+    }
   }
 
   /**
@@ -286,10 +301,18 @@ public final class ErlangMacroLayerCompletionContributor extends CompletionContr
            PsiTreeUtil.getParentOfType(position, ErlangFunction.class) != null;
   }
 
+  /** The module of {@code module:} or of {@code fun module:} (#1909) before the position, or null. */
+  private static @Nullable ErlangQAtom moduleQualifier(@NotNull PsiElement position, @Nullable ErlangColonQualifiedExpression qualified) {
+    ErlangFunExpression fun = PsiTreeUtil.getParentOfType(position, ErlangFunExpression.class);
+    ErlangModuleRef moduleRef = fun == null ? null : fun.getModuleRef();
+    if (moduleRef != null && (qualified == null || PsiTreeUtil.isAncestor(qualified, fun, true))) return moduleRef.getQAtom();
+    return ErlangPsiImplUtil.getQAtom(qualified);
+  }
+
   /** The qualifier of {@code module:} is the name of the completion's own module. */
   private static boolean isOwnModule(@NotNull ErlangQAtom atom, @NotNull ErlangFile real) {
     ErlangModule module = real.getModule();
-    return module != null && ErlangPsiImplUtil.getName(atom).equals(module.getName());
+    return module != null && ErlangPsiImplUtil.getQualifierModuleName(atom).equals(module.getName());
   }
 
   private static @Nullable PsiElement realTarget(@Nullable PsiElement e, @NotNull ErlangFile real) {
@@ -459,8 +482,10 @@ public final class ErlangMacroLayerCompletionContributor extends CompletionContr
       if (real == null) real = p.copy.recordsMadeByMacros().get(String.valueOf(r.getName()));
     }
     else if (psi instanceof ErlangTypeDefinition d) {
-      real = p.real.getType(String.valueOf(d.getName()));
-      if (real == null) real = p.copy.typesMadeByMacros().get(String.valueOf(d.getName()));
+      real = p.real.getType(d.getName(), d.getArity());
+      if (real == null) real = p.copy.typesMadeByMacros().get(d.getName() + "/" + d.getArity());
+      // a source type whose parameters come from a macro has another arity in the copy
+      if (real == null) real = p.real.getType(d.getName());
     }
     return new RealTarget(element, real == null ? null : ErlangMacroLayer.exit(real, p.real));
   }

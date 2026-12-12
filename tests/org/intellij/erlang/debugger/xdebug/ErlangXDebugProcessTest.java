@@ -17,12 +17,16 @@
 package org.intellij.erlang.debugger.xdebug;
 
 import com.ericsson.otp.erlang.*;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
 import com.intellij.openapi.vfs.VirtualFile;
 import com.intellij.util.containers.ContainerUtil;
+import com.intellij.xdebugger.XDebugProcess;
 import com.intellij.xdebugger.XDebugSession;
 import com.intellij.xdebugger.XDebuggerUtil;
 import com.intellij.xdebugger.XSourcePosition;
 import com.intellij.xdebugger.breakpoints.XLineBreakpoint;
+import com.intellij.xdebugger.evaluation.XDebuggerEditorsProvider;
 import com.intellij.xdebugger.evaluation.XDebuggerEvaluator;
 import com.intellij.xdebugger.frame.XValue;
 import org.intellij.erlang.debugger.node.ErlangDebuggerEventListener;
@@ -30,6 +34,9 @@ import org.intellij.erlang.debugger.node.ErlangDebuggerNode;
 import org.intellij.erlang.debugger.node.ErlangDebuggerNodeTest;
 import org.intellij.erlang.debugger.node.ErlangProcessSnapshot;
 import org.intellij.erlang.debugger.node.ErlangTraceElement;
+import org.intellij.erlang.statistics.ErlangUsageKey;
+import org.intellij.erlang.statistics.ErlangUsageListeners;
+import org.intellij.erlang.statistics.ErlangUsageStatistics;
 import org.intellij.erlang.utils.ErlangLightPlatformCodeInsightFixtureTestCase;
 import org.jetbrains.annotations.NotNull;
 
@@ -513,6 +520,101 @@ public class ErlangXDebugProcessTest extends ErlangLightPlatformCodeInsightFixtu
     }
   }
 
+  // #1875: a user breakpoint on the line of the caret that does not suspend (Suspend unchecked or a false condition)
+  // must not let Run to Cursor run past that line: the process stays there and the session shows the position.
+  public void testRunToPositionStopsAtAUserBreakpointThatDoesNotSuspend() throws Exception {
+    ErlangDebuggerNode node = new ErlangDebuggerNode(new ResponseForwardingListener(new ErlangXDebugProcess[1], new CountDownLatch(0)));
+    try (Socket peer = new Socket(InetAddress.getLoopbackAddress(), node.getLocalDebuggerPort())) {
+      peer.setSoTimeout(TIMEOUT_SECONDS * 1000);
+      List<String> sessionCalls = new CopyOnWriteArrayList<>();
+      XDebugSession session = (XDebugSession)Proxy.newProxyInstance(
+        ErlangXDebugProcessTest.class.getClassLoader(), new Class[]{XDebugSession.class}, (proxy, method, args) -> {
+          sessionCalls.add(method.getName());
+          return method.getReturnType() == boolean.class ? Boolean.FALSE : null;
+        });
+      ErlangXDebugProcess process = new ErlangXDebugProcess(session, node, new ErlangDebugLocationResolver(getProject(), null, false));
+      VirtualFile file = configurePricing();
+      XSourcePosition position = XDebuggerUtil.getInstance().createPosition(file, 4);
+      process.addBreakpoint(lineBreakpointAt(position));
+      assertEquals(breakpointCommand("set_breakpoint", "pricing", 5), receive(peer));
+      OtpErlangPid pid = new OtpErlangPid("nonode@nohost", 85, 0, 0);
+      node.processSuspended(pid);
+
+      process.runToPosition(position, null);
+      assertEquals(new OtpErlangTuple(new OtpErlangObject[]{atom("continue"), pid}), receive(peer));
+      process.breakpointReached(pid, List.of(snapshotAt(pid, "pricing", 4)));
+      assertNoCommand(peer);
+      assertTrue(sessionCalls.toString(), sessionCalls.contains("positionReached"));
+    }
+    finally {
+      node.stop();
+    }
+  }
+
+  // #1875: a user breakpoint that does not suspend on another line lets Run to Cursor go on to the line of the caret.
+  public void testRunToPositionGoesPastAUserBreakpointThatDoesNotSuspendOnAnotherLine() throws Exception {
+    ErlangDebuggerNode node = new ErlangDebuggerNode(new ResponseForwardingListener(new ErlangXDebugProcess[1], new CountDownLatch(0)));
+    try (Socket peer = new Socket(InetAddress.getLoopbackAddress(), node.getLocalDebuggerPort())) {
+      peer.setSoTimeout(TIMEOUT_SECONDS * 1000);
+      List<String> sessionCalls = new CopyOnWriteArrayList<>();
+      XDebugSession session = (XDebugSession)Proxy.newProxyInstance(
+        ErlangXDebugProcessTest.class.getClassLoader(), new Class[]{XDebugSession.class}, (proxy, method, args) -> {
+          sessionCalls.add(method.getName());
+          return method.getReturnType() == boolean.class ? Boolean.FALSE : null;
+        });
+      ErlangXDebugProcess process = new ErlangXDebugProcess(session, node, new ErlangDebugLocationResolver(getProject(), null, false));
+      VirtualFile file = configurePricing();
+      process.addBreakpoint(lineBreakpointAt(XDebuggerUtil.getInstance().createPosition(file, 3)));
+      receive(peer);
+      OtpErlangPid pid = new OtpErlangPid("nonode@nohost", 85, 0, 0);
+      node.processSuspended(pid);
+
+      process.runToPosition(XDebuggerUtil.getInstance().createPosition(file, 4), null);
+      assertEquals(breakpointCommand("set_breakpoint", "pricing", 5), receive(peer));
+      assertEquals(new OtpErlangTuple(new OtpErlangObject[]{atom("continue"), pid}), receive(peer));
+      process.breakpointReached(pid, List.of(snapshotAt(pid, "pricing", 3)));
+      assertEquals(new OtpErlangTuple(new OtpErlangObject[]{atom("continue"), pid}), receive(peer));
+      assertFalse(sessionCalls.toString(), sessionCalls.contains("positionReached"));
+
+      process.breakpointReached(pid, List.of(snapshotAt(pid, "pricing", 4)));
+      assertEquals(breakpointCommand("remove_breakpoint", "pricing", 5), receive(peer));
+      assertTrue(sessionCalls.toString(), sessionCalls.contains("positionReached"));
+    }
+    finally {
+      node.stop();
+    }
+  }
+
+  // #1875: a user breakpoint on the line of the caret removed while the process runs to it keeps its breakpoint in the
+  // node until the process stops, and then it is removed.
+  public void testRemovingTheUserBreakpointOnTheLineOfRunToPositionRemovesItAtTheStop() throws Exception {
+    ErlangDebuggerNode node = new ErlangDebuggerNode(new ResponseForwardingListener(new ErlangXDebugProcess[1], new CountDownLatch(0)));
+    try (Socket peer = new Socket(InetAddress.getLoopbackAddress(), node.getLocalDebuggerPort())) {
+      peer.setSoTimeout(TIMEOUT_SECONDS * 1000);
+      List<String> sessionCalls = new CopyOnWriteArrayList<>();
+      ErlangXDebugProcess process = createProcessWithoutTarget(node, sessionCalls);
+      VirtualFile file = configurePricing();
+      XSourcePosition position = XDebuggerUtil.getInstance().createPosition(file, 4);
+      XLineBreakpoint<ErlangLineBreakpointProperties> breakpoint = lineBreakpointAt(position);
+      process.addBreakpoint(breakpoint);
+      receive(peer);
+      OtpErlangPid pid = new OtpErlangPid("nonode@nohost", 85, 0, 0);
+      node.processSuspended(pid);
+
+      process.runToPosition(position, null);
+      assertEquals(new OtpErlangTuple(new OtpErlangObject[]{atom("continue"), pid}), receive(peer));
+      process.removeBreakpoint(breakpoint);
+      assertNoCommand(peer);
+
+      process.breakpointReached(pid, List.of(snapshotAt(pid, "pricing", 4)));
+      assertEquals(breakpointCommand("remove_breakpoint", "pricing", 5), receive(peer));
+      assertTrue(sessionCalls.toString(), sessionCalls.contains("positionReached"));
+    }
+    finally {
+      node.stop();
+    }
+  }
+
   // #1541: a user breakpoint added on the line of the caret while the process runs to it shares the temporary breakpoint
   // (a second int:break there fails with break_exists); removed again, it leaves the temporary one until the process stops.
   public void testRemovingAUserBreakpointOnTheLineOfRunToPositionKeepsTheTemporaryOne() throws Exception {
@@ -535,6 +637,65 @@ public class ErlangXDebugProcessTest extends ErlangLightPlatformCodeInsightFixtu
 
       process.breakpointReached(pid, List.of(snapshotAt(pid, "pricing", 4)));
       assertEquals(breakpointCommand("remove_breakpoint", "pricing", 5), receive(peer));
+    }
+    finally {
+      node.stop();
+    }
+  }
+
+  // #1878: a user breakpoint that was on the line of the caret before Run to Cursor, removed while the process runs to it,
+  // must leave the interpreter breakpoint there until the process stops at the line.
+  public void testRemovingAUserBreakpointSetBeforeRunToPositionKeepsTheStopAtTheLine() throws Exception {
+    ErlangDebuggerNode node = new ErlangDebuggerNode(new ResponseForwardingListener(new ErlangXDebugProcess[1], new CountDownLatch(0)));
+    try (Socket peer = new Socket(InetAddress.getLoopbackAddress(), node.getLocalDebuggerPort())) {
+      peer.setSoTimeout(TIMEOUT_SECONDS * 1000);
+      ErlangXDebugProcess process = createProcessWithoutTarget(node);
+      VirtualFile file = configurePricing();
+      XSourcePosition position = XDebuggerUtil.getInstance().createPosition(file, 4);
+      XLineBreakpoint<ErlangLineBreakpointProperties> breakpoint = lineBreakpointAt(position);
+      process.addBreakpoint(breakpoint);
+      assertEquals(breakpointCommand("set_breakpoint", "pricing", 5), receive(peer));
+      OtpErlangPid pid = new OtpErlangPid("nonode@nohost", 85, 0, 0);
+      node.processSuspended(pid);
+
+      process.runToPosition(position, null);
+      assertEquals(new OtpErlangTuple(new OtpErlangObject[]{atom("continue"), pid}), receive(peer));
+      process.removeBreakpoint(breakpoint);
+      assertNoCommand(peer);
+
+      process.breakpointReached(pid, List.of(snapshotAt(pid, "pricing", 4)));
+      assertEquals(breakpointCommand("remove_breakpoint", "pricing", 5), receive(peer));
+    }
+    finally {
+      node.stop();
+    }
+  }
+
+  // #1878: a user breakpoint that was on the line of the caret before Run to Cursor, removed and added again while
+  // the process runs to it, stays in the interpreter after the process stops there.
+  public void testReaddingAUserBreakpointSetBeforeRunToPositionKeepsIt() throws Exception {
+    ErlangDebuggerNode node = new ErlangDebuggerNode(new ResponseForwardingListener(new ErlangXDebugProcess[1], new CountDownLatch(0)));
+    try (Socket peer = new Socket(InetAddress.getLoopbackAddress(), node.getLocalDebuggerPort())) {
+      peer.setSoTimeout(TIMEOUT_SECONDS * 1000);
+      List<String> sessionCalls = new CopyOnWriteArrayList<>();
+      ErlangXDebugProcess process = createProcessWithoutTarget(node, sessionCalls);
+      VirtualFile file = configurePricing();
+      XSourcePosition position = XDebuggerUtil.getInstance().createPosition(file, 4);
+      XLineBreakpoint<ErlangLineBreakpointProperties> breakpoint = lineBreakpointAt(position);
+      process.addBreakpoint(breakpoint);
+      assertEquals(breakpointCommand("set_breakpoint", "pricing", 5), receive(peer));
+      OtpErlangPid pid = new OtpErlangPid("nonode@nohost", 85, 0, 0);
+      node.processSuspended(pid);
+
+      process.runToPosition(position, null);
+      assertEquals(new OtpErlangTuple(new OtpErlangObject[]{atom("continue"), pid}), receive(peer));
+      process.removeBreakpoint(breakpoint);
+      process.addBreakpoint(breakpoint);
+      assertNoCommand(peer);
+
+      process.breakpointReached(pid, List.of(snapshotAt(pid, "pricing", 4)));
+      assertTrue(sessionCalls.toString(), sessionCalls.contains("breakpointReached"));
+      assertNoCommand(peer);
     }
     finally {
       node.stop();
@@ -614,6 +775,92 @@ public class ErlangXDebugProcessTest extends ErlangLightPlatformCodeInsightFixtu
     finally {
       node.stop();
     }
+  }
+
+  // #1874: the interpreter accepts a breakpoint on a line without code (int:break returns ok) and never stops there,
+  // so Run to Cursor on a blank line must tell the user instead of letting the process run on silently.
+  public void testRunToPositionOnALineWithoutCodeIsReported() throws Exception {
+    ErlangDebuggerNode node = new ErlangDebuggerNode(new ResponseForwardingListener(new ErlangXDebugProcess[1], new CountDownLatch(0)));
+    try (Socket ignored = new Socket(InetAddress.getLoopbackAddress(), node.getLocalDebuggerPort())) {
+      List<String> sessionCalls = new CopyOnWriteArrayList<>();
+      ErlangXDebugProcess process = createProcessWithoutTarget(node, sessionCalls);
+      VirtualFile file = configurePricing();
+      node.processSuspended(new OtpErlangPid("nonode@nohost", 85, 0, 0));
+
+      process.runToPosition(XDebuggerUtil.getInstance().createPosition(file, 2), null);
+      assertTrue(sessionCalls.toString(), sessionCalls.contains("reportMessage"));
+    }
+    finally {
+      node.stop();
+    }
+  }
+
+  // #1874: Run to Cursor on a comment line leaves the process where it is: the node gets no command, and the session,
+  // which the platform has marked as resumed, shows the process suspended again.
+  public void testRunToPositionOnACommentLineKeepsTheProcessSuspended() throws Exception {
+    ErlangDebuggerNode node = new ErlangDebuggerNode(new ResponseForwardingListener(new ErlangXDebugProcess[1], new CountDownLatch(0)));
+    try (Socket peer = new Socket(InetAddress.getLoopbackAddress(), node.getLocalDebuggerPort())) {
+      List<String> sessionCalls = new CopyOnWriteArrayList<>();
+      ErlangXDebugProcess process = createProcessWithoutTarget(node, sessionCalls);
+      VirtualFile file = myFixture.configureByText("pricing.erl", """
+        -module(pricing).
+        -export([cheapest/1]).
+
+        cheapest([H | T]) ->
+          % the smallest element
+          lists:foldl(fun(I, Best) when I < Best -> I; (_, Best) -> Best end, H, T).
+        """).getVirtualFile();
+      OtpErlangPid pid = new OtpErlangPid("nonode@nohost", 85, 0, 0);
+      node.processSuspended(pid);
+
+      process.runToPosition(XDebuggerUtil.getInstance().createPosition(file, 4),
+                            new ErlangSuspendContext(process, pid, List.of(snapshotAt(pid, "pricing", 5))));
+      assertEquals(List.of("reportMessage", "positionReached"), sessionCalls);
+      assertNoCommand(peer);
+    }
+    finally {
+      node.stop();
+    }
+  }
+
+  // the usage statistics count a started debug session of this plugin only
+  public void testUsageStatisticsCountErlangDebugSessions() throws Exception {
+    ErlangUsageStatistics statistics = ErlangUsageStatistics.getInstance();
+    statistics.resetForTests();
+    ErlangUsageStatistics.setAllowedForTests(true);
+    ErlangUsageStatistics.setErlangProjectForTests(getProject(), true);
+    ErlangDebuggerNode node = new ErlangDebuggerNode(new ResponseForwardingListener(new ErlangXDebugProcess[1], new CountDownLatch(0)));
+    try {
+      statistics.getCollector().setEnabled(true);
+      XDebugSession session = (XDebugSession)Proxy.newProxyInstance(
+        ErlangXDebugProcessTest.class.getClassLoader(), new Class[]{XDebugSession.class}, (proxy, method, args) ->
+          switch (method.getName()) {
+            case "getProject" -> getProject();
+            default -> method.getReturnType() == boolean.class ? Boolean.FALSE : null;
+          });
+      ErlangUsageListeners.Debugger listener = new ErlangUsageListeners.Debugger();
+      listener.processStarted(new XDebugProcess(session) {
+        @Override
+        public @NotNull XDebuggerEditorsProvider getEditorsProvider() {
+          throw new UnsupportedOperationException();
+        }
+      });
+      assertFalse(usageProperties(statistics).has(ErlangUsageKey.DEBUG_SESSION.jsonName()));
+      listener.processStarted(new ErlangXDebugProcess(session, node, new ErlangDebugLocationResolver(getProject(), null, false)));
+      assertEquals(1, usageProperties(statistics).get(ErlangUsageKey.DEBUG_SESSION.jsonName()).getAsInt());
+    }
+    finally {
+      node.stop();
+      statistics.resetForTests();
+      ErlangUsageStatistics.setAllowedForTests(null);
+      ErlangUsageStatistics.setErlangProjectForTests(getProject(), null);
+    }
+  }
+
+  @NotNull
+  private static JsonObject usageProperties(@NotNull ErlangUsageStatistics statistics) {
+    return JsonParser.parseString(statistics.getCollector().previewToday()).getAsJsonObject().getAsJsonArray("events").get(0)
+      .getAsJsonObject().getAsJsonObject("event_properties");
   }
 
   @NotNull

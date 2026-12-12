@@ -37,7 +37,6 @@ import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.List;
-import java.util.Objects;
 
 public class ErlangUnresolvedFunctionInspection extends ErlangInspectionBase {
   @NotNull
@@ -53,13 +52,14 @@ public class ErlangUnresolvedFunctionInspection extends ErlangInspectionBase {
                                     ((ErlangGlobalFunctionCallExpression) parent).getModuleRef() : null;
         if (call.getQAtom().getMacros() != null ||
             moduleRef != null && moduleRef.getQAtom().getMacros() != null ||
-            !(reference instanceof ErlangFunctionReference) || reference.resolve() != null) {
+            !(reference instanceof ErlangFunctionReference) || reference.resolve() != null ||
+            moduleRef == null && isPreprocessorDefinedTest(call)) {
           return;
         }
 
         String name = call.getName();
         int arity = call.getArgumentList().getExpressionList().size();
-        String presentation = ErlangPsiImplUtil.createFunctionPresentation(name, arity);
+        String presentation = ErlangPsiImplUtil.createFunctionNameTextPresentation(name, arity);
         String fixMessage = "Create Function " + (moduleRef != null ? moduleRef.getText() + ":" : "") + presentation;
 
         LocalQuickFix[] fixes = parent instanceof ErlangGenericFunctionCallExpression ||
@@ -108,7 +108,7 @@ public class ErlangUnresolvedFunctionInspection extends ErlangInspectionBase {
         String name = r.getName();
         if (arity < 0 || name == null) return;
 
-        String functionPresentation = ErlangPsiImplUtil.createFunctionPresentation(name, arity);
+        String functionPresentation = ErlangPsiImplUtil.createFunctionNameTextPresentation(name, arity);
         String fixMessage = "Create Function " + functionPresentation;
 
         LocalQuickFix[] qfs = PsiTreeUtil.getNextSiblingOfType(what, ErlangModuleRef.class) != null ?
@@ -117,6 +117,14 @@ public class ErlangUnresolvedFunctionInspection extends ErlangInspectionBase {
         registerProblem(holder, target, "Unresolved function " + functionPresentation, qfs);
       }
     };
+  }
+
+  /** {@code defined(Macro)} in an {@code -if(...)} or {@code -elif(...)} condition, which epp evaluates itself. */
+  private static boolean isPreprocessorDefinedTest(@NotNull ErlangFunctionCallExpression call) {
+    if (!"defined".equals(call.getName()) || call.getArgumentList().getExpressionList().size() != 1) return false;
+    PsiElement attribute = PsiTreeUtil.getParentOfType(call, ErlangIfAtomAttribute.class, ErlangAtomAttribute.class);
+    return attribute instanceof ErlangIfAtomAttribute ||
+           attribute instanceof ErlangAtomAttribute atomAttribute && "elif".equals(atomAttribute.getName());
   }
 
   private static ErlangCreateFunctionQuickFix createFix(@NotNull ErlangFunctionCallExpression call,
@@ -130,7 +138,7 @@ public class ErlangUnresolvedFunctionInspection extends ErlangInspectionBase {
         ErlangFunctionCallExpression call = myPointer.getElement();
         assert call != null;
         String name = call.getName();
-        return Objects.requireNonNullElse(ErlangPsiImplUtil.toAtomName(name), name);
+        return ErlangPsiImplUtil.toFunctionNameText(name);
       }
 
       @NotNull

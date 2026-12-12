@@ -41,6 +41,7 @@ import org.jetbrains.annotations.Nullable;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.function.Predicate;
 
 public class ErlangRefactoringUtil {
   // Each run is parsed from its text, so the chooser offers only a few of them
@@ -184,6 +185,11 @@ public class ErlangRefactoringUtil {
 
   @NotNull
   static List<ErlangExpression> getIntroduceTargets(@Nullable PsiElement element) {
+    return getIntroduceTargets(element, e -> true);
+  }
+
+  @NotNull
+  private static List<ErlangExpression> getIntroduceTargets(@Nullable PsiElement element, @NotNull Predicate<ErlangExpression> applicable) {
     List<ErlangExpression> expressions = new ArrayList<>();
     PsiElement previous = null;
     while (element != null) {
@@ -193,7 +199,8 @@ public class ErlangRefactoringUtil {
       else if (element instanceof ErlangExpression && !(element instanceof ErlangAssignmentExpression)) {
         boolean isQualifiedFunCall = element instanceof ErlangFunctionCallExpression &&
                                      element.getParent() instanceof ErlangGlobalFunctionCallExpression;
-        if (!isQualifiedFunCall && !ErlangPsiImplUtil.inLeftPartOfAssignment(element, false)) {
+        if (!isQualifiedFunCall && !ErlangPsiImplUtil.inLeftPartOfAssignment(element, false) &&
+            applicable.test((ErlangExpression) element)) {
           ErlangExpression end = element instanceof ErlangAdditiveExpression chain && previous != null ? getLeadingRunEnd(chain, previous) : null;
           if (end != null) {
             List<ErlangExpression> operands = ((ErlangAdditiveExpression) element).getExpressionList();
@@ -217,7 +224,7 @@ public class ErlangRefactoringUtil {
     int offset = editor.getCaretModel().getOffset();
     PsiElement element = file.findElementAt(offset);
     if (!extractor.checkContext(file, editor, element)) return;
-    List<ErlangExpression> expressions = getIntroduceTargets(element);
+    List<ErlangExpression> expressions = getIntroduceTargets(element, extractor::isApplicable);
     if (expressions.size() == 1 || ApplicationManager.getApplication().isUnitTestMode()) {
       extractor.process(editor, expressions.getFirst());
     }
@@ -236,6 +243,7 @@ public class ErlangRefactoringUtil {
 
   public interface Extractor {
     boolean checkContext(@NotNull PsiFile file, @NotNull Editor editor, @Nullable PsiElement element);
+    default boolean isApplicable(@NotNull ErlangExpression expression) { return true; }
     void process(@NotNull Editor editor, @NotNull ErlangExpression expression);
   }
 }
