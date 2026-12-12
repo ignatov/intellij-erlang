@@ -90,9 +90,11 @@ import java.util.regex.Pattern;
 import static com.intellij.patterns.PlatformPatterns.psiElement;
 
 public class ErlangPsiImplUtil {
-  public static final Set<String> KNOWN_MACROS = Set.of("MODULE", "MODULE_STRING", "FILE", "LINE", "MACHINE", "FUNCTION_NAME", "FUNCTION_ARITY", "OTP_RELEASE");
+  public static final Set<String> KNOWN_MACROS = Set.of("MODULE", "MODULE_STRING", "FILE", "LINE", "MACHINE", "BEAM", "FUNCTION_NAME", "FUNCTION_ARITY", "OTP_RELEASE");
+  // ?BEAM is left out: offering it would change the completion that the macro layer off tests compare with master
+  private static final Set<String> COMPLETION_MACROS = Set.of("MODULE", "MODULE_STRING", "FILE", "LINE", "MACHINE", "FUNCTION_NAME", "FUNCTION_ARITY", "OTP_RELEASE");
   private static final Set<String> PREDEFINED_MACROS_WITHOUT_PARAMETERS = Set.of(
-    "MODULE", "MODULE_STRING", "FILE", "LINE", "MACHINE", "FUNCTION_NAME", "FUNCTION_ARITY", "OTP_RELEASE");
+    "MODULE", "MODULE_STRING", "FILE", "LINE", "MACHINE", "BEAM", "FUNCTION_NAME", "FUNCTION_ARITY", "OTP_RELEASE");
   public static final Set<String> BUILT_IN_TYPES = Set.of(
     "any", "arity", "atom", "binary", "bitstring", "boolean", "byte", "char", "dynamic", "float", "function",
     "identifier", "integer", "iodata", "iolist", "list", "map", "maybe_improper_list", "mfa", "module", "neg_integer",
@@ -880,7 +882,7 @@ public class ErlangPsiImplUtil {
         concat,
         md -> LookupElementBuilder.create(md).withIcon(ErlangIcons.MACROS));
       List<LookupElement> stdMacros = new SmartList<>();
-      for (String m : KNOWN_MACROS) {
+      for (String m : COMPLETION_MACROS) {
         stdMacros.add(LookupElementBuilder.create(m).withIcon(ErlangIcons.MACROS));
       }
       return ContainerUtil.concat(fromFile, stdMacros);
@@ -1642,7 +1644,7 @@ public class ErlangPsiImplUtil {
   }
 
   @NotNull
-  static List<ErlangFunction> getErlangFunctionsFromIncludes(@NotNull ErlangFile containingFile, boolean forCompletion, @NotNull String name, int arity) {
+  public static List<ErlangFunction> getErlangFunctionsFromIncludes(@NotNull ErlangFile containingFile, boolean forCompletion, @NotNull String name, int arity) {
     List<ErlangFunction> fromIncludes = new SmartList<>();
     for (ErlangFile file : getIncludedFiles(containingFile)) {
       if (!forCompletion) {

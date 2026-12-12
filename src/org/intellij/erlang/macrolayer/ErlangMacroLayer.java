@@ -1154,6 +1154,18 @@ public final class ErlangMacroLayer {
   }
 
   /**
+   * A top-level function that the recovery made from the rest of a split form ({@code setup?PAR, hello().}) while the
+   * expanded file has no function of that name and arity: the source defines none (#2201). False when there is no copy.
+   */
+  public static boolean isOnlyARecoveryFunction(@NotNull ErlangFunction function) {
+    if (!isEnabled()) return false;
+    ErlangFile file = layerFile(function);
+    if (file == null || isSourceFunction(file, function)) return false;
+    Copy copy = getCopy(file, "split-form-function");
+    return copy != null && copy.copyFile != null && copy.copyFile.getFunction(function.getName(), function.getArity()) == null;
+  }
+
+  /**
    * With the layer on, a top-level function that the recovery made from the rest of a split form ({@code setup?PAR, hello().})
    * is no function of the source: the first function of the source with the same name and arity ({@code hello() -> ok.}),
    * even a later one, is the one meant. The function itself when it is one of the source or when the source has no such one.
@@ -1269,11 +1281,30 @@ public final class ErlangMacroLayer {
    * The variable outside the macro bodies of the file that binds a use only a macro binds ({@code I} in
    * {@code ?match(I when is_integer(I), E)}), from the layer as it answers now (off the UI thread it builds the copy);
    * else null. A rename whose target was taken before the copy was there renames that binding and its uses too (#2105).
+   * A binding in the -define body of the macro whose argument holds the use ({@code A} of {@code ?M(A + 1)} with
+   * {@code -define(M(E), (fun() -> A = 1, E end)())}) is given too (#2146).
    */
   public static @Nullable ErlangQVar argumentBindingByMacro(@NotNull ErlangQVar v) {
     if (!isEnabled()) return null;
     ErlangQVar b = bindingByMacro(v, false);
-    return b == null || PsiTreeUtil.getParentOfType(b, ErlangMacrosBody.class) != null ? null : b;
+    if (b == null) return null;
+    ErlangMacrosBody body = PsiTreeUtil.getParentOfType(b, ErlangMacrosBody.class);
+    if (body == null) return b;
+    ErlangMacrosDefinition def = PsiTreeUtil.getParentOfType(body, ErlangMacrosDefinition.class);
+    return def != null && !isMacroParameter(def, b.getText()) && isInArgumentOfMacro(v, def) ? b : null;
+  }
+
+  private static boolean isInArgumentOfMacro(@NotNull PsiElement element, @NotNull ErlangMacrosDefinition def) {
+    ErlangMacrosName name = def.getMacrosName();
+    if (name == null) return false;
+    for (ErlangArgumentList args = PsiTreeUtil.getParentOfType(element, ErlangArgumentList.class); args != null;
+         args = PsiTreeUtil.getParentOfType(args, ErlangArgumentList.class)) {
+      PsiElement callee = PsiTreeUtil.skipWhitespacesAndCommentsBackward(args);
+      ErlangMacros macros = callee instanceof ErlangMacros m ? m : callee instanceof ErlangQAtom q ? q.getMacros() : null;
+      ErlangMacrosName called = macros == null ? null : macros.getMacrosName();
+      if (called != null && called.getText().equals(name.getText())) return true;
+    }
+    return false;
   }
 
   private static @Nullable ErlangQVar bindingByMacro(@NotNull ErlangQVar v, boolean onlyWithCachedCopy) {

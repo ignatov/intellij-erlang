@@ -22,8 +22,13 @@ import com.intellij.openapi.vcs.readOnlyHandler.ReadonlyStatusHandlerImpl;
 import com.intellij.openapi.vfs.ReadonlyStatusHandler;
 import com.intellij.psi.PsiElement;
 import com.intellij.refactoring.util.CommonRefactoringUtil;
+import org.intellij.erlang.psi.ErlangFile;
+import org.intellij.erlang.psi.ErlangFunction;
 import org.intellij.erlang.refactoring.introduce.ErlangExtractFunctionHandler;
 import org.intellij.erlang.utils.ErlangLightPlatformCodeInsightFixtureTestCase;
+
+import java.util.HashSet;
+import java.util.Set;
 
 public class ErlangExtractFunctionTest extends ErlangLightPlatformCodeInsightFixtureTestCase {
   @Override
@@ -35,16 +40,42 @@ public class ErlangExtractFunctionTest extends ErlangLightPlatformCodeInsightFix
   public void testAtom()   { doTest(); }
   public void testQuotedAtom() { doTest(); }
   public void testQuotedAtomNotAWord() { doTest(); }
+  public void testUpperCaseQuotedAtom() { doTest(); }
+  public void testModuleMacro() { doTest(); }
+  public void testQuotedAtomWithAcronym() { doTest(); }
   public void testCaretInExpression() { doTest(); }
   public void testSelectionEndsWithSemicolon() { doTest(); }
   public void testSelectionEndsWithDot() { doTest(); }
   public void testVariableNotUsedAfterSelection() { doTest(); }
+  public void testCaretInCaseClausePattern() { doTest(); }
+  public void testSelectionInBodyOfGuardedClause() { doTest(); }
+  public void testSelectionOfComprehensionFilter() { doTest(); }
+  public void testProposedNameGetsSuffix() { doTest(); }
+  public void testProposedNameSkipsTakenSuffix() { doTest(); }
+  public void testProposedNameWithOtherArity() { doTest(); }
+  public void testProposedNameIsNotImportedFunction() { doTest(); }
+
+  public void testProposedNameIsNotAnExistingFunction() {
+    myFixture.configureByFile(getTestName(true) + ".erl");
+    invokeHandler();
+    Set<String> seen = new HashSet<>();
+    for (ErlangFunction function : ((ErlangFile) myFixture.getFile()).getFunctions()) {
+      String nameAndArity = function.getName() + "/" + function.getArity();
+      assertTrue("Function " + nameAndArity + " is defined twice:\n" + myFixture.getEditor().getDocument().getText(),
+                 seen.add(nameAndArity));
+    }
+  }
 
   public void testCaretOutsideClauseBody()           { doTestCannotPerform(); }
   public void testSelectionOfTrailingWhitespace()    { doTestCannotPerform(); }
   public void testSelectionOfLeadingWhitespace()     { doTestCannotPerform(); }
   public void testSelectionInLeftPartOfAssignment()  { doTestCannotPerform(); }
   public void testSelectionStartsInsideExpression()  { doTestCannotPerform(); }
+  public void testSelectionInFunctionClauseGuard()   { doTestCannotPerform(); }
+  public void testSelectionInClauseHeadPattern()     { doTestCannotPerform(); }
+  public void testSelectionOfGuardSequence()         { doTestCannotPerform(); }
+  public void testSelectionInCaseClauseGuard()       { doTestCannotPerform(); }
+  public void testSelectionInGeneratorPattern()      { doTestCannotPerform(); }
 
   public void testReadOnlyFile() throws Exception {
     myFixture.configureByText("readOnly.erl", "foo() ->\n    <selection>ok</selection>,\n    not.\n");

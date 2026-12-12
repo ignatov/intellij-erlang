@@ -37,6 +37,7 @@ import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.*;
+import java.util.function.Predicate;
 
 /**
  * The {@code -define} a macro use names, chosen by arity as {@code epp} does: the definition with as many
@@ -652,15 +653,109 @@ public final class ErlangMacroResolve {
   }
 
   /**
-   * Epp's "undefined macro" at a use of a predefined feature macro that no -define resolves: an {@code -undef} of the
+   * Epp's "undefined macro" at a use of a predefined macro that no -define resolves: an {@code -undef} of the
    * name comes before it outside every conditional, both of the module and, for an {@code -undef} in a header, of every
-   * file along the include chain ({@link #undefBefore}). For a use outside -define bodies, and only
-   * where it is certain, as {@link #argumentMismatch}; in a header the modules that include it are unknown.
+   * file along the include chain ({@link #undefBefore}). In a -define body, which epp checks where the macro is expanded,
+   * only when a later use outside -define bodies and conditionals, itself after such an {@code -undef}, expands that very
+   * definition ({@link #isExpandedAfter}). Only where it is certain, as {@link #argumentMismatch}; in a header the modules that include it are unknown.
    */
   public static boolean isFeatureMacroUndefined(@NotNull PsiElement nameLeaf, @NotNull String name) {
     if (!(nameLeaf.getContainingFile() instanceof ErlangFile file) || file.getFileType() == ErlangFileType.HEADER) return false;
-    if (PsiTreeUtil.getParentOfType(nameLeaf, ErlangMacrosDefinition.class) != null || !allIncludesResolve(file)) return false;
-    return undefBefore(file, name, nameLeaf) == UNDEF_SURE && !isInConditional(nameLeaf) && !isTestedByConditional(file, name);
+    if (!allIncludesResolve(file) || undefBefore(file, name, nameLeaf) != UNDEF_SURE) return false;
+    if (isInConditional(nameLeaf) || isTestedByConditional(file, name)) return false;
+    ErlangMacrosDefinition body = PsiTreeUtil.getParentOfType(nameLeaf, ErlangMacrosDefinition.class);
+    return body == null || isExpandedAfter(body, use -> undefBefore(file, name, use) == UNDEF_SURE);
+  }
+
+  /**
+   * A use outside every -define body and conditional, after the definition and before any {@code -undef} of its name,
+   * expands the definition: directly, its argument count selecting it among the definitions in force there, or through
+   * the bodies of other definitions, each selected in the same way at that use. Only uses that the condition accepts
+   * count. A use in the arguments of another macro use does not count: epp expands it only where the body of that macro
+   * uses the parameter.
+   */
+  private static boolean isExpandedAfter(@NotNull ErlangMacrosDefinition definition, @NotNull Predicate<PsiElement> condition) {
+    String name = definition.getName();
+    if (name == null || !(definition.getContainingFile() instanceof ErlangFile file)) return false;
+    int depth = 0;
+    for (PsiElement c = definition.getNextSibling(); c != null; c = c.getNextSibling()) {
+      ProgressManager.checkCanceled();
+      if (c instanceof ErlangAttribute attribute) {
+        ErlangAtomAttribute atom = attribute.getAtomAttribute();
+        if (isUndefOf(atom, name)) return false;
+        String a = attribute.getIfAtomAttribute() != null ? "if" : atom != null ? atom.getName() : null;
+        if ("if".equals(a) || "ifdef".equals(a) || "ifndef".equals(a)) depth++;
+        else if ("endif".equals(a)) depth = Math.max(0, depth - 1);
+      }
+      if (depth > 0 || c instanceof ErlangMacrosDefinition) continue;
+      for (ErlangMacros m : PsiTreeUtil.findChildrenOfType(c, ErlangMacros.class)) {
+        if (!isInMacroArguments(m, c) && expands(file, m, m, definition, new HashSet<>()) && condition.test(m)) return true;
+      }
+    }
+    return false;
+  }
+
+  /** The macro use, expanded at the top-level use {@code at}, expands the target definition (see {@link #isExpandedAfter}). */
+  private static boolean expands(@NotNull ErlangFile file, @NotNull ErlangMacros use, @NotNull PsiElement at,
+                                 @NotNull ErlangMacrosDefinition target, @NotNull Set<ErlangMacrosDefinition> seen) {
+    ErlangMacrosName n = use.getMacrosName();
+    if (n == null) return false;
+    int arity = arityAfter(ErlangPsiImplUtil.getNameIdentifier(n));
+    if (arity == UNKNOWN) return false;
+    List<ErlangMacrosDefinition> same = new ArrayList<>(), none = new ArrayList<>();
+    for (ErlangMacrosDefinition d : inForceAt(file, StringUtil.unquoteString(n.getText(), '\''), at)) {
+      if (arity(d) == arity) same.add(d);
+      else if (arity(d) == NO_ARGUMENTS) none.add(d);
+    }
+    List<ErlangMacrosDefinition> selected = same.isEmpty() ? none : same;
+    if (selected.size() != 1) return false;
+    ErlangMacrosDefinition d = selected.get(0);
+    if (d == target) return true;
+    if (!seen.add(d) || isInConditional(d)) return false;
+    for (ErlangMacros m : PsiTreeUtil.findChildrenOfType(d, ErlangMacros.class)) {
+      if (!isInMacroArguments(m, d) && expands(file, m, at, target, seen)) return true;
+    }
+    return false;
+  }
+
+  /** The macro use is in the argument list of an earlier macro use of the container. */
+  private static boolean isInMacroArguments(@NotNull ErlangMacros use, @NotNull PsiElement container) {
+    int at = use.getTextRange().getStartOffset();
+    for (ErlangMacros m : PsiTreeUtil.findChildrenOfType(container, ErlangMacros.class)) {
+      ErlangMacrosName n = m.getMacrosName();
+      if (m == use || n == null || m.getTextRange().getStartOffset() >= at) continue;
+      if (argumentsEnd(ErlangPsiImplUtil.getNameIdentifier(n)) > at) return true;
+    }
+    return false;
+  }
+
+  /**
+   * The end offset of the argument list after a macro name token, as {@link #arityAfter} reads it: -1 without one,
+   * {@link Integer#MAX_VALUE} when it is not closed.
+   */
+  private static int argumentsEnd(@NotNull PsiElement name) {
+    PsiElement next = nextToken(name);
+    if (next != null && next.getNode().getElementType() == ErlangTypes.ERL_SINGLE_QUOTE && name.getNode().getElementType() == ErlangTypes.ERL_ATOM_NAME) {
+      next = nextToken(next);
+    }
+    if (next == null || next.getNode().getElementType() != ErlangTypes.ERL_PAR_LEFT) return -1;
+    ErlangMacroArgSplitter splitter = new ErlangMacroArgSplitter();
+    for (PsiElement t = nextToken(next); t != null; t = nextToken(t)) {
+      if (t.getNode().getElementType() == ErlangTypes.ERL_DOT) return Integer.MAX_VALUE;
+      if (splitter.next(t.getNode().getElementType(), t.getText()) == ErlangMacroArgSplitter.Step.CLOSE) return t.getTextRange().getEndOffset();
+    }
+    return Integer.MAX_VALUE;
+  }
+
+  /**
+   * Epp's "undefined macro" at a use of a feature macro that no -define resolves, with an SDK release that is known to
+   * predefine no feature macros (OTP 24 or older). For a use outside -define bodies, and only where it is certain, as
+   * {@link #isFeatureMacroUndefined}.
+   */
+  public static boolean isFeatureMacroMissing(@NotNull PsiElement nameLeaf, @NotNull String name) {
+    if (!(nameLeaf.getContainingFile() instanceof ErlangFile file) || file.getFileType() == ErlangFileType.HEADER) return false;
+    if (hasFeatureMacros(file) || PsiTreeUtil.getParentOfType(nameLeaf, ErlangMacrosDefinition.class) != null) return false;
+    return allIncludesResolve(file) && !isInConditional(nameLeaf) && !isTestedByConditional(file, name);
   }
 
   private static final int UNDEF_NONE = 0, UNDEF_SURE = 1, UNDEF_MAYBE = 2;
@@ -690,7 +785,7 @@ public final class ErlangMacroResolve {
         List<ErlangFile> headers = include != null ? ErlangPsiImplUtil.getDirectlyIncludedFiles(include, file)
                                                    : ErlangPsiImplUtil.getDirectlyIncludedFiles(includeLib, file);
         for (ErlangFile h : headers) {
-          if (surelyUndefines(h, name, new HashSet<>(seen))) undef = true;
+          if (surelyUndefines(file, h, name, new HashSet<>(seen))) undef = true;
           else if (undefines(h, name, new HashSet<>(seen))) r = UNDEF_MAYBE;
         }
       }
@@ -764,29 +859,63 @@ public final class ErlangMacroResolve {
     return false;
   }
 
-  /** The header, or a header it includes, has an {@code -undef} of the name outside every conditional of the include chain. */
-  private static boolean surelyUndefines(@NotNull ErlangFile file, @NotNull String name, @NotNull Set<ErlangFile> seen) {
+  /**
+   * The header, or a header it includes, has an {@code -undef} of the name outside every conditional of the include chain.
+   * The branch of an include guard of a header ({@link #takenIncludeGuard}) up to its {@code -else} counts as outside.
+   */
+  private static boolean surelyUndefines(@NotNull ErlangFile module, @NotNull ErlangFile file, @NotNull String name,
+                                         @NotNull Set<ErlangFile> seen) {
     if (!seen.add(file)) return false;
+    ErlangAttribute guard = takenIncludeGuard(module, file);
+    boolean inGuard = false;
     int depth = 0;
     for (PsiElement c = file.getFirstChild(); c != null; c = c.getNextSibling()) {
       ProgressManager.checkCanceled();
+      int open = inGuard ? depth - 1 : depth;
       ErlangInclude include = c instanceof ErlangInclude i ? i : PsiTreeUtil.getChildOfType(c, ErlangInclude.class);
       ErlangIncludeLib includeLib = c instanceof ErlangIncludeLib i ? i : PsiTreeUtil.getChildOfType(c, ErlangIncludeLib.class);
       if (include != null || includeLib != null) {
-        if (depth > 0) continue;
+        if (open > 0) continue;
         List<ErlangFile> headers = include != null ? ErlangPsiImplUtil.getDirectlyIncludedFiles(include, file)
                                                    : ErlangPsiImplUtil.getDirectlyIncludedFiles(includeLib, file);
-        for (ErlangFile h : headers) if (surelyUndefines(h, name, seen)) return true;
+        for (ErlangFile h : headers) if (surelyUndefines(module, h, name, seen)) return true;
       }
       else if (c instanceof ErlangAttribute attribute) {
         ErlangAtomAttribute atom = attribute.getAtomAttribute();
         String a = attribute.getIfAtomAttribute() != null ? "if" : atom != null ? atom.getName() : null;
+        if (c == guard) inGuard = true;
+        if (inGuard && depth == 1 && (attribute.getElseAtomAttribute() != null || "elif".equals(a))) inGuard = false;
         if ("if".equals(a) || "ifdef".equals(a) || "ifndef".equals(a)) depth++;
-        else if ("endif".equals(a)) depth = Math.max(0, depth - 1);
-        else if (depth == 0 && isUndefOf(atom, name)) return true;
+        else if ("endif".equals(a)) {
+          depth = Math.max(0, depth - 1);
+          if (depth == 0) inGuard = false;
+        }
+        else if (open == 0 && isUndefOf(atom, name)) return true;
       }
     }
     return false;
+  }
+
+  /**
+   * The {@code -ifndef(G)} of an include guard of the header that epp takes when the module includes it first: the first
+   * form of the header, directly followed by a {@code -define} of G, where G is not predefined and the module sees no
+   * other definition of G (in itself or in any header it includes).
+   */
+  private static @Nullable ErlangAttribute takenIncludeGuard(@NotNull ErlangFile module, @NotNull ErlangFile header) {
+    if (!(nextForm(header.getFirstChild()) instanceof ErlangAttribute attribute)) return null;
+    ErlangAtomAttribute atom = attribute.getAtomAttribute();
+    if (atom == null || !"ifndef".equals(atom.getName())) return null;
+    ErlangMacrosName m = PsiTreeUtil.getChildOfType(atom, ErlangMacrosName.class);
+    String guard = m != null ? StringUtil.unquoteString(m.getText(), '\'') : null;
+    if (guard == null || ErlangMacroExpander.PREDEFINED.contains(guard)) return null;
+    if (!(nextForm(attribute.getNextSibling()) instanceof ErlangMacrosDefinition d) || !guard.equals(d.getName())) return null;
+    List<ErlangMacrosDefinition> all = candidates(module, guard);
+    return all.size() == 1 && all.get(0) == d ? attribute : null;
+  }
+
+  private static @Nullable PsiElement nextForm(@Nullable PsiElement e) {
+    while (e instanceof PsiWhiteSpace || e instanceof PsiComment) e = e.getNextSibling();
+    return e;
   }
 
   private static boolean isUndefOf(@Nullable ErlangAtomAttribute atom, @NotNull String name) {

@@ -99,7 +99,8 @@ public class ErlangRefactoringUtil {
       else if (element instanceof ErlangExpression && !(element instanceof ErlangAssignmentExpression)) {
         boolean isQualifiedFunCall = element instanceof ErlangFunctionCallExpression &&
                                      element.getParent() instanceof ErlangGlobalFunctionCallExpression;
-        if (!isQualifiedFunCall && !ErlangPsiImplUtil.inLeftPartOfAssignment(element, false)) {
+        if (!isQualifiedFunCall && !ErlangPsiImplUtil.inLeftPartOfAssignment(element, false) &&
+            extractor.isApplicable((ErlangExpression) element)) {
           expressions.add((ErlangExpression) element);
         }
       }
@@ -123,6 +124,7 @@ public class ErlangRefactoringUtil {
 
   public interface Extractor {
     boolean checkContext(@NotNull PsiFile file, @NotNull Editor editor, @Nullable PsiElement element);
+    default boolean isApplicable(@NotNull ErlangExpression expression) { return true; }
     void process(@NotNull Editor editor, @NotNull ErlangExpression expression);
   }
 }

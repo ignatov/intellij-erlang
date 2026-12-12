@@ -471,6 +471,34 @@ public class Erlang25HighlightingTest extends ErlangHighlightingTestBase {
     doTest();
   }
 
+  // issue 2174: erlc says "undefined macro 'FEATURE_ENABLED/1'" at the use of ?B
+  public void testUnresolvedMacrosFeatureUndefNoDefineInDefineBody() {
+    ErlangMacroLayer.setModeForTests(ErlangMacroLayer.Mode.LAYER, getTestRootDisposable());
+    enableUnresolvedMacroInspection();
+    doTest();
+  }
+
+  // issue 2174: only bodies of macros used later outside conditionals, also through another body; any arity, ?MODULE
+  public void testUnresolvedMacrosFeatureUndefNoDefineInDefineBodyCases() {
+    ErlangMacroLayer.setModeForTests(ErlangMacroLayer.Mode.LAYER, getTestRootDisposable());
+    enableUnresolvedMacroInspection();
+    doTest();
+  }
+
+  // issue 2174: a use counts only when it expands that body: not after an -undef of its macro, not an overload of another arity
+  public void testUnresolvedMacrosFeatureUndefNoDefineInDefineBodyRedefined() {
+    ErlangMacroLayer.setModeForTests(ErlangMacroLayer.Mode.LAYER, getTestRootDisposable());
+    enableUnresolvedMacroInspection();
+    doTest();
+  }
+
+  // issue 2174: only a use after the -undef counts, and not one in the arguments of another macro
+  public void testUnresolvedMacrosFeatureUndefNoDefineInDefineBodyExpandedBefore() {
+    ErlangMacroLayer.setModeForTests(ErlangMacroLayer.Mode.LAYER, getTestRootDisposable());
+    enableUnresolvedMacroInspection();
+    doTest();
+  }
+
   public void testUnresolvedMacrosFeatureUndefNoDefineConditional() {
     ErlangMacroLayer.setModeForTests(ErlangMacroLayer.Mode.LAYER, getTestRootDisposable());
     enableUnresolvedMacroInspection();
@@ -501,6 +529,47 @@ public class Erlang25HighlightingTest extends ErlangHighlightingTestBase {
     enableUnresolvedMacroInspection();
     doTest("UnresolvedMacrosFeatureUndefNoDefineHeaderConditionalInclude.erl",
            "UnresolvedMacrosFeatureUndefNoDefineHeaderConditionalInclude.hrl", "UnresolvedMacrosFeatureUndefNoDefineHeader.hrl");
+  }
+
+  // #2171: the -undef is inside an include guard, which is always taken on the first include
+  public void testUnresolvedMacrosFeatureUndefHeaderIncludeGuard() {
+    ErlangMacroLayer.setModeForTests(ErlangMacroLayer.Mode.LAYER, getTestRootDisposable());
+    enableUnresolvedMacroInspection();
+    doTest("UnresolvedMacrosFeatureUndefHeaderIncludeGuard.erl", "UnresolvedMacrosFeatureUndefHeaderIncludeGuard.hrl");
+  }
+
+  public void testUnresolvedMacrosFeatureUndefHeaderIncludeGuardNested() {
+    ErlangMacroLayer.setModeForTests(ErlangMacroLayer.Mode.LAYER, getTestRootDisposable());
+    enableUnresolvedMacroInspection();
+    doTest("UnresolvedMacrosFeatureUndefHeaderIncludeGuardNested.erl", "UnresolvedMacrosFeatureUndefHeaderIncludeGuardNested.hrl",
+           "UnresolvedMacrosFeatureUndefNoDefineHeader.hrl");
+  }
+
+  // the module defines the guard macro before the include, so epp skips the guarded -undef
+  public void testUnresolvedMacrosFeatureUndefHeaderIncludeGuardDefined() {
+    ErlangMacroLayer.setModeForTests(ErlangMacroLayer.Mode.LAYER, getTestRootDisposable());
+    enableUnresolvedMacroInspection();
+    doTest("UnresolvedMacrosFeatureUndefHeaderIncludeGuardDefined.erl", "UnresolvedMacrosFeatureUndefHeaderIncludeGuardDefined.hrl");
+  }
+
+  public void testUnresolvedMacrosFeatureUndefHeaderIncludeGuardElse() {
+    ErlangMacroLayer.setModeForTests(ErlangMacroLayer.Mode.LAYER, getTestRootDisposable());
+    enableUnresolvedMacroInspection();
+    doTest("UnresolvedMacrosFeatureUndefHeaderIncludeGuardElse.erl", "UnresolvedMacrosFeatureUndefHeaderIncludeGuardElse.hrl");
+  }
+
+  public void testUnresolvedMacrosFeatureUndefHeaderIncludeGuardConditional() {
+    ErlangMacroLayer.setModeForTests(ErlangMacroLayer.Mode.LAYER, getTestRootDisposable());
+    enableUnresolvedMacroInspection();
+    doTest("UnresolvedMacrosFeatureUndefHeaderIncludeGuardConditional.erl",
+           "UnresolvedMacrosFeatureUndefHeaderIncludeGuardConditional.hrl");
+  }
+
+  public void testUnresolvedMacrosFeatureUndefHeaderIncludeGuardAfterEndif() {
+    ErlangMacroLayer.setModeForTests(ErlangMacroLayer.Mode.LAYER, getTestRootDisposable());
+    enableUnresolvedMacroInspection();
+    doTest("UnresolvedMacrosFeatureUndefHeaderIncludeGuardAfterEndif.erl",
+           "UnresolvedMacrosFeatureUndefHeaderIncludeGuardAfterEndif.hrl");
   }
 
   // with the macro layer off, epp's checks of feature macros after an -undef are not made
