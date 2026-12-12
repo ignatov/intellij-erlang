@@ -21,11 +21,16 @@ import com.intellij.codeInsight.template.impl.TemplateState;
 import com.intellij.openapi.application.WriteAction;
 import com.intellij.openapi.command.WriteCommandAction;
 import com.intellij.openapi.util.TextRange;
+import com.intellij.psi.PsiDocumentManager;
 import com.intellij.psi.PsiElement;
+import com.intellij.psi.util.PsiTreeUtil;
 import com.intellij.refactoring.util.CommonRefactoringUtil;
 import com.intellij.testFramework.fixtures.BasePlatformTestCase;
 import com.intellij.ui.ChooserInterceptor;
 import com.intellij.ui.UiInterceptors;
+import org.intellij.erlang.psi.ErlangAssignmentExpression;
+import org.intellij.erlang.psi.ErlangExpression;
+import org.intellij.erlang.psi.ErlangTryClause;
 import org.intellij.erlang.refactoring.introduce.ErlangIntroduceVariableHandler;
 
 import java.io.IOException;
@@ -81,6 +86,22 @@ public class ErlangIntroduceVariableTest extends BasePlatformTestCase {
     String beforeComprehension = text.substring(0, text.indexOf('['));
     assertFalse("X is bound only by the generator, but the declaration was put before the comprehension:\n" + text,
                 beforeComprehension.contains("X * 2"));
+  }
+
+  public void testTryCatchClass() {
+    myFixture.configureByFile(getTestName(true) + ".erl");
+    try {
+      new ErlangIntroduceVariableHandler(ALL).invoke(myFixture.getProject(), myFixture.getEditor(), myFixture.getFile(), null);
+    }
+    catch (CommonRefactoringUtil.RefactoringErrorHintException ignored) {
+      // refusing the refactoring is a correct outcome
+    }
+    PsiDocumentManager.getInstance(getProject()).commitAllDocuments();
+    ErlangTryClause clause = PsiTreeUtil.findChildOfType(myFixture.getFile(), ErlangTryClause.class);
+    assertNotNull(clause);
+    ErlangExpression exceptionClass = clause.getArgumentDefinitionList().getFirst().getExpression();
+    assertFalse("erlc rejects a match in the class of a catch clause:\n" + myFixture.getEditor().getDocument().getText(),
+                exceptionClass instanceof ErlangAssignmentExpression);
   }
 
   public void testExpressionUsingGeneratorVariableInFilter() { doTestRefused(); }
