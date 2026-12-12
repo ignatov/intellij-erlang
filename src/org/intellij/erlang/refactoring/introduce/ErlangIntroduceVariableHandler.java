@@ -165,7 +165,7 @@ public class ErlangIntroduceVariableHandler implements RefactoringActionHandler 
                                               @NotNull ErlangExpression expression,
                                               boolean replaceAll) {
     List<PsiElement> occurrences = replaceAll ? getOccurrences(expression) : new ArrayList<>(List.of(expression));
-    if (!canIntroduce(expression, occurrences)) {
+    if (!canIntroduce(expression, occurrences) || ContainerUtil.exists(occurrences, ErlangIntroduceVariableHandler::isInBinarySegmentPattern)) {
       showCannotPerformError(expression.getProject(), editor);
       return;
     }
@@ -392,7 +392,7 @@ public class ErlangIntroduceVariableHandler implements RefactoringActionHandler 
     if (pattern == null) {
       ErlangFunctionClause function = PsiTreeUtil.getParentOfType(expression, ErlangFunctionClause.class);
       List<PsiElement> occurrences = ErlangRefactoringUtil.getOccurrences(expression, function);
-      occurrences.removeIf(o -> getClausePattern(o) != null);
+      occurrences.removeIf(o -> getClausePattern(o) != null || o != expression && isInBinarySegmentPattern(o));
       if (ContainerUtil.exists(occurrences, ErlangIntroduceVariableHandler::isInArgumentDefinition)) {
         return occurrences;
       }
@@ -402,6 +402,7 @@ public class ErlangIntroduceVariableHandler implements RefactoringActionHandler 
     PsiElement scope = head instanceof ErlangArgumentDefinitionList || head instanceof ErlangLcExpression ? head.getParent() : head;
     List<PsiElement> occurrences = ErlangRefactoringUtil.getOccurrences(expression, scope);
     occurrences.removeIf(o -> {
+      if (o != expression && isInBinarySegmentPattern(o)) return true;
       ErlangArgumentDefinition otherPattern = getClausePattern(o);
       if (otherPattern != null && otherPattern.getParent() != head) return true;
       return head instanceof ErlangLcExpression && otherPattern == null && isEvaluatedBeforeGenerator(o, (ErlangLcExpression) head);
@@ -416,6 +417,11 @@ public class ErlangIntroduceVariableHandler implements RefactoringActionHandler 
       }
     }
     return false;
+  }
+
+  private static boolean isInBinarySegmentPattern(@NotNull PsiElement element) {
+    ErlangBinElement segment = PsiTreeUtil.getParentOfType(element, ErlangBinElement.class, true, ErlangArgumentDefinition.class);
+    return segment != null && isInArgumentDefinition(segment);
   }
 
   @Nullable

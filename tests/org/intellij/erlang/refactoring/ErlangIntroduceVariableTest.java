@@ -97,6 +97,12 @@ public class ErlangIntroduceVariableTest extends BasePlatformTestCase {
                 segments.contains("="));
   }
 
+  public void testBinarySegmentPatternSingle()         { doTestCannotPerform(SINGLE); }
+  public void testBinarySegmentSizePattern()           { doTestCannotPerform(); }
+  public void testBinarySegmentPatternInFunctionHead() { doTest(); }
+  public void testBinarySegmentInTuplePattern()        { doTest(); }
+  public void testSelectedBinarySegmentInFunctionHead() { doTestCannotPerform(); }
+
   public void testExpressionUsingGeneratorVariableInFilter() { doTestRefused(); }
   public void testExpressionUsingBinaryGeneratorVariable()   { doTestRefused(); }
   public void testExpressionUsingVariableBoundInSameStatement(){ doTestRefused(); }
