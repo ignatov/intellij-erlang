@@ -131,6 +131,18 @@ public class ErlangIntroduceVariableTest extends BasePlatformTestCase {
     myFixture.checkResultByFile(name + ".erl");
   }
 
+  public void testCaretInFunInMacroDefinitionWithChooser() {
+    myFixture.configureByFile("caretInFunInMacroDefinition.erl");
+    try {
+      new ErlangIntroduceVariableHandler().invoke(myFixture.getProject(), myFixture.getEditor(), myFixture.getFile(), null);
+      fail("Expected the Cannot Perform Refactoring hint");
+    }
+    catch (CommonRefactoringUtil.RefactoringErrorHintException e) {
+      assertEquals("Cannot Perform Refactoring", e.getMessage());
+    }
+    myFixture.checkResultByFile("caretInFunInMacroDefinition.erl");
+  }
+
   public void testSelectionInFunctionClauseGuard() {
     doTestCannotPerform();
   }
