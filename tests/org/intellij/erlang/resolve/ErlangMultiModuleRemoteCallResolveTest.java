@@ -68,6 +68,40 @@ public class ErlangMultiModuleRemoteCallResolveTest extends JavaModuleTestCase {
     assertEquals(zzUtil, resolvedFile(function.getReference()));
   }
 
+  // the copies come in the two steps of the module name (#1841): the caller's module holds only a util.erl without
+  // -module, so the module name goes to the copy of an IDE module it does not depend on, and so does the function
+  public void testFunctionInCopyOfOtherModuleWhenOwnHasNoModuleAttribute() {
+    VirtualFile root = getTempDir().createVirtualDir();
+    VirtualFile aa = VfsTestUtil.createDir(root, "aa");
+    VirtualFile zz = VfsTestUtil.createDir(root, "zz");
+    VirtualFile aaUtil = VfsTestUtil.createFile(aa, "util.erl", "-module(util).\n-export([f/0]).\nf() -> ok.\n");
+    VfsTestUtil.createFile(zz, "util.erl", "g() -> ok.\n");
+    VirtualFile caller = VfsTestUtil.createFile(zz, "caller.erl", "-module(caller).\n-export([h/0]).\nh() -> util:f().\n");
+    setUpModules(root, aa, zz);
+
+    ErlangGlobalFunctionCallExpression call = findCall(caller);
+    assertEquals(aaUtil, resolvedFile(call.getModuleRef().getReference()));
+    assertEquals(aaUtil, resolvedFile(call.getFunctionCallExpression().getReference()));
+  }
+
+  private void setUpModules(VirtualFile root, VirtualFile otherRoot, VirtualFile callerRoot) {
+    Module other = WriteAction.compute(() -> ModuleManager.getInstance(myProject)
+      .newModule(root.getPath() + "/other.iml", ErlangModuleType.getInstance().getId()));
+    PsiTestUtil.addContentRoot(other, otherRoot);
+    PsiTestUtil.addSourceRoot(other, otherRoot);
+    PsiTestUtil.addContentRoot(myModule, callerRoot);
+    PsiTestUtil.addSourceRoot(myModule, callerRoot);
+    IndexingTestUtil.waitUntilIndexesAreReady(myProject);
+  }
+
+  private ErlangGlobalFunctionCallExpression findCall(VirtualFile caller) {
+    PsiFile callerFile = PsiManager.getInstance(myProject).findFile(caller);
+    assertNotNull(callerFile);
+    ErlangGlobalFunctionCallExpression call = PsiTreeUtil.findChildOfType(callerFile, ErlangGlobalFunctionCallExpression.class);
+    assertNotNull(call);
+    return call;
+  }
+
   @Nullable
   private static VirtualFile resolvedFile(@Nullable PsiReference reference) {
     PsiElement target = reference != null ? reference.resolve() : null;
