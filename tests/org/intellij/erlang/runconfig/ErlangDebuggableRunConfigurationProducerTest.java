@@ -27,6 +27,7 @@ import com.intellij.openapi.actionSystem.PlatformCoreDataKeys;
 import com.intellij.openapi.application.ApplicationManager;
 import com.intellij.openapi.application.impl.LaterInvocator;
 import com.intellij.openapi.application.impl.NonBlockingReadActionImpl;
+import com.intellij.openapi.command.WriteCommandAction;
 import com.intellij.openapi.module.Module;
 import com.intellij.openapi.module.ModuleManager;
 import com.intellij.openapi.module.ModuleUtilCore;
@@ -58,8 +59,10 @@ import org.jetbrains.annotations.NotNull;
 
 import javax.swing.*;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 public class ErlangDebuggableRunConfigurationProducerTest extends JavaModuleTestCase {
   @Override
@@ -435,5 +438,110 @@ Allowed roots: [/Users/ignatov/.gradle, /private/etc, /private/var/folders/2f/1q
     if (!ex.isNull()) {
       throw ex.get();
     }
+  }
+
+  public void testGetErlangModulesWithCallsToLoadNifForNullModule() {
+    assertEmpty(ErlangDebuggableRunConfigurationProducer.getErlangModulesWithCallsToLoadNIF(null, false));
+    assertEmpty(ErlangDebuggableRunConfigurationProducer.getErlangModulesWithCallsToLoadNIF(null, true));
+  }
+
+  public void testUpdateDebugOptions() throws Exception {
+    Module nifsInSource = createErlangModule("nifs_in_source");
+    ErlangRunConfigurationBase<?> config = createConfiguration(ErlangApplicationRunConfigurationProducer.class, nifsInSource, false);
+
+    config.getDebugOptions().setModulesNotToInterpret(new HashSet<>());
+    ErlangDebuggableRunConfigurationProducer.updateDebugOptions(config);
+    assertSameElements(config.getDebugOptions().getModulesNotToInterpret(), "nifs_in_source");
+
+    config.getDebugOptions().setAutoUpdateModulesNotToInterpret(false);
+    config.getDebugOptions().setModulesNotToInterpret(new HashSet<>(Collections.singleton("custom")));
+    ErlangDebuggableRunConfigurationProducer.updateDebugOptions(config);
+    assertSameElements(config.getDebugOptions().getModulesNotToInterpret(), "custom");
+
+    config.getDebugOptions().setAutoUpdateModulesNotToInterpret(true);
+    config.setModule(null);
+    config.getDebugOptions().setModulesNotToInterpret(new HashSet<>(Collections.singleton("custom")));
+    ErlangDebuggableRunConfigurationProducer.updateDebugOptions(config);
+    assertSameElements(config.getDebugOptions().getModulesNotToInterpret(), "custom");
+  }
+
+  public void testSetupConfigurationFromContextChecksLocation() throws Exception {
+    Module noNifs = createErlangModule("no_nifs");
+    ErlangApplicationRunConfigurationProducer producer =
+      RunConfigurationProducer.getInstance(ErlangApplicationRunConfigurationProducer.class);
+    ErlangApplicationConfiguration config =
+      (ErlangApplicationConfiguration) producer.getConfigurationFactory().createTemplateConfiguration(myProject);
+
+    PsiElement function = getElementToProduceFor(noNifs, false);
+    ConfigurationContext validContext = createContextForElement(noNifs, function);
+
+    assertFalse(producer.setupConfigurationFromContext(config, validContext, new Ref<>()));
+    assertFalse(producer.setupConfigurationFromContext(config, validContext, Ref.create(function.getContainingFile())));
+
+    WriteCommandAction.runWriteCommandAction(myProject, function::delete);
+    assertFalse(function.isValid());
+    assertFalse(producer.setupConfigurationFromContext(config, validContext, Ref.create(function)));
+  }
+
+  public void testIsConfigurationFromContext() throws Exception {
+    Module noNifs = createErlangModule("no_nifs");
+    Module nifsInSource = createErlangModule("nifs_in_source");
+    ErlangApplicationRunConfigurationProducer producer =
+      RunConfigurationProducer.getInstance(ErlangApplicationRunConfigurationProducer.class);
+
+    ErlangApplicationConfiguration config =
+      (ErlangApplicationConfiguration) createConfiguration(ErlangApplicationRunConfigurationProducer.class, noNifs, false);
+
+    PsiElement noNifsFunction = getElementToProduceFor(noNifs, false);
+    assertTrue(producer.isConfigurationFromContext(config, createContextForElement(noNifs, noNifsFunction)));
+
+    MapDataContext emptyLocationData = new MapDataContext();
+    emptyLocationData.put(CommonDataKeys.PROJECT, myProject);
+    emptyLocationData.put(PlatformCoreDataKeys.MODULE, noNifs);
+    assertFalse(producer.isConfigurationFromContext(config, ConfigurationContext.getFromContext(emptyLocationData, null)));
+
+    PsiElement otherModuleFunction = getElementToProduceFor(nifsInSource, false);
+    assertFalse(producer.isConfigurationFromContext(config, createContextForElement(nifsInSource, otherModuleFunction)));
+
+    assertFalse(producer.isConfigurationFromContext(config, createContextForElement(noNifs, noNifsFunction.getContainingFile())));
+
+    ConfigurationContext invalidatedContext = createContextForElement(noNifs, noNifsFunction);
+    WriteCommandAction.runWriteCommandAction(myProject, noNifsFunction::delete);
+    assertFalse(noNifsFunction.isValid());
+    assertFalse(producer.isConfigurationFromContext(config, invalidatedContext));
+  }
+
+  public void testNonNifLoadNifCallsAreIgnored() throws Exception {
+    Module nonNifCalls = createErlangModule("non_nif_calls");
+    Set<String> modules = ErlangDebuggableRunConfigurationProducer.getErlangModulesWithCallsToLoadNIF(nonNifCalls, false);
+    assertEmpty(modules);
+  }
+
+  public void testNestedLoadNifCalls() throws Exception {
+    Module nestedNifs = createErlangModule("nested_nifs");
+    Set<String> modules = ErlangDebuggableRunConfigurationProducer.getErlangModulesWithCallsToLoadNIF(nestedNifs, false);
+    assertSameElements(modules, "nested_in_non_nif", "nested_in_local_load_nif", "nested_in_unresolved_load_nif");
+  }
+
+  public void testResolvedErlangLoadNifCall() throws Exception {
+    Module resolvedErlangNif = createErlangModule("resolved_erlang_nif");
+    Set<String> modules = ErlangDebuggableRunConfigurationProducer.getErlangModulesWithCallsToLoadNIF(resolvedErlangNif, false);
+    assertSameElements(modules, "resolved_erlang_nif");
+  }
+
+  public void testDuplicateNifModuleNameInSourceAndTest() throws Exception {
+    Module duplicateNifModule = createErlangModule("duplicate_nif_module");
+    Set<String> modules = ErlangDebuggableRunConfigurationProducer.getErlangModulesWithCallsToLoadNIF(duplicateNifModule, true);
+    assertSameElements(modules, "dup_nif");
+  }
+
+  @NotNull
+  private ConfigurationContext createContextForElement(@NotNull Module module, @NotNull PsiElement element) {
+    MapDataContext dataContext = new MapDataContext();
+    dataContext.put(CommonDataKeys.PROJECT, myProject);
+    dataContext.put(PlatformCoreDataKeys.MODULE, module);
+    dataContext.put(CommonDataKeys.PSI_ELEMENT, element);
+    dataContext.put(Location.DATA_KEY, PsiLocation.fromPsiElement(element));
+    return ConfigurationContext.getFromContext(dataContext, null);
   }
 }

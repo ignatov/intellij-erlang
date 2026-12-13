@@ -223,12 +223,14 @@ public final class ErlangUsageStatistics implements PersistentStateComponent<Erl
   }
 
   // finds out off the EDT, when the indices are ready, whether the project has Erlang files; then records its
-  // environment and asks for the consent when it is time to
+  // environment and asks for the consent when it is time to; a new check of a project replaces the one that still waits,
+  // for example for the end of indexing (#2210)
   private void checkProject(@NotNull Project project) {
     if (!isAllowed() || project.isDisposed() || project.isDefault()) return;
     ReadAction.nonBlocking(() -> countErlangFiles(project))
       .inSmartMode(project)
       .expireWhen(project::isDisposed)
+      .coalesceBy(this, project)
       .submit(AppExecutorUtil.getAppExecutorService())
       .onSuccess(count -> {
         project.putUserData(ERLANG_PROJECT, count > 0);
