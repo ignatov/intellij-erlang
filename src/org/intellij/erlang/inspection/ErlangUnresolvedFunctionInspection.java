@@ -19,11 +19,16 @@ package org.intellij.erlang.inspection;
 import com.intellij.codeInspection.LocalInspectionToolSession;
 import com.intellij.codeInspection.LocalQuickFix;
 import com.intellij.codeInspection.ProblemsHolder;
+import com.intellij.openapi.progress.ProgressManager;
 import com.intellij.psi.PsiElement;
 import com.intellij.psi.PsiReference;
 import com.intellij.psi.SmartPointerManager;
 import com.intellij.psi.SmartPsiElementPointer;
 import com.intellij.psi.impl.source.tree.LeafPsiElement;
+import com.intellij.psi.search.searches.ReferencesSearch;
+import com.intellij.psi.util.CachedValueProvider;
+import com.intellij.psi.util.CachedValuesManager;
+import com.intellij.psi.util.PsiModificationTracker;
 import com.intellij.psi.util.PsiTreeUtil;
 import com.intellij.util.containers.ContainerUtil;
 import org.intellij.erlang.ErlangTypes;
@@ -36,7 +41,9 @@ import org.intellij.erlang.refactoring.ErlangRefactoringUtil;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 public class ErlangUnresolvedFunctionInspection extends ErlangInspectionBase {
   @NotNull
@@ -119,12 +126,45 @@ public class ErlangUnresolvedFunctionInspection extends ErlangInspectionBase {
     };
   }
 
-  /** {@code defined(Macro)} in an {@code -if(...)} or {@code -elif(...)} condition, which epp evaluates itself. */
+  /**
+   * {@code defined(Macro)} in an {@code -if(...)} or {@code -elif(...)} condition, which epp evaluates itself, or in the
+   * body of a macro that is used, and used only in such conditions ({@code -define(HAS(M), defined(M)).} with
+   * {@code -if(?HAS(DEBUG)).}).
+   */
   private static boolean isPreprocessorDefinedTest(@NotNull ErlangFunctionCallExpression call) {
     if (!"defined".equals(call.getName()) || call.getArgumentList().getExpressionList().size() != 1) return false;
-    PsiElement attribute = PsiTreeUtil.getParentOfType(call, ErlangIfAtomAttribute.class, ErlangAtomAttribute.class);
+    if (isInIfCondition(call)) return true;
+    ErlangMacrosDefinition definition = PsiTreeUtil.getParentOfType(call, ErlangMacrosDefinition.class);
+    return definition != null && CachedValuesManager.getCachedValue(definition, () -> CachedValueProvider.Result.create(
+      isUsedOnlyInIfConditions(definition, new HashMap<>()), PsiModificationTracker.MODIFICATION_COUNT));
+  }
+
+  private static boolean isInIfCondition(@NotNull PsiElement element) {
+    PsiElement attribute = PsiTreeUtil.getParentOfType(element, ErlangIfAtomAttribute.class, ErlangAtomAttribute.class);
     return attribute instanceof ErlangIfAtomAttribute ||
            attribute instanceof ErlangAtomAttribute atomAttribute && "elif".equals(atomAttribute.getName());
+  }
+
+  /**
+   * The macro has uses, and each is in an {@code -if}/{@code -elif} condition or in the body of such a macro.
+   * {@code answers} holds the macros already asked about; one still being asked about (a cycle) counts as not such a use.
+   */
+  private static boolean isUsedOnlyInIfConditions(@NotNull ErlangMacrosDefinition definition,
+                                                  @NotNull Map<ErlangMacrosDefinition, Boolean> answers) {
+    Boolean known = answers.putIfAbsent(definition, false);
+    if (known != null) return known;
+    boolean[] used = {false};
+    boolean onlyInConditions = ReferencesSearch.search(definition).forEach(reference -> {
+      ProgressManager.checkCanceled();
+      used[0] = true;
+      PsiElement element = reference.getElement();
+      if (isInIfCondition(element)) return true;
+      ErlangMacrosDefinition outer = PsiTreeUtil.getParentOfType(element, ErlangMacrosDefinition.class);
+      return outer != null && isUsedOnlyInIfConditions(outer, answers);
+    });
+    boolean answer = used[0] && onlyInConditions;
+    answers.put(definition, answer);
+    return answer;
   }
 
   private static ErlangCreateFunctionQuickFix createFix(@NotNull ErlangFunctionCallExpression call,

@@ -444,6 +444,74 @@ public class ErlangHighlightingTest extends ErlangHighlightingTestBase {
     myFixture.checkHighlighting(true, false, false);
   }
 
+  // issue 2227: erlc reports "function defined/1 undefined" when such a macro is used in a function body
+  public void testDefinedInMacroBodyUsedInFunctionIsUnresolved() {
+    myFixture.enableInspections(ErlangUnresolvedFunctionInspection.class);
+    myFixture.configureByText("m.erl", """
+      -module(m).
+      -export([g/0]).
+      -define(HAS(M), <warning descr="Unresolved function defined/1">defined</warning>(M)).
+      g() -> ?HAS(x).""");
+    myFixture.checkHighlighting(true, false, false);
+  }
+
+  public void testDefinedInMacroBodyUsedByIfAndInFunctionIsUnresolved() {
+    myFixture.enableInspections(ErlangUnresolvedFunctionInspection.class);
+    myFixture.configureByText("m.erl", """
+      -module(m).
+      -export([g/0]).
+      -define(HAS(M), <warning descr="Unresolved function defined/1">defined</warning>(M)).
+      -if(?HAS(DEBUG)).
+      -define(X, debug).
+      -else.
+      -define(X, nodebug).
+      -endif.
+      g() -> {?X, ?HAS(x)}.""");
+    myFixture.checkHighlighting(true, false, false);
+  }
+
+  public void testDefinedInUnusedMacroBodyIsUnresolved() {
+    myFixture.enableInspections(ErlangUnresolvedFunctionInspection.class);
+    myFixture.configureByText("m.erl", """
+      -module(m).
+      -define(HAS(M), <warning descr="Unresolved function defined/1">defined</warning>(M)).""");
+    myFixture.checkHighlighting(true, false, false);
+  }
+
+  public void testDefinedInMacroBodyUsedByMacroUsedByElif() {
+    myFixture.enableInspections(ErlangUnresolvedFunctionInspection.class);
+    myFixture.configureByText("m.erl", """
+      -module(m).
+      -export([f/0]).
+      -define(HAS(M), defined(M)).
+      -define(DBG, ?HAS(DEBUG_A) orelse ?HAS(DEBUG_B)).
+      -if(?HAS(TRACE)).
+      -define(X, trace).
+      -elif(?DBG).
+      -define(X, debug).
+      -else.
+      -define(X, nodebug).
+      -endif.
+      f() -> ?X.""");
+    myFixture.checkHighlighting(true, false, false);
+  }
+
+  public void testDefinedInHeaderMacroBodyUsedByIf() {
+    myFixture.enableInspections(ErlangUnresolvedFunctionInspection.class);
+    myFixture.addFileToProject("m.erl", """
+      -module(m).
+      -export([f/0]).
+      -include("h.hrl").
+      -if(?HAS(DEBUG)).
+      -define(X, debug).
+      -else.
+      -define(X, nodebug).
+      -endif.
+      f() -> ?X.""");
+    myFixture.configureByText("h.hrl", "-define(HAS(M), defined(M)).\n");
+    myFixture.checkHighlighting(true, false, false);
+  }
+
   public void testTypeUsedOnlyInNestedIncludedHeaderIsNotUnused() {
     myFixture.enableInspections(ErlangUnusedTypeInspection.class);
     myFixture.addFileToProject("inner.hrl", "-record(r, {a :: ?MODULE:loc(), b :: pair(atom())}).\n");
