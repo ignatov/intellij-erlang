@@ -70,6 +70,11 @@ public class ErlangInlineVariableHandler extends InlineActionHandler {
       return;
     }
 
+    if (ErlangPsiImplUtil.inArgumentDefinition(assignment) || ErlangPsiImplUtil.inLeftPartOfAssignment(assignment)) {
+      CommonRefactoringUtil.showErrorHint(project, editor, "Cannot perform 'inline variable': variable is bound in a pattern.", REFACTORING_NAME, HelpID.INLINE_VARIABLE);
+      return;
+    }
+
     WriteCommandAction.writeCommandAction(project, element.getContainingFile())
       .withName("Inline variable")
       .run(() -> {
@@ -98,6 +103,11 @@ public class ErlangInlineVariableHandler extends InlineActionHandler {
           }
         }
 
+        if (!isStatement(assignment)) {
+          CodeEditUtil.markToReformat(assignment.replace(((ErlangAssignmentExpression) assignment).getRight()).getNode(), true);
+          return;
+        }
+
         PsiElement comma = PsiTreeUtil.getNextSiblingOfType(assignment, LeafPsiElement.class);
         if (comma != null && comma.getNode().getElementType() == ErlangTypes.ERL_COMMA) {
           comma.delete();
@@ -107,8 +117,19 @@ public class ErlangInlineVariableHandler extends InlineActionHandler {
       });
   }
 
+  private static boolean isStatement(PsiElement expression) {
+    PsiElement parent = expression.getParent();
+    return parent instanceof ErlangClauseBody || parent instanceof ErlangBeginEndBody ||
+           parent instanceof ErlangTryExpressionsClause || parent instanceof ErlangMaybeMatchExprs ||
+           parent instanceof ErlangMacrosBody;
+  }
+
   private static boolean needsParentheses(PsiElement usage, ErlangExpression value) {
     PsiElement parent = usage.getParent();
+    if (parent instanceof ErlangTupleExpression || parent instanceof ErlangListExpression || isListComprehension(parent)
+      || parent instanceof ErlangCaseExpression || parent instanceof ErlangParenthesizedExpression) {
+      return false;
+    }
     int parentPrecedence = ErlangPsiImplUtil.getExpressionPrecedence(parent);
     int valuePrecedence = ErlangPsiImplUtil.getExpressionPrecedence(value);
     if (parentPrecedence != valuePrecedence) return parentPrecedence > valuePrecedence;
@@ -121,8 +142,15 @@ public class ErlangInlineVariableHandler extends InlineActionHandler {
     return false;
   }
 
+  private static boolean isListComprehension(PsiElement element) {
+    return element instanceof ErlangListComprehension && element.getNode().getFirstChildNode().getElementType() == ErlangTypes.ERL_BRACKET_LEFT;
+  }
+
   private static PsiElement substituteFunctionCall(Project project, PsiElement variable, ErlangExpression variableValue) {
-    if (!(variableValue instanceof ErlangFunExpression funExpression)) return variable.replace(variableValue);
+    if (!(variableValue instanceof ErlangFunExpression funExpression)) {
+      boolean isMaxExpression = ErlangPsiImplUtil.getExpressionPrecedence(variableValue) >= 12;
+      return variable.replace(isMaxExpression ? variableValue : ErlangPsiImplUtil.wrapWithParentheses(variableValue));
+    }
 
     if (null != funExpression.getFunClauses()) return variable.replace(variableValue);
 

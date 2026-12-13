@@ -1,0 +1,4 @@
+-ifndef(H).
+-define(H, 1).
+-include("UnresolvedMacrosFeatureUndefNoDefineHeader.hrl").
+-endif.

@@ -144,7 +144,6 @@ public class ErlangIntroduceVariableHandler implements RefactoringActionHandler 
 
   private void performActionOnElementOccurrences(@NotNull final Editor editor,
                                                  @NotNull final ErlangExpression expression) {
-    if (!editor.getSettings().isVariableInplaceRenameEnabled()) return;
     switch (myReplaceStrategy) {
       case ASK -> OccurrencesChooser.simpleChooser(editor).showChooser(
         expression,
@@ -180,6 +179,10 @@ public class ErlangIntroduceVariableHandler implements RefactoringActionHandler 
     }
 
     editor.getCaretModel().moveToOffset(target.getTextRange().getStartOffset());
+    if (!editor.getSettings().isVariableInplaceRenameEnabled()) {
+      editor.getSelectionModel().removeSelection();
+      return;
+    }
     InplaceVariableIntroducer<PsiElement> introducer = new ErlangInplaceVariableIntroducer(target, editor, expression.getProject(), occurrences);
     introducer.performInplaceRefactoring(new LinkedHashSet<>());
   }
@@ -370,7 +373,7 @@ public class ErlangIntroduceVariableHandler implements RefactoringActionHandler 
     PsiElement anchor = occurrences.getFirst();
     next:
     do {
-      ErlangCompositeElement clause = PsiTreeUtil.getParentOfType(anchor, ErlangClauseBody.class, ErlangTryExpressionsClause.class);
+      ErlangCompositeElement clause = PsiTreeUtil.getParentOfType(anchor, ErlangClauseBody.class, ErlangTryExpressionsClause.class, ErlangBeginEndBody.class);
 
       int minOffset = Integer.MAX_VALUE;
       for (PsiElement element : occurrences) {

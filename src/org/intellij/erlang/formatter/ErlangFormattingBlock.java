@@ -78,7 +78,8 @@ public class ErlangFormattingBlock extends AbstractBlock {
   private static final TokenSet SPACED_OPERATORS = TokenSet.create(
     ERL_OP_PLUS, ERL_OP_MINUS, ERL_OP_PLUS_PLUS, ERL_OP_MINUS_MINUS, ERL_OP_AR_MUL, ERL_OP_AR_DIV,
     ERL_OP_EQ_EQ, ERL_OP_DIV_EQ, ERL_OP_EQ_COL_EQ, ERL_OP_EQ_DIV_EQ, ERL_OP_LT, ERL_OP_EQ_LT, ERL_OP_GT, ERL_OP_GT_EQ,
-    ERL_OR_OR, ERL_OP_OR, ERL_OP_EQ, ERL_OP_LT_MINUS, ERL_OP_EXL, ERL_ASSOC, ERL_MATCH
+    ERL_OR_OR, ERL_OP_OR, ERL_OP_EQ, ERL_OP_LT_MINUS, ERL_OP_LT_COLON_MINUS, ERL_OP_LT_COLON_EQ, ERL_OP_EXL,
+    ERL_ASSOC, ERL_MATCH
   );
 
   private final Indent myIndent;
@@ -602,7 +603,8 @@ public class ErlangFormattingBlock extends AbstractBlock {
       type == ERL_MAYBE_EXPRESSION && (newChildIndex == 1 || newChildIndex == 3 || newChildIndex == 5) ||
       type == ERL_FUN_EXPRESSION && newChildIndex == 1 ||
       type == ERL_RECEIVE_EXPRESSION && (newChildIndex == 1 || newChildIndex == 3 || newChildIndex == 5) ||
-      type == ERL_TRY_EXPRESSION && (newChildIndex == 1 || newChildIndex == 3 || newChildIndex == 5)) {
+      type == ERL_TRY_EXPRESSION && (newChildIndex == 1 || newChildIndex == 3 || newChildIndex == 5) ||
+      (type == ERL_RECEIVE_EXPRESSION || type == ERL_TRY_EXPRESSION) && isAfterClauseKeyword(newChildIndex)) {
       return Indent.getNormalIndent(myErlangSettings.INDENT_RELATIVE);
     }
 
@@ -638,6 +640,19 @@ public class ErlangFormattingBlock extends AbstractBlock {
     }
 
     return null;
+  }
+
+  /**
+   * The clauses and the {@code ;} between them are children of a receive or try expression, so the index of a new
+   * child after {@code of}, {@code catch} or {@code after} depends on the number of clauses before the keyword.
+   */
+  private boolean isAfterClauseKeyword(int newChildIndex) {
+    List<Block> subBlocks = getSubBlocks();
+    if (newChildIndex <= 0 || newChildIndex > subBlocks.size()) return false;
+    Block previous = subBlocks.get(newChildIndex - 1);
+    if (!(previous instanceof ErlangFormattingBlock)) return false;
+    IElementType type = ((ErlangFormattingBlock) previous).getNode().getElementType();
+    return type == ERL_OF || type == ERL_CATCH || type == ERL_AFTER;
   }
 
   private static boolean startsLine(@NotNull ASTNode node) {
