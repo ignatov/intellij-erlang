@@ -517,7 +517,7 @@ Allowed roots: [/Users/ignatov/.gradle, /private/etc, /private/var/folders/2f/1q
     assertEmpty(modules);
   }
 
-  public void testNestedLoadNifCallsAndShortCircuiting() throws Exception {
+  public void testNestedLoadNifCalls() throws Exception {
     Module nestedNifs = createErlangModule("nested_nifs");
     Set<String> modules = ErlangDebuggableRunConfigurationProducer.getErlangModulesWithCallsToLoadNIF(nestedNifs, false);
     assertSameElements(modules, "nested_in_non_nif", "nested_in_local_load_nif", "nested_in_unresolved_load_nif");
