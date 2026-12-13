@@ -185,7 +185,7 @@ public class ErlangParameterInfoHandlerTest extends ErlangLightPlatformCodeInsig
   }
 
   public void testBifWithoutParametersPresentation() {
-    doPresentationTest("bar() -> self(<caret>).", 0, "[]<no parameters>");
+    doPresentationTest("bar() -> self(<caret>).", 0, "disabled: <no parameters>");
   }
 
   public void testBifWithoutParametersPresentationIsDisabled() {
@@ -193,7 +193,7 @@ public class ErlangParameterInfoHandlerTest extends ErlangLightPlatformCodeInsig
   }
 
   public void testModuleInfoOfUnknownModule() {
-    doPresentationTest("bar() -> unknown_module:module_info(<caret>).", 0, "[]<no parameters>", "[Key]");
+    doPresentationTest("bar() -> unknown_module:module_info(<caret>).", 0, "disabled: <no parameters>", "[Key]");
   }
 
   public void testRemoteCallOfUnknownFunction() {
