@@ -43,6 +43,9 @@ public class ErlangFindUsagesTest extends ErlangLightPlatformCodeInsightFixtureT
   public void testCaseHeadRematch()                   { doTest(2); }
   public void testCaseHeadRematchArgument()           { doTest(3); }
   public void testFunHeadRepeatedVariable()           { doTest(2); } // issue 1640
+  public void testFunInRecordFieldDefault()           { doTest(2); } // issue 2230
+  public void testFunInRecordFieldDefaultOtherField() { doTest(1); } // issue 2230
+  public void testFunInRecordFieldDefaultWithModule() { doTest(2); } // issue 2230
 
   // issue 1295: a chain of n left-associative operators is a PSI tree n levels deep
   public void testLongOperatorChain() {

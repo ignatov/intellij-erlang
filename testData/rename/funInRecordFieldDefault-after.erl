@@ -1,0 +1,2 @@
+-module(m).
+-record(r, {f = fun(New, New) -> New end, g = fun(K) -> K end}).
