@@ -7,9 +7,13 @@ import com.intellij.psi.PsiElement;
 import com.intellij.psi.PsiFile;
 import com.intellij.refactoring.BaseRefactoringProcessor;
 import com.intellij.testFramework.LightProjectDescriptor;
+import com.intellij.usageView.UsageInfo;
+import com.intellij.util.IncorrectOperationException;
+import org.intellij.erlang.rename.ErlangMacroLayerRenameProcessor;
 import org.intellij.erlang.utils.ErlangLightPlatformCodeInsightFixtureTestCase;
 
 import java.nio.file.Paths;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -256,5 +260,143 @@ public class ErlangMacroLayerRenameTest extends ErlangLightPlatformCodeInsightFi
     rename("i.erl", "h_target(X) -> X.", 0, "h_target2");
     assertTexts("h.hrl", "h_target(X))", "h_target2(X))", "i.erl", "h_target(X) -> X.", "h_target2(X) -> X.",
                 "i.erl", "?H_CALL(h_target(Q))", "?H_CALL(h_target2(Q))");
+  }
+
+  public void testMultiClauseFunctionInRegularMacroBody() {
+    String text = "-module(mc).\n-export([sign/1, go/0]).\n-define(F, sign(1) -> pos; sign(0) -> zero).\n?F.\ngo() -> sign(1).\n";
+    myOriginal.put("mc.erl", text);
+    myFiles.put("mc.erl", myFixture.addFileToProject("nav/mc.erl", text));
+    rename("mc.erl", "go() -> sign(1).", 8, "sign2");
+    assertTexts("mc.erl", "sign/1", "sign2/1", "mc.erl", "sign(1) -> pos; sign(0) -> zero", "sign2(1) -> pos; sign2(0) -> zero",
+                "mc.erl", "go() -> sign(1).", "go() -> sign2(1).");
+  }
+
+  public void testMultiClauseFunctionInRawFragmentMacroBody() {
+    String text = "-module(frag).\n-export([sign/1, go/0]).\n-define(F, sign(N) when N > 0 -> pos; sign(0) -> zero;).\n?F\nsign(_) -> neg.\ngo() -> sign(1).\n";
+    myOriginal.put("frag.erl", text);
+    myFiles.put("frag.erl", myFixture.addFileToProject("nav/frag.erl", text));
+    rename("frag.erl", "go() -> sign(1).", 8, "sign2");
+    assertTexts("frag.erl", "sign/1", "sign2/1", "frag.erl", "sign(N) when N > 0 -> pos; sign(0) -> zero;", "sign2(N) when N > 0 -> pos; sign2(0) -> zero;",
+                "frag.erl", "sign(_) -> neg.", "sign2(_) -> neg.", "frag.erl", "go() -> sign(1).", "go() -> sign2(1).");
+  }
+
+  public void testRawFragmentMacroRenameToInvalidAtomThrows() {
+    String text = "-module(frag2).\n-export([sign/1, go/0]).\n-define(F, sign(N) when N > 0 -> pos).\n?F.\ngo() -> sign(1).\n";
+    myOriginal.put("frag2.erl", text);
+    myFiles.put("frag2.erl", myFixture.addFileToProject("nav/frag2.erl", text));
+    highlightAll();
+    PsiFile f = myFiles.get("frag2.erl");
+    int at = f.getText().indexOf("go() -> sign(1).");
+    myFixture.configureFromExistingVirtualFile(f.getVirtualFile());
+    myFixture.getEditor().getCaretModel().moveToOffset(at + 8);
+    PsiElement target = TargetElementUtil.findTargetElement(myFixture.getEditor(),
+      TargetElementUtil.ELEMENT_NAME_ACCEPTED | TargetElementUtil.REFERENCED_ELEMENT_ACCEPTED);
+    assertNotNull(target);
+    ErlangMacroLayerRenameProcessor processor = new ErlangMacroLayerRenameProcessor();
+    try {
+      WriteCommandAction.runWriteCommandAction(getProject(), () -> processor.renameElement(target, "InvalidVar", UsageInfo.EMPTY_ARRAY, null));
+      fail("expected IncorrectOperationException");
+    }
+    catch (IncorrectOperationException e) {
+      assertTrue(e.getMessage(), e.getMessage().contains("The declaration of the name was not found"));
+    }
+    assertTexts();
+  }
+
+  public void testStaleHeaderTargetRenameAndCollisions() {
+    highlightAll();
+    PsiFile f = myFiles.get("i.erl");
+    int at = f.getText().indexOf("Xh.\n");
+    myFixture.configureFromExistingVirtualFile(f.getVirtualFile());
+    myFixture.getEditor().getCaretModel().moveToOffset(at);
+    PsiElement target = TargetElementUtil.findTargetElement(myFixture.getEditor(),
+      TargetElementUtil.ELEMENT_NAME_ACCEPTED | TargetElementUtil.REFERENCED_ELEMENT_ACCEPTED);
+    assertInstanceOf(target, ErlangMacroLayerHeaderTarget.class);
+
+    PsiFile header = myFiles.get("h.hrl");
+    WriteCommandAction.runWriteCommandAction(getProject(), () -> {
+      var doc = PsiDocumentManager.getInstance(getProject()).getDocument(header);
+      assertNotNull(doc);
+      int pos = doc.getText().indexOf("Xh = 1");
+      doc.replaceString(pos, pos + "Xh".length(), "Other");
+    });
+    PsiDocumentManager.getInstance(getProject()).commitAllDocuments();
+
+    ErlangMacroLayerRenameProcessor processor = new ErlangMacroLayerRenameProcessor();
+    List<UsageInfo> collisions = new ArrayList<>();
+    processor.findCollisions(target, "Xh2", Map.of(), collisions);
+    assertEmpty(collisions);
+
+    try {
+      WriteCommandAction.runWriteCommandAction(getProject(), () -> processor.renameElement(target, "Xh2", UsageInfo.EMPTY_ARRAY, null));
+      fail("expected IncorrectOperationException");
+    }
+    catch (IncorrectOperationException e) {
+      assertTrue(e.getMessage(), e.getMessage().contains("The declaration of the name was not found"));
+    }
+  }
+
+  public void testHeaderMacroBodyWithTwoVariablesRenamesOnlyTargetVariable() {
+    String hText = "-define(H_PAIR, Xh = 1, Yh = Xh + 1).\n";
+    String iText = "-module(ip).\n-include(\"hp.hrl\").\n-export([g/0]).\ng() -> ?H_PAIR, {Xh, Yh}.\n";
+    myOriginal.put("hp.hrl", hText);
+    myFiles.put("hp.hrl", myFixture.addFileToProject("nav/hp.hrl", hText));
+    myOriginal.put("ip.erl", iText);
+    myFiles.put("ip.erl", myFixture.addFileToProject("nav/ip.erl", iText));
+    rename("ip.erl", "{Xh, Yh}.", 1, "Xh2");
+    assertTexts("hp.hrl", "Xh = 1, Yh = Xh + 1", "Xh2 = 1, Yh = Xh2 + 1",
+                "ip.erl", "{Xh, Yh}.", "{Xh2, Yh}.");
+  }
+
+  public void testFunctionCalledInSameFileMacroBodyRenamesWithoutConflict() {
+    String text = "-module(sfc).\n-export([a/1]).\n-define(CALL(X), helper(X)).\nhelper(X) -> X.\na(Y) -> ?CALL(Y).\n";
+    myOriginal.put("sfc.erl", text);
+    myFiles.put("sfc.erl", myFixture.addFileToProject("nav/sfc.erl", text));
+    rename("sfc.erl", "helper(X) -> X.", 0, "helper2");
+    assertTexts("sfc.erl", "helper(X))", "helper2(X))", "sfc.erl", "helper(X) -> X.", "helper2(X) -> X.");
+  }
+
+  public void testFunctionCalledInSharedHeaderMacroBodyOfThreeIncludersSaysThoseFiles() {
+    myFixture.addFileToProject("nav/i3.erl", "-module(i3).\n-include(\"h.hrl\").\n-export([a/1]).\nh_target(X) -> X.\na(Y) -> ?H_CALL(Y).\n");
+    try {
+      rename("i.erl", "h_target(X) -> X.", 0, "h_target2");
+      fail("no conflict");
+    }
+    catch (BaseRefactoringProcessor.ConflictsInTestsException e) {
+      String msg = e.getMessages().toString();
+      assertTrue(msg, msg.contains("i2.erl"));
+      assertTrue(msg, msg.contains("i3.erl"));
+      assertTrue(msg, msg.contains("those files"));
+    }
+    assertTexts();
+  }
+
+  public void testVariableConflictWhenMacroIsAlsoUsedOutsideFunction() {
+    String text = "-module(out).\n-export([g/0, k/1]).\n-define(X, Xs = 1).\n-record(r, {a = fun() -> ?X, Xs end}).\ng() -> ?X, {Xs, #r{}}.\nk(Xs2) -> ?X, {Xs2, Xs}.\n";
+    myOriginal.put("out.erl", text);
+    myFiles.put("out.erl", myFixture.addFileToProject("nav/out.erl", text));
+    try {
+      rename("out.erl", "{Xs, #r{}}", 1, "Xs2");
+      fail("no conflict");
+    }
+    catch (BaseRefactoringProcessor.ConflictsInTestsException e) {
+      assertTrue(e.getMessages().toString(), e.getMessages().toString().contains("k/1"));
+    }
+    assertTexts();
+  }
+
+  public void testMacroParameterRenameDoesNotReportVariableCollision() {
+    String text = "-module(mp).\n-export([f/1]).\n-define(M(P), P + 1).\nf(Q) -> ?M(Q).\n";
+    myOriginal.put("mp.erl", text);
+    myFiles.put("mp.erl", myFixture.addFileToProject("nav/mp.erl", text));
+    rename("mp.erl", "P + 1", 0, "Q");
+    assertTexts("mp.erl", "-define(M(P), P + 1).", "-define(M(Q), Q + 1).");
+
+    String text2 = "-module(mp2).\n-export([f/1]).\n-define(M(P), P + 1).\nf(Q) -> ?M(Q).\n";
+    myOriginal.put("mp2.erl", text2);
+    myFiles.put("mp2.erl", myFixture.addFileToProject("nav/mp2.erl", text2));
+    rename("mp2.erl", "M(P)", 2, "Q");
+    assertTexts("mp.erl", "-define(M(P), P + 1).", "-define(M(Q), Q + 1).",
+                "mp2.erl", "-define(M(P), P + 1).", "-define(M(Q), Q + 1).");
   }
 }
