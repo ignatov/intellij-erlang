@@ -317,7 +317,7 @@ public class ErlangParameterInfoHandler implements ParameterInfoHandler<ErlangAr
       for (int i = 0; i < index && start != -1; ++i) {
         start = bifParams.indexOf(',', start + 1);
       }
-      if (start == -1) {
+      if (start == -1 || bifParams.isEmpty()) {
         disabled = true;
       }
       else {
