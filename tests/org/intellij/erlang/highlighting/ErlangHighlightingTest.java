@@ -81,6 +81,7 @@ public class ErlangHighlightingTest extends ErlangHighlightingTestBase {
   public void testMacrosResolve()     { doTest(); }
   public void testIfConditionalCompilation() { doTest(); }
   public void testIfElifDefinedMacro() { doTest(); } // issue 1636
+  public void testDefinedInMacroBodyUsedByIf() { doTest(); } // issue 2227
   public void testGeneratorExpressionDoesNotSeeOwnPattern() { doTest(); } // issue 1641
   public void testGeneratorPatternScope() { doTest(); } // issue 1641
   public void testRepeatedGeneratorPatterns() { doTest(); } // issue 1641
