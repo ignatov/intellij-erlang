@@ -67,6 +67,8 @@ public class ErlangFormattingModelBuilder implements FormattingModelBuilder {
       .aroundInside(ERL_OP_EQ, ERL_TYPED_EXPR).spaceIf(erlangSettings.SPACE_AROUND_EQ_IN_RECORDS)
       .around(ERL_OP_EQ).spaceIf(settings.SPACE_AROUND_ASSIGNMENT_OPERATORS)
       .around(ERL_OP_LT_MINUS).spaceIf(erlangSettings.SPACE_AROUND_LEFT_ARROW)
+      .around(ERL_OP_LT_COLON_MINUS).spaceIf(erlangSettings.SPACE_AROUND_LEFT_ARROW)
+      .around(ERL_OP_LT_COLON_EQ).spaceIf(erlangSettings.SPACE_AROUND_LEFT_ARROW)
       .around(ERL_OP_EXL).spaceIf(erlangSettings.SPACE_AROUND_SEND)
 
       .after(ERL_ARROW).spaceIf(erlangSettings.SPACE_AROUND_ARROW)

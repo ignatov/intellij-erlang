@@ -41,7 +41,7 @@ public class VariableTextBuilder extends PsiRecursiveElementVisitor {
       return;
     }
     else if (element instanceof ErlangQAtom) {
-      myResult.append(StringUtil.capitalize(StringUtil.unquoteString(element.getText(), '\'')));
+      myResult.append(StringUtil.capitalize(lowerCapitalRuns(StringUtil.unquoteString(element.getText(), '\''))));
       return;
     }
     else if (element instanceof ErlangFunctionCallExpression) {
@@ -90,6 +90,18 @@ public class VariableTextBuilder extends PsiRecursiveElementVisitor {
       myResult.append("Str");
     }
     super.visitElement(element);
+  }
+
+  @NotNull
+  private static String lowerCapitalRuns(@NotNull String text) {
+    StringBuilder result = new StringBuilder(text.length());
+    for (int i = 0; i < text.length(); i++) {
+      char c = text.charAt(i);
+      boolean inRun = i > 0 && Character.isUpperCase(c) && Character.isUpperCase(text.charAt(i - 1));
+      boolean startsWord = i + 1 < text.length() && Character.isLowerCase(text.charAt(i + 1));
+      result.append(inRun && !startsWord ? Character.toLowerCase(c) : c);
+    }
+    return result.toString();
   }
 
   @NotNull

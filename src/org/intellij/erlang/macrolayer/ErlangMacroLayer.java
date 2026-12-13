@@ -1154,6 +1154,18 @@ public final class ErlangMacroLayer {
   }
 
   /**
+   * A top-level function that the recovery made from the rest of a split form ({@code setup?PAR, hello().}) while the
+   * expanded file has no function of that name and arity: the source defines none (#2201). False when there is no copy.
+   */
+  public static boolean isOnlyARecoveryFunction(@NotNull ErlangFunction function) {
+    if (!isEnabled()) return false;
+    ErlangFile file = layerFile(function);
+    if (file == null || isSourceFunction(file, function)) return false;
+    Copy copy = getCopy(file, "split-form-function");
+    return copy != null && copy.copyFile != null && copy.copyFile.getFunction(function.getName(), function.getArity()) == null;
+  }
+
+  /**
    * With the layer on, a top-level function that the recovery made from the rest of a split form ({@code setup?PAR, hello().})
    * is no function of the source: the first function of the source with the same name and arity ({@code hello() -> ok.}),
    * even a later one, is the one meant. The function itself when it is one of the source or when the source has no such one.
