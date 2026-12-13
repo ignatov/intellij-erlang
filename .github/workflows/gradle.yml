@@ -466,7 +466,8 @@ jobs:
         echo "$OTP_SHA256  $archive" | sha256sum -c -
         root="$temp/otp"
         mkdir -p "$root"
-        unzip -q "$archive" -d "$root"
+        ARCHIVE="$(cygpath -w "$archive")" ROOT="$(cygpath -w "$root")" \
+          pwsh -NoProfile -Command '$ErrorActionPreference = "Stop"; Add-Type -AssemblyName System.IO.Compression.FileSystem; [System.IO.Compression.ZipFile]::ExtractToDirectory($env:ARCHIVE, $env:ROOT, $true)'
         cygpath -w "$root/bin" >> "$GITHUB_PATH"
     - name: Check Erlang/OTP
       env:
