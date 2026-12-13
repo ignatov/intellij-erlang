@@ -227,7 +227,7 @@ public class ErlangExtractFunctionHandler implements RefactoringActionHandler {
 
   @NotNull
   static String generateSignature(@NotNull String functionName, @NotNull List<ErlangNamedElement> inParams) {
-    return functionName + "(" + StringUtil.join(inParams, o -> ObjectUtils.notNull(o.getName(), "_"), ", ") + ")";
+    return ErlangPsiImplUtil.toFunctionNameText(functionName) + "(" + StringUtil.join(inParams, o -> ObjectUtils.notNull(o.getName(), "_"), ", ") + ")";
   }
 
   @NotNull
