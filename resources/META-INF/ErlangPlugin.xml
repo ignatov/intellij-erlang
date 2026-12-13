@@ -93,6 +93,8 @@
         <renamePsiElementProcessor implementation="org.intellij.erlang.rename.ErlangRenameMacroProcessor"/>
         <!-- macro layer: names made or used by macros, and their conflicts -->
         <renamePsiElementProcessor implementation="org.intellij.erlang.rename.ErlangMacroLayerRenameProcessor"/>
+        <!-- a function when the macro layer is off: in-place rename from a later clause name -->
+        <renamePsiElementProcessor implementation="org.intellij.erlang.rename.ErlangRenameFunctionProcessor"/>
 
         <psi.referenceContributor implementation="org.intellij.erlang.ErlangReferenceContributor" language="Erlang"/>
 

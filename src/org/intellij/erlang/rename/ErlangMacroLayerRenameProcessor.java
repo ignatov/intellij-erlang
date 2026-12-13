@@ -1,5 +1,7 @@
 package org.intellij.erlang.rename;
 
+import com.intellij.openapi.editor.Editor;
+import com.intellij.openapi.util.Pass;
 import com.intellij.openapi.util.TextRange;
 import com.intellij.openapi.util.text.StringUtil;
 import com.intellij.psi.*;
@@ -54,6 +56,11 @@ public class ErlangMacroLayerRenameProcessor extends RenamePsiElementProcessor {
     if (!(element instanceof ErlangFunction)) {
       for (ErlangFunction f : ErlangMacroLayer.functionsCalledByMadeName(element)) allRenames.put(f, newName);
     }
+  }
+
+  @Override
+  public void substituteElementToRename(@NotNull PsiElement element, @NotNull Editor editor, @NotNull Pass<? super PsiElement> renameCallback) {
+    if (!ErlangRenameFunctionProcessor.renameInplaceFromLaterClause(element, editor)) super.substituteElementToRename(element, editor, renameCallback);
   }
 
   private static boolean isLayerTarget(@NotNull PsiElement element) {
