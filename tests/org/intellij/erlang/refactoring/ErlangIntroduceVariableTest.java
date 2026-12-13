@@ -83,6 +83,27 @@ public class ErlangIntroduceVariableTest extends BasePlatformTestCase {
                 beforeComprehension.contains("X * 2"));
   }
 
+  public void testGeneratedNameAlreadyBound() {
+    myFixture.configureByFile(getTestName(true) + ".erl");
+    try {
+      new ErlangIntroduceVariableHandler(ALL).invoke(myFixture.getProject(), myFixture.getEditor(), myFixture.getFile(), null);
+    }
+    catch (CommonRefactoringUtil.RefactoringErrorHintException ignored) {
+      // refusing the refactoring is a correct outcome
+    }
+    String text = myFixture.getEditor().getDocument().getText();
+    assertFalse("N is already bound by the parameter, so the new declaration matches it:\n" + text,
+                text.contains("N = 10"));
+  }
+
+  public void testGeneratedListNameAlreadyBound()           { doTest(); }
+  public void testGeneratedTupleNameAlreadyBound()          { doTest(); }
+  public void testGeneratedStrNameAlreadyBound()            { doTest(); }
+  public void testGeneratedFloatNameAlreadyBound()          { doTest(); }
+  public void testGeneratedCallNameAlreadyBound()           { doTest(); }
+  public void testGeneratedNameBoundLater()                 { doTest(); }
+  public void testGeneratedNameWithSuffixAlreadyBound()     { doTest(); }
+
   public void testExpressionUsingGeneratorVariableInFilter() { doTestRefused(); }
   public void testExpressionUsingBinaryGeneratorVariable()   { doTestRefused(); }
   public void testExpressionUsingVariableBoundInSameStatement(){ doTestRefused(); }

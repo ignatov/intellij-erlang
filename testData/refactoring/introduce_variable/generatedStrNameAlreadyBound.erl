@@ -1,0 +1,1 @@
+f(Str) -> Str ++ <selection>"abc"</selection>.
