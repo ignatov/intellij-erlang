@@ -1,0 +1,1 @@
+-record(r, {f = fun(K<caret>) -> K end, g = fun(K) -> K end}).
