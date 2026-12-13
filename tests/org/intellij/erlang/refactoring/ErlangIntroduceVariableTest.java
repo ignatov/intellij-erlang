@@ -83,6 +83,37 @@ public class ErlangIntroduceVariableTest extends BasePlatformTestCase {
                 beforeComprehension.contains("X * 2"));
   }
 
+  public void testBinarySegmentPattern() {
+    myFixture.configureByFile(getTestName(true) + ".erl");
+    try {
+      new ErlangIntroduceVariableHandler(ALL).invoke(myFixture.getProject(), myFixture.getEditor(), myFixture.getFile(), null);
+    }
+    catch (CommonRefactoringUtil.RefactoringErrorHintException ignored) {
+      // refusing the refactoring is a correct outcome
+    }
+    String text = myFixture.getEditor().getDocument().getText();
+    String segments = text.substring(text.indexOf("<<"), text.indexOf(">>"));
+    assertFalse("A match is not a valid binary segment pattern (erlc: syntax error before: '='):\n" + text,
+                segments.contains("="));
+  }
+
+  public void testBinarySegmentPatternSingle()         { doTestCannotPerform(SINGLE); }
+  public void testBinarySegmentSizePattern()           { doTestCannotPerform(); }
+  public void testBinarySegmentPatternInFunctionHead() { doTest(); }
+  public void testBinarySegmentInTuplePattern()        { doTest(); }
+  public void testSelectedBinarySegmentInFunctionHead() { doTestCannotPerform(); }
+  public void testBinaryGeneratorSegmentPattern()       { doTestCannotPerform(); }
+  public void testBinaryGeneratorSegmentPatternSingle() { doTestCannotPerform(SINGLE); }
+  public void testListGeneratorSegmentPattern()         { doTestCannotPerform(); }
+  public void testBinarySegmentAfterTupleElement()      { doTest(); }
+  public void testBinarySegmentWithTailAfterTupleElement() { doTest(); }
+  public void testGeneratorBinarySegmentAfterTupleElement() { doTest(); }
+  public void testSelectedBinarySegmentAfterHeadArgument() { doTest(); }
+  public void testBinarySegmentAfterTupleElementSingle() { doTestCannotPerform(SINGLE); }
+  public void testBinarySegmentSizeAfterTupleElement()  { doTestCannotPerform(); }
+  public void testBinarySegmentWithTypeAfterTupleElement() { doTestCannotPerform(); }
+  public void testStringBinarySegmentAfterHeadArgument() { doTestCannotPerform(); }
+
   public void testExpressionUsingGeneratorVariableInFilter() { doTestRefused(); }
   public void testExpressionUsingBinaryGeneratorVariable()   { doTestRefused(); }
   public void testExpressionUsingVariableBoundInSameStatement(){ doTestRefused(); }
