@@ -216,7 +216,7 @@ public class ErlangFunctionReferenceImpl extends ErlangPsiPolyVariantCachingRefe
     Project project = getElement().getProject();
     List<ErlangFunction> result = new ArrayList<>();
     for (ErlangFile file : ErlangModuleIndex.getFilesByName(project, moduleFileName, GlobalSearchScope.allScope(project))) {
-      ContainerUtil.addAllNotNull(result, file.getFunction(myReferenceName, myArity));
+      ContainerUtil.addAllNotNull(result, ErlangMacroLayer.preferSourceFunction(file, file.getFunction(myReferenceName, myArity)));
       ContainerUtil.addIfNotNull(result, ErlangMacroResolve.preferActiveBranch(
         file, ErlangPsiImplUtil.getErlangFunctionsFromIncludes(file, false, myReferenceName, myArity)));
     }

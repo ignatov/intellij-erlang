@@ -283,4 +283,40 @@ public class ErlangMacroLayerNavigationTest extends ErlangLightPlatformCodeInsig
     assertNotNull(target);
     assertFalse("pm.erl was parsed", ((com.intellij.psi.impl.source.PsiFileImpl)pm).isContentsLoaded());
   }
+
+  /** #2200: the remote call {@code greet3:hello()} goes to the real {@code hello() -> ok.}, not to the call in start/0 after {@code setup?PAR,}. */
+  public void testRemoteCallOfRealFunctionAfterFragmentMacro() throws Exception {
+    addGreet3AndCaller3();
+    for (String n : List.of("greet3.erl", "caller3.erl")) {
+      myFixture.configureFromExistingVirtualFile(myFiles.get(n).getVirtualFile());
+      myFixture.doHighlighting();
+    }
+    assertEquals("greet3.erl:13:hello() ->   ok.", navigate("caller3.erl", "hello()", 0));
+  }
+
+  private void addGreet3AndCaller3() throws Exception {
+    for (String n : List.of("greet3.erl", "caller3.erl")) {
+      myFiles.put(n, myFixture.addFileToProject("nav/" + n, read(Paths.get("testData/macroLayer/nav", n))));
+    }
+  }
+
+  /** #2200: find usages of the real {@code hello() -> ok.} lists the remote call {@code greet3:hello()} and the call in start/0. */
+  public void testUsagesOfRealFunctionAfterFragmentMacroIncludeRemoteCall() throws Exception {
+    addGreet3AndCaller3();
+    assertEquals("caller3.erl:4:hello greet3.erl:2:hello greet3.erl:8:hello", usages(startAt("greet3.erl", "hello() ->", 0)));
+  }
+
+  /** #2200: the remote call goes past the function the recovery made from the stub, without loading greet3's tree. */
+  public void testRemoteCallOfRealFunctionAfterFragmentMacroLeavesItsTreeUnloaded() throws Exception {
+    addGreet3AndCaller3();
+    PsiFile greet = myFiles.get("greet3.erl");
+    PsiFile caller = myFiles.get("caller3.erl");
+    int at = caller.getText().indexOf("hello()");
+    PsiElement target = inBackground(() -> {
+      PsiReference ref = caller.findReferenceAt(at);
+      return ref == null ? null : ref.resolve();
+    });
+    assertFalse("greet3.erl was parsed", ((com.intellij.psi.impl.source.PsiFileImpl)greet).isContentsLoaded());
+    assertEquals("greet3.erl:13:hello() ->   ok.", inBackground(() -> where(target)));
+  }
 }

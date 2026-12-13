@@ -30,6 +30,7 @@ import org.intellij.erlang.macrolayer.ErlangMacroLayerCopies.CopyHolder;
 import org.intellij.erlang.macrolayer.ErlangMacroLayerTables.IncludeTracker;
 import org.intellij.erlang.macrolayer.ErlangMacroLayerTables.TableCache;
 import org.intellij.erlang.macrolayer.ErlangMacroLayerTables.TableEntry;
+import org.intellij.erlang.stubs.ErlangFunctionStub;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import org.jetbrains.annotations.TestOnly;
@@ -1139,7 +1140,11 @@ public final class ErlangMacroLayer {
 
   /** A function of the real file that is one of the source, not one the recovery made from the rest of a split form. */
   private static boolean isSourceFunction(@NotNull ErlangFile file, @Nullable ErlangFunction function) {
-    return function != null && !(function.getParent() == file && continuesASplitForm(function));
+    if (function == null) return false;
+    if (function.getParent() != file) return true;
+    // from the stub when there is one, so that the tree of another module is not loaded (#2200)
+    ErlangFunctionStub stub = function.getStub();
+    return !(stub != null ? stub.continuesASplitForm() : continuesASplitForm(function));
   }
 
   /**
