@@ -34,6 +34,7 @@ import com.intellij.util.containers.ContainerUtil;
 import org.intellij.erlang.ErlangTypes;
 import org.intellij.erlang.macrolayer.ErlangMacroLayerTokenReference;
 import org.intellij.erlang.psi.*;
+import org.intellij.erlang.psi.impl.ErlangMacroResolve;
 import org.intellij.erlang.psi.impl.ErlangPsiImplUtil;
 import org.intellij.erlang.quickfixes.ErlangCreateFunctionQuickFix;
 import org.intellij.erlang.quickfixes.ErlangCreateFunctionQuickFix.FunctionTextProvider;
@@ -156,8 +157,10 @@ public class ErlangUnresolvedFunctionInspection extends ErlangInspectionBase {
     boolean[] used = {false};
     boolean onlyInConditions = ReferencesSearch.search(definition).forEach(reference -> {
       ProgressManager.checkCanceled();
-      used[0] = true;
       PsiElement element = reference.getElement();
+      // -ifdef, -ifndef and -undef name the macro without expanding it
+      if (element instanceof ErlangMacrosName name && ErlangMacroResolve.directiveOf(name) != null) return true;
+      used[0] = true;
       if (isInIfCondition(element)) return true;
       ErlangMacrosDefinition outer = PsiTreeUtil.getParentOfType(element, ErlangMacrosDefinition.class);
       return outer != null && isUsedOnlyInIfConditions(outer, answers);

@@ -512,6 +512,40 @@ public class ErlangHighlightingTest extends ErlangHighlightingTestBase {
     myFixture.checkHighlighting(true, false, false);
   }
 
+  public void testDefinedInGuardedHeaderMacroBodyUsedByIf() {
+    myFixture.enableInspections(ErlangUnresolvedFunctionInspection.class);
+    myFixture.addFileToProject("m.erl", """
+      -module(m).
+      -export([f/0]).
+      -include("h.hrl").
+      -if(?HAS(DEBUG)).
+      -define(X, debug).
+      -else.
+      -define(X, nodebug).
+      -endif.
+      f() -> ?X.""");
+    myFixture.configureByText("h.hrl", "-ifndef(HAS).\n-define(HAS(M), defined(M)).\n-endif.\n");
+    myFixture.checkHighlighting(true, false, false);
+  }
+
+  public void testDefinedInMacroBodyUsedByIfThenUndefined() {
+    myFixture.enableInspections(ErlangUnresolvedFunctionInspection.class);
+    myFixture.configureByText("m.erl", """
+      -module(m).
+      -export([f/0]).
+      -define(HAS(M), defined(M)).
+      -if(?HAS(DEBUG)).
+      -define(X, debug).
+      -else.
+      -define(X, nodebug).
+      -endif.
+      -ifdef(HAS).
+      -undef(HAS).
+      -endif.
+      f() -> ?X.""");
+    myFixture.checkHighlighting(true, false, false);
+  }
+
   public void testTypeUsedOnlyInNestedIncludedHeaderIsNotUnused() {
     myFixture.enableInspections(ErlangUnusedTypeInspection.class);
     myFixture.addFileToProject("inner.hrl", "-record(r, {a :: ?MODULE:loc(), b :: pair(atom())}).\n");
