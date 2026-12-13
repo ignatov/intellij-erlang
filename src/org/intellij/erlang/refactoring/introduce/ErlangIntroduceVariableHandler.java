@@ -143,15 +143,22 @@ public class ErlangIntroduceVariableHandler implements RefactoringActionHandler 
   private void performActionOnElementOccurrences(@NotNull final Editor editor,
                                                  @NotNull final ErlangExpression expression) {
     switch (myReplaceStrategy) {
-      case ASK -> OccurrencesChooser.simpleChooser(editor).showChooser(
-        expression,
-        getOccurrences(expression),
-        new Pass<>() {
-          @Override
-          public void pass(OccurrencesChooser.ReplaceChoice replaceChoice) {
-            performInplaceIntroduce(editor, expression, replaceChoice == OccurrencesChooser.ReplaceChoice.ALL);
-          }
-        });
+      case ASK -> {
+        List<PsiElement> occurrences = getOccurrences(expression);
+        if (!canIntroduce(expression, occurrences)) {
+          showCannotPerformError(expression.getProject(), editor);
+          return;
+        }
+        OccurrencesChooser.simpleChooser(editor).showChooser(
+          expression,
+          occurrences,
+          new Pass<>() {
+            @Override
+            public void pass(OccurrencesChooser.ReplaceChoice replaceChoice) {
+              performInplaceIntroduce(editor, expression, replaceChoice == OccurrencesChooser.ReplaceChoice.ALL);
+            }
+          });
+      }
       case ALL -> performInplaceIntroduce(editor, expression, true);
       case SINGLE -> performInplaceIntroduce(editor, expression, false);
     }
@@ -344,6 +351,7 @@ public class ErlangIntroduceVariableHandler implements RefactoringActionHandler 
   }
 
   private static boolean canIntroduce(@NotNull ErlangExpression expression, @NotNull List<PsiElement> occurrences) {
+    if (occurrences.isEmpty()) return false;
     return isValidIntroduceContext(expression) || ContainerUtil.exists(occurrences, ErlangIntroduceVariableHandler::isInArgumentDefinition);
   }
 

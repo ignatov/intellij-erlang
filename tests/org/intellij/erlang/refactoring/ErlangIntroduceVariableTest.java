@@ -108,6 +108,9 @@ public class ErlangIntroduceVariableTest extends BasePlatformTestCase {
   public void testGuardOccurrenceNotReplaced()  { doTest(); }
   public void testSelectionInFunctionArguments() { doTest(); }
   public void testSelectionInMacroDefinition()   { doTestCannotPerform(); }
+  public void testSelectionInFunInMacroDefinition()      { doTestCannotPerform(); }
+  public void testSelectionInFunInRecordFieldDefault()  { doTestCannotPerform(); }
+  public void testCaretInFunInMacroDefinition()          { doTestCannotPerform(); }
 
   public void testSelectionInGuardWithArgumentOccurrence() { doTest(); }
   public void testSelectionInGuardWithArgumentOccurrenceSingle() { doTestCannotPerform(SINGLE); }
@@ -126,6 +129,18 @@ public class ErlangIntroduceVariableTest extends BasePlatformTestCase {
     assertNotNull("Expected the hint", error);
     assertTrue(error.toString(), error.getMessage() != null && error.getMessage().contains("Cannot Perform Refactoring"));
     myFixture.checkResultByFile(name + ".erl");
+  }
+
+  public void testCaretInFunInMacroDefinitionWithChooser() {
+    myFixture.configureByFile("caretInFunInMacroDefinition.erl");
+    try {
+      new ErlangIntroduceVariableHandler().invoke(myFixture.getProject(), myFixture.getEditor(), myFixture.getFile(), null);
+      fail("Expected the Cannot Perform Refactoring hint");
+    }
+    catch (CommonRefactoringUtil.RefactoringErrorHintException e) {
+      assertEquals("Cannot Perform Refactoring", e.getMessage());
+    }
+    myFixture.checkResultByFile("caretInFunInMacroDefinition.erl");
   }
 
   public void testSelectionInFunctionClauseGuard() {
