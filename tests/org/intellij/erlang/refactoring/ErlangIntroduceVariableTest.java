@@ -66,6 +66,7 @@ public class ErlangIntroduceVariableTest extends BasePlatformTestCase {
   public void testSelectedFunPattern() { doTest(); }
   public void testQuotedAtom()              { doTest(); }
   public void testQuotedAtomWithoutLetters() { doTest(); }
+  public void testUpperCaseQuotedAtom()     { doTest(); }
   public void testQuotedFunctionCall()      { doTest(); }
 
   public void testExpressionUsingGeneratorVariable() {
