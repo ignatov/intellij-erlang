@@ -1,0 +1,18 @@
+-module('UnresolvedMacrosArityInSkippedIfCondition').
+-export([f/0]).
+-define(X(A), A).
+-define(FEATURE_ENABLED, true).
+-if(true).
+-elif(?X()).
+-endif.
+-if(true).
+-elif(?FEATURE_ENABLED()).
+-endif.
+-ifdef(Y).
+-if(?X()).
+-elif(?FEATURE_ENABLED()).
+-endif.
+-if(?FEATURE_ENABLED()).
+-endif.
+-endif.
+f() -> ok.

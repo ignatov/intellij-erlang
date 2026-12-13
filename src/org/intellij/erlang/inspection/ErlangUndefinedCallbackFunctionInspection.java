@@ -23,6 +23,7 @@ import com.intellij.codeInspection.util.IntentionFamilyName;
 import com.intellij.codeInspection.util.IntentionName;
 import com.intellij.openapi.editor.Document;
 import com.intellij.openapi.project.Project;
+import com.intellij.openapi.util.text.StringUtil;
 import com.intellij.psi.*;
 import com.intellij.psi.codeStyle.CodeStyleManager;
 import com.intellij.util.ObjectUtils;
@@ -33,6 +34,7 @@ import org.intellij.erlang.quickfixes.ErlangCreateFunctionQuickFix;
 import org.intellij.erlang.quickfixes.ErlangExportFunctionFix;
 import org.intellij.erlang.sdk.ErlangSdkRelease;
 import org.intellij.erlang.sdk.ErlangSdkType;
+import org.intellij.erlang.statistics.ErlangUsageCounters;
 import org.jetbrains.annotations.NotNull;
 
 import java.util.ArrayList;
@@ -59,7 +61,7 @@ public class ErlangUndefinedCallbackFunctionInspection extends ErlangInspectionB
 
         String name = ErlangPsiImplUtil.getCallbackSpecName(spec);
         int arity = ErlangPsiImplUtil.getCallbackSpecArity(spec);
-        ErlangFunction function = name != null ? file.getFunction(name, arity) : null;
+        ErlangFunction function = name != null ? file.getFunction(unquote(name), arity) : null;
         if (function == null || !function.isExported()) {
           undefinedCallbacks.add(spec);
         }
@@ -76,6 +78,11 @@ public class ErlangUndefinedCallbackFunctionInspection extends ErlangInspectionB
       registerProblem(problemsHolder, behaviourRef, message,
                       new CreateAndExportFunctionsFix(undefinedCallbacks, file.getProject()));
     }
+  }
+
+  @NotNull
+  private static String unquote(@NotNull String callbackName) {
+    return StringUtil.unquoteString(callbackName, '\'');
   }
 
   private static class CreateAndExportFunctionsFix implements LocalQuickFix {
@@ -99,6 +106,7 @@ public class ErlangUndefinedCallbackFunctionInspection extends ErlangInspectionB
 
     @Override
     public void applyFix(@NotNull Project project, @NotNull ProblemDescriptor problemDescriptor) {
+      ErlangUsageCounters.countQuickFix(project, getClass());
       PsiElement problemElement = problemDescriptor.getPsiElement();
       PsiFile containingFile = problemElement != null ? problemElement.getContainingFile() : null;
       ErlangFile file = ObjectUtils.tryCast(containingFile, ErlangFile.class);
@@ -118,7 +126,7 @@ public class ErlangUndefinedCallbackFunctionInspection extends ErlangInspectionB
         assert spec != null;
         String name = ErlangPsiImplUtil.getCallbackSpecName(spec);
         int arity = ErlangPsiImplUtil.getCallbackSpecArity(spec);
-        if (name == null || file.getFunction(name, arity) != null) continue;
+        if (name == null || file.getFunction(unquote(name), arity) != null) continue;
 
         PsiElement lastChild = file.getLastChild();
         int textOffset = lastChild == null ? 0 : lastChild.getTextRange().getEndOffset();
@@ -136,7 +144,7 @@ public class ErlangUndefinedCallbackFunctionInspection extends ErlangInspectionB
         assert spec != null;
         String name = ErlangPsiImplUtil.getCallbackSpecName(spec);
         int arity = ErlangPsiImplUtil.getCallbackSpecArity(spec);
-        ErlangFunction function = name != null ? file.getFunction(name, arity) : null;
+        ErlangFunction function = name != null ? file.getFunction(unquote(name), arity) : null;
         if (function != null && !function.isExported()) {
           new ErlangExportFunctionFix(function).invoke(project, file, null, function, null);
         }

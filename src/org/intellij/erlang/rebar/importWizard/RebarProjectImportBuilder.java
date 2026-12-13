@@ -17,6 +17,7 @@
 package org.intellij.erlang.rebar.importWizard;
 
 import com.intellij.compiler.CompilerWorkspaceConfiguration;
+import com.intellij.facet.FacetManager;
 import com.intellij.openapi.application.ApplicationManager;
 import com.intellij.openapi.application.ex.ApplicationInfoEx;
 import com.intellij.openapi.diagnostic.Logger;
@@ -70,6 +71,7 @@ public class RebarProjectImportBuilder extends ProjectImportBuilder<ImportedOtpA
   @NotNull private List<ImportedOtpApp> myFoundOtpApps = Collections.emptyList();
   @NotNull private List<ImportedOtpApp> mySelectedOtpApps = Collections.emptyList();
   private boolean myImportExamples;
+  private boolean myScannedImportExamples;
   @NotNull private String myRebarPath = "";
   private boolean myIsImportingProject;
 
@@ -125,14 +127,20 @@ public class RebarProjectImportBuilder extends ProjectImportBuilder<ImportedOtpA
     mySelectedOtpApps = Collections.emptyList();
   }
 
+  public void forgetScannedProjectRoot() {
+    myProjectRoot = null;
+  }
+
   public boolean setProjectRoot(@NotNull final VirtualFile projectRoot) {
-    if (projectRoot.equals(myProjectRoot)) {
+    if (projectRoot.equals(myProjectRoot) && myImportExamples == myScannedImportExamples && !myFoundOtpApps.isEmpty()) {
       return true;
     }
     
     boolean unitTestMode = ApplicationManager.getApplication().isUnitTestMode();
+    boolean importExamples = myImportExamples;
     
-    myProjectRoot = projectRoot;
+    myProjectRoot = null;
+    myFoundOtpApps = Collections.emptyList();
 
     ProgressManager.getInstance().run(new Task.Modal(getCurrentProject(), "Scanning Rebar Projects", true) {
       public void run(@NotNull final ProgressIndicator indicator) {
@@ -141,8 +149,9 @@ public class RebarProjectImportBuilder extends ProjectImportBuilder<ImportedOtpA
           ((VirtualDirectoryImpl) projectRoot).refreshAndFindChild("_build");
         }
 
-        List<VirtualFile> rebarConfigFiles = findRebarConfigs(myProjectRoot, indicator);
+        List<VirtualFile> rebarConfigFiles = findRebarConfigs(projectRoot, indicator);
         final LinkedHashSet<ImportedOtpApp> importedOtpApps = new LinkedHashSet<>(rebarConfigFiles.size());
+        final List<ImportedOtpApp> testProfileOtpApps = new ArrayList<>();
 
         VfsUtilCore.visitChildrenRecursively(projectRoot, new VirtualFileVisitor<Void>() {
           @Override
@@ -153,15 +162,29 @@ public class RebarProjectImportBuilder extends ProjectImportBuilder<ImportedOtpA
               indicator.setText2(file.getPath());
               if (isExamplesDirectory(file) || isRelDirectory(projectRoot.getPath(), file.getPath())) return false;
               String relativePath = VfsUtilCore.getRelativePath(file, projectRoot);
-              if ("_build/test".equals(relativePath)) return false;
+              if ("_build/test".equals(relativePath)) {
+                VirtualFile libDir = file.findChild("lib");
+                for (VirtualFile appRoot : libDir != null ? libDir.getChildren() : VirtualFile.EMPTY_ARRAY) {
+                  if (appRoot.isDirectory()) ContainerUtil.addIfNotNull(testProfileOtpApps, createImportedOtpApp(appRoot, projectRoot));
+                }
+                return false;
+              }
             }
 
-            ContainerUtil.addAllNotNull(importedOtpApps, createImportedOtpApp(file));
+            ContainerUtil.addAllNotNull(importedOtpApps, createImportedOtpApp(file, projectRoot));
             return true;
           }
         });
 
+        // _build/test/lib also holds links to the apps of the other profiles; import only the apps found nowhere else.
+        Set<String> foundAppNames = ContainerUtil.map2Set(importedOtpApps, ImportedOtpApp::getName);
+        for (ImportedOtpApp testProfileOtpApp : testProfileOtpApps) {
+          if (!foundAppNames.contains(testProfileOtpApp.getName())) importedOtpApps.add(testProfileOtpApp);
+        }
+
         myFoundOtpApps = new ArrayList<>(importedOtpApps);
+        myProjectRoot = projectRoot;
+        myScannedImportExamples = importExamples;
       }
     });
 
@@ -294,6 +317,7 @@ public class RebarProjectImportBuilder extends ProjectImportBuilder<ImportedOtpA
         if (facet != null) {
           ErlangFacetConfiguration configuration = facet.getConfiguration();
           configuration.addParseTransforms(app.getParseTransforms());
+          FacetManager.getInstance(module).facetConfigurationChanged(facet);
         }
       }
     });
@@ -361,12 +385,21 @@ public class RebarProjectImportBuilder extends ProjectImportBuilder<ImportedOtpA
   }
 
   @Nullable
-  private static ImportedOtpApp createImportedOtpApp(@NotNull VirtualFile appRoot) {
+  private static ImportedOtpApp createImportedOtpApp(@NotNull VirtualFile appRoot, @NotNull VirtualFile projectRoot) {
     VirtualFile appResourceFile = findAppResourceFile(appRoot);
     if (appResourceFile == null) {
       return null;
     }
-    return new ImportedOtpApp(appRoot, appResourceFile);
+    return new ImportedOtpApp(appRoot, appResourceFile, isDependencyApp(appRoot, projectRoot));
+  }
+
+  private static boolean isDependencyApp(@NotNull VirtualFile appRoot, @NotNull VirtualFile projectRoot) {
+    String relativePath = VfsUtilCore.getRelativePath(appRoot, projectRoot);
+    if (relativePath == null) return false;
+    for (String dirName : StringUtil.split(relativePath, "/")) {
+      if ("deps".equals(dirName) || "_build".equals(dirName) || "_checkouts".equals(dirName)) return true;
+    }
+    return false;
   }
 
   @Nullable

@@ -1,0 +1,2 @@
+-behaviour(b1).
+-behaviour(b3).

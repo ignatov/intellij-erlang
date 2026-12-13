@@ -1,0 +1,2 @@
+-import(incl, [crc32/1]).
+-import(incl, [foo/0]).

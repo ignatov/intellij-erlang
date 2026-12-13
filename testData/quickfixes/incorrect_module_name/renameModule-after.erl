@@ -1,0 +1,3 @@
+-module(renameModule).
+
+f() -> ok.

@@ -20,8 +20,10 @@ import org.intellij.erlang.utils.ErlangLightPlatformCodeInsightFixtureTestCase;
 
 public abstract class ErlangQuickFixTestBase extends ErlangLightPlatformCodeInsightFixtureTestCase {
   protected void doTest(String quickFixName) {
-    String testName = getTestName(true);
+    doTest(quickFixName, getTestName(true));
+  }
 
+  protected void doTest(String quickFixName, String testName) {
     myFixture.configureByFile(testName + ".erl");
     launchIntention(quickFixName);
 

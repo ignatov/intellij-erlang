@@ -21,9 +21,11 @@ import com.intellij.openapi.editor.Editor;
 import com.intellij.openapi.project.Project;
 import com.intellij.psi.PsiFile;
 import com.intellij.util.IncorrectOperationException;
+import org.intellij.erlang.inspection.ErlangUnusedFunctionInspection;
 import org.intellij.erlang.psi.ErlangFile;
 import org.intellij.erlang.psi.ErlangFunction;
 import org.intellij.erlang.quickfixes.ErlangExportFunctionFix;
+import org.intellij.erlang.statistics.ErlangUsageCounters;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
@@ -38,13 +40,22 @@ public class ErlangExportFunctionIntention extends ErlangBaseNamedElementIntenti
     ErlangFunction function = findFunction(file, editor.getCaretModel().getOffset());
     if (function != null && file instanceof ErlangFile) {
       return !((ErlangFile) file).getExportedFunctions().contains(function) &&
-             ErlangExportFunctionFix.canBeExported((ErlangFile) file, function);
+             ErlangExportFunctionFix.canBeExported((ErlangFile) file, function) &&
+             !isOfferedByUnusedFunctionInspection((ErlangFile) file, function);
     }
     return false;
   }
 
+  // The intention is available on the function name only, where the quick fix of the unused function inspection is offered too,
+  // provided that inspections run for the file
+  private static boolean isOfferedByUnusedFunctionInspection(@NotNull ErlangFile file, @NotNull ErlangFunction function) {
+    return isInspectionRunning(file, ErlangUnusedFunctionInspection.SHORT_NAME) &&
+           new ErlangUnusedFunctionInspection().isReported(file, function);
+  }
+
   @Override
   public void invoke(@NotNull Project project, Editor editor, PsiFile file) throws IncorrectOperationException {
+    ErlangUsageCounters.countIntention(project, getClass());
     ErlangFunction function = findFunction(file, editor.getCaretModel().getOffset());
     if (function != null) {
       new ErlangExportFunctionFix(function).invoke(project, file, editor, function, null);

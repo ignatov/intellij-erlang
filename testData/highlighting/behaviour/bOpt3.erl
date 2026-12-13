@@ -1,0 +1,4 @@
+-module(bOpt3).
+-callback req1() -> ok.
+-callback extra(term()) -> ok.
+-optional_callbacks([extra/1]).

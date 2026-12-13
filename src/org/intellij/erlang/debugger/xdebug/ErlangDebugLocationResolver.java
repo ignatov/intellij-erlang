@@ -45,6 +45,11 @@ public class ErlangDebugLocationResolver {
       GlobalSearchScope.projectScope(myProject);
   }
 
+  @NotNull
+  Project getProject() {
+    return myProject;
+  }
+
   @Nullable
   public ErlangFile resolveModule(@Nullable String moduleName) {
     return findPsi(resolveModuleFile(moduleName));

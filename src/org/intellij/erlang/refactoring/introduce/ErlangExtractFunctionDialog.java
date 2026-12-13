@@ -16,11 +16,13 @@
 
 package org.intellij.erlang.refactoring.introduce;
 
+import com.intellij.openapi.application.ReadAction;
 import com.intellij.openapi.project.Project;
 import com.intellij.openapi.ui.DialogWrapper;
 import com.intellij.openapi.ui.ValidationInfo;
 import com.intellij.openapi.util.text.StringUtil;
 import com.intellij.ui.DocumentAdapter;
+import org.intellij.erlang.psi.ErlangFile;
 import org.intellij.erlang.psi.ErlangNamedElement;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
@@ -31,13 +33,16 @@ import java.util.List;
 
 public class ErlangExtractFunctionDialog extends DialogWrapper {
   private final List<ErlangNamedElement> myInParams;
+  private final ErlangFile myFile;
   private JLabel mySignatureLabel;
   private JPanel myMainPanel;
   private JTextField myFunctionNameField;
 
-  protected ErlangExtractFunctionDialog(@NotNull Project project, @NotNull String functionName, @NotNull List<ErlangNamedElement> inParams) {
+  protected ErlangExtractFunctionDialog(@NotNull Project project, @NotNull String functionName, @NotNull List<ErlangNamedElement> inParams,
+                                        @Nullable ErlangFile file) {
     super(project);
     myInParams = inParams;
+    myFile = file;
     myFunctionNameField.getDocument().addDocumentListener(new DocumentAdapter() {
       @Override
       protected void textChanged(@NotNull DocumentEvent e) {
@@ -80,6 +85,11 @@ public class ErlangExtractFunctionDialog extends DialogWrapper {
   protected ValidationInfo doValidate() {
     if (!StringUtil.isJavaIdentifier(getFunctionName())) {
       return new ValidationInfo("Not a valid name!", myFunctionNameField);
+    }
+    String name = getFunctionName();
+    int arity = myInParams.size();
+    if (ReadAction.compute(() -> ErlangExtractFunctionHandler.isTaken(myFile, name, arity))) {
+      return new ValidationInfo("Function " + name + "/" + arity + " already exists", myFunctionNameField);
     }
     return super.doValidate();
   }

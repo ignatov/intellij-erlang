@@ -36,8 +36,8 @@ All builds run on GitHub Actions with the checked-in Gradle wrapper: on JDK 21, 
 - **Pull requests and branch pushes** (`.github/workflows/gradle.yml`) run
   `./gradlew --no-daemon clean test buildPlugin verifyPlugin -PbuildNumber=SNAPSHOT-<run>`
   and upload the plugin ZIP as the `intellij-erlang-plugin` workflow artifact.
-  The job `ide-2026.3` then runs the tests against the newer supported IDE
-  and the Plugin Verifier on that ZIP.
+  The job `ide-2026.3` runs the tests against the newer supported IDE at the same time,
+  and `verify-ide-2026.3` then runs the Plugin Verifier on that ZIP.
 - **Pushes to master** also update the rolling `nightly` pre-release: the `nightly` tag
   is moved to the built commit and the unsigned development build is uploaded as
   [`intellij-erlang-nightly.zip`](https://github.com/ignatov/intellij-erlang/releases/download/nightly/intellij-erlang-nightly.zip).

@@ -16,7 +16,9 @@
 
 package org.intellij.erlang.index;
 
+import com.intellij.openapi.progress.ProgressManager;
 import com.intellij.openapi.project.Project;
+import com.intellij.openapi.vfs.VirtualFile;
 import com.intellij.psi.PsiFile;
 import com.intellij.psi.search.GlobalSearchScope;
 import com.intellij.util.CommonProcessors;
@@ -29,13 +31,15 @@ import org.intellij.erlang.psi.ErlangRecursiveVisitor;
 import org.intellij.erlang.psi.impl.ErlangPsiImplUtil;
 import org.jetbrains.annotations.NotNull;
 
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 
 public class ErlangAtomIndex extends ScalarIndexExtension<String> {
   private static final ID<String, Void> ERLANG_ATOM_INDEX = ID.create("erlang.atom.index");
-  private static final int INDEX_VERSION = 1;
+  private static final int INDEX_VERSION = 2;
 
   @NotNull
   @Override
@@ -91,7 +95,18 @@ public class ErlangAtomIndex extends ScalarIndexExtension<String> {
   @NotNull
   public static Collection<String> getNames(@NotNull Project project, @NotNull GlobalSearchScope searchScope) {
     CommonProcessors.CollectUniquesProcessor<String> processor = new CommonProcessors.CollectUniquesProcessor<>();
-    FileBasedIndex.getInstance().processAllKeys(ERLANG_ATOM_INDEX, processor, searchScope, IdFilter.getProjectIdFilter(project, false));
-    return processor.getResults();
+    FileBasedIndex index = FileBasedIndex.getInstance();
+    index.processAllKeys(ERLANG_ATOM_INDEX, processor, searchScope, IdFilter.getProjectIdFilter(project, false));
+    List<String> result = new ArrayList<>();
+    for (String name : processor.getResults()) {
+      ProgressManager.checkCanceled();
+      if (!index.processValues(ERLANG_ATOM_INDEX, name, null, (file, value) -> false, searchScope)) result.add(name);
+    }
+    return result;
+  }
+
+  @NotNull
+  public static Collection<VirtualFile> getContainingFiles(@NotNull String name, @NotNull GlobalSearchScope searchScope) {
+    return FileBasedIndex.getInstance().getContainingFiles(ERLANG_ATOM_INDEX, name, searchScope);
   }
 }

@@ -1,7 +1,8 @@
 ---
 name: bug-fixer
 description: Fixes a reported bug in the Erlang plugin, starting from a failing test, and posts the evidence on the pull request.
-model: claude-opus-5.5
+model: gemini-4-neon
+reasoning-effort: high
 ---
 
 Follow `AGENTS.md`. This profile adds the order of work and how to report it.

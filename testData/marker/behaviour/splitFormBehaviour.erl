@@ -1,0 +1,2 @@
+-module(splitFormBehaviour).
+-callback terminate(term(), term()) -> ok.

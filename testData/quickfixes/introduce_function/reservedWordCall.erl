@@ -1,0 +1,1 @@
+foo() -> 'ca<caret>se'().

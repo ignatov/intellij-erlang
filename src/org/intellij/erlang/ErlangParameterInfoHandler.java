@@ -21,7 +21,9 @@ import com.intellij.openapi.util.Ref;
 import com.intellij.psi.PsiElement;
 import com.intellij.psi.PsiPolyVariantReference;
 import com.intellij.psi.PsiReference;
+import com.intellij.psi.PsiWhiteSpace;
 import com.intellij.psi.ResolveResult;
+import com.intellij.psi.SyntaxTraverser;
 import com.intellij.psi.util.PsiTreeUtil;
 import com.intellij.util.ArrayUtil;
 import com.intellij.util.ObjectUtils;
@@ -29,6 +31,7 @@ import com.intellij.util.containers.ContainerUtil;
 import org.intellij.erlang.bif.ErlangBifDescriptor;
 import org.intellij.erlang.bif.ErlangBifTable;
 import org.intellij.erlang.psi.*;
+import org.intellij.erlang.psi.impl.ErlangMacroResolve;
 import org.intellij.erlang.psi.impl.ErlangPsiImplUtil;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
@@ -72,7 +75,7 @@ public class ErlangParameterInfoHandler implements ParameterInfoHandler<ErlangAr
     PsiElement callee = PsiTreeUtil.skipWhitespacesAndCommentsBackward(args);
     ErlangMacros macros = callee instanceof ErlangQAtom ? ((ErlangQAtom) callee).getMacros() : ObjectUtils.tryCast(callee, ErlangMacros.class);
     PsiReference reference = macros != null ? macros.getReference() : null;
-    PsiElement resolve = reference != null ? reference.resolve() : null;
+    PsiElement resolve = ErlangMacroResolve.firstTarget(reference);
     if (!(resolve instanceof ErlangMacrosDefinition) || !(resolve.getContainingFile() instanceof ErlangFile)) return Collections.emptyList();
     ErlangMacrosDefinition resolved = (ErlangMacrosDefinition) resolve;
     ErlangFile file = (ErlangFile) resolve.getContainingFile();
@@ -92,7 +95,7 @@ public class ErlangParameterInfoHandler implements ParameterInfoHandler<ErlangAr
 
   @Nullable
   private static Object[] getCalledFunctionItems(@NotNull ErlangArgumentList args) {
-    ErlangFunctionCallExpression erlFunctionCall = PsiTreeUtil.getParentOfType(args, ErlangFunctionCallExpression.class);
+    ErlangFunctionCallExpression erlFunctionCall = ObjectUtils.tryCast(args.getParent(), ErlangFunctionCallExpression.class);
     if (erlFunctionCall == null) return null;
     PsiReference reference = erlFunctionCall.getReference();
     List<ErlangFunctionClause> clauses = new ArrayList<>();
@@ -120,7 +123,7 @@ public class ErlangParameterInfoHandler implements ParameterInfoHandler<ErlangAr
       });
       return ArrayUtil.toObjectArray(clauses);
     }
-    ErlangGlobalFunctionCallExpression erlGlobalFunctionCall = PsiTreeUtil.getParentOfType(erlFunctionCall, ErlangGlobalFunctionCallExpression.class);
+    ErlangGlobalFunctionCallExpression erlGlobalFunctionCall = ObjectUtils.tryCast(erlFunctionCall.getParent(), ErlangGlobalFunctionCallExpression.class);
     if (erlGlobalFunctionCall != null) {
       ErlangModuleRef moduleRef = erlGlobalFunctionCall.getModuleRef();
       String moduleName = moduleRef.getText();
@@ -151,7 +154,7 @@ public class ErlangParameterInfoHandler implements ParameterInfoHandler<ErlangAr
         ErlangAtomAttribute atomAttribute = attribute.getAtomAttribute();
         String directive = atomAttribute != null ? atomAttribute.getName() :
                            attribute.getElseAtomAttribute() != null ? "else" :
-                           attribute.getNode().findChildByType(ErlangTypes.ERL_IF) != null ? "if" : "";
+                           attribute.getIfAtomAttribute() != null ? "if" : "";
         switch (directive) {
           case "if", "ifdef", "ifndef" -> open.add(nextBranch++);
           case "else", "elif" -> {
@@ -193,6 +196,20 @@ public class ErlangParameterInfoHandler implements ParameterInfoHandler<ErlangAr
     private static boolean isPrefix(@NotNull List<Integer> prefix, @NotNull List<Integer> list) {
       return prefix.size() <= list.size() && prefix.equals(list.subList(0, prefix.size()));
     }
+  }
+
+  /**
+   * The text with the spaces between tokens removed; the text of the tokens themselves, such as strings, quoted atoms
+   * and {@code $ }, is kept as written.
+   */
+  @NotNull
+  private static String removeSpacesBetweenTokens(@NotNull PsiElement element) {
+    StringBuilder result = new StringBuilder();
+    for (PsiElement leaf : SyntaxTraverser.psiTraverser(element).filter(e -> e.getFirstChild() == null)) {
+      String text = leaf.getText();
+      result.append(leaf instanceof PsiWhiteSpace ? text.replace(" ", "") : text);
+    }
+    return result.toString();
   }
 
   @Override
@@ -243,7 +260,7 @@ public class ErlangParameterInfoHandler implements ParameterInfoHandler<ErlangAr
       for (int i = 0; i < args.size(); i++) {
         if (i != 0) builder.append(", ");
         if (index == i) start = builder.length();
-        builder.append(args.get(i).getExpression().getText().replaceAll(" ", "").trim());
+        builder.append(removeSpacesBetweenTokens(args.get(i).getExpression()));
         if (typesAvailable) {
           ErlangType type = typeList.get(i);
           final ErlangQVar var = type != null ? type.getQVar() : null;

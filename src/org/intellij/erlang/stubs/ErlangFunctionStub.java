@@ -24,18 +24,28 @@ import org.jetbrains.annotations.Nullable;
 
 public class ErlangFunctionStub extends ErlangWithArityStub<ErlangFunction> {
   private final boolean myExported;
+  private final boolean myContinuesASplitForm;
 
-  public ErlangFunctionStub(StubElement parent, IStubElementType elementType, String name, int arity, boolean exported) {
+  public ErlangFunctionStub(StubElement parent, IStubElementType elementType, String name, int arity, boolean exported,
+                            boolean continuesASplitForm) {
     super(parent, elementType, name, arity);
     myExported = exported;
+    myContinuesASplitForm = continuesASplitForm;
   }
 
-  public ErlangFunctionStub(StubElement parent, IStubElementType elementType, @Nullable StringRef name, int arity, boolean exported) {
+  public ErlangFunctionStub(StubElement parent, IStubElementType elementType, @Nullable StringRef name, int arity, boolean exported,
+                            boolean continuesASplitForm) {
     super(parent, elementType, name, arity);
     myExported = exported;
+    myContinuesASplitForm = continuesASplitForm;
   }
 
   public boolean isExported() {
     return myExported;
+  }
+
+  /** The function continues a form that the parser's recovery split (setup?PAR, hello().), see ErlangMacroLayer.continuesASplitForm. */
+  public boolean continuesASplitForm() {
+    return myContinuesASplitForm;
   }
 }

@@ -1,0 +1,3 @@
+-compile({no_auto_import, [abs/1, is_list/1]}).
+-import(lists, [member/2]).
+-import(m, [abs/1]).

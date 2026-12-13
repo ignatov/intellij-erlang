@@ -26,6 +26,8 @@ import com.intellij.psi.NavigatablePsiElement;
 import com.intellij.psi.PsiElement;
 import com.intellij.psi.impl.source.tree.LeafPsiElement;
 import com.intellij.util.containers.ContainerUtil;
+import org.intellij.erlang.ErlangTypes;
+import org.intellij.erlang.macrolayer.ErlangMacroLayer;
 import org.intellij.erlang.navigation.ErlangNavigationUtil;
 import org.intellij.erlang.psi.*;
 import org.intellij.erlang.psi.impl.ErlangPsiImplUtil;
@@ -46,7 +48,8 @@ public class ErlangBehaviourMarkerProvider implements LineMarkerProvider {
   public void collectSlowLineMarkers(@NotNull List<? extends PsiElement> elements, @NotNull Collection<? super LineMarkerInfo<?>> result) {
     for (PsiElement element : elements) {
       ErlangFunction function = findFunctionFromNameLeaf(element);
-      if (function != null) {
+      // the rest of a form that the parser's recovery split (setup?PAR, terminate(a, b).) implements no callback
+      if (function != null && !(function.getParent() instanceof ErlangFile && ErlangMacroLayer.continuesASplitForm(function))) {
         List<ErlangCallbackSpec> prototypes = ErlangNavigationUtil.getCallbackSpecs(function);
         if (!prototypes.isEmpty()) {
           result.add(createImplementationMarker(element, function, prototypes));
@@ -57,7 +60,7 @@ public class ErlangBehaviourMarkerProvider implements LineMarkerProvider {
   
   @Nullable
   public static ErlangFunction findFunctionFromNameLeaf(@Nullable PsiElement element) {
-    if (!(element instanceof LeafPsiElement)) return null;
+    if (!(element instanceof LeafPsiElement) || ((LeafPsiElement) element).getElementType() != ErlangTypes.ERL_ATOM_NAME) return null;
     PsiElement atom = element.getParent();
     if (!(atom instanceof ErlangAtom)) return null;
     PsiElement parent = atom.getParent();

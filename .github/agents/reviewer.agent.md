@@ -1,7 +1,8 @@
 ---
 name: reviewer
 description: Reviews a pull request branch of the Erlang plugin and reports defects with failure scenarios. Changes no files and pushes nothing.
-model: claude-fable-5.2
+model: gpt-6.3-astra
+reasoning-effort: medium
 tools: ["read", "search", "execute", "github/*"]
 ---
 

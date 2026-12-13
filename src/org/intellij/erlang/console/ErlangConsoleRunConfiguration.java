@@ -28,9 +28,11 @@ import com.intellij.openapi.roots.ModuleRootManager;
 import com.intellij.openapi.roots.ProjectRootManager;
 import com.intellij.openapi.util.InvalidDataException;
 import com.intellij.openapi.util.WriteExternalException;
+import com.intellij.openapi.util.text.StringUtil;
 import com.intellij.util.ObjectUtils;
 import com.intellij.util.xmlb.XmlSerializer;
 import org.intellij.erlang.sdk.ErlangSdkType;
+import org.intellij.erlang.sdk.ErlangSystemUtil;
 import org.jdom.Element;
 import org.jetbrains.annotations.NotNull;
 
@@ -71,6 +73,12 @@ public final class ErlangConsoleRunConfiguration extends ModuleBasedConfiguratio
 
   @Override
   public void checkConfiguration() throws RuntimeConfigurationException {
+    if (ErlangSystemUtil.isSmallIde()) {
+      if (StringUtil.isEmpty(ErlangSdkType.getSdkPath(getProject()))) {
+        throw new RuntimeConfigurationException("Erlang SDK path is not set in Settings | Erlang External Tools");
+      }
+      return;
+    }
     Module selectedModule = getConfigurationModule().getModule();
     if (selectedModule == null) {
       Sdk projectSdk = ProjectRootManager.getInstance(getProject()).getProjectSdk();

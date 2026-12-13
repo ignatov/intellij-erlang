@@ -55,11 +55,8 @@ public class ErlangSpellcheckingStrategy extends SpellcheckingStrategy {
       if (range.isEmpty()) return;
 
       int offset = range.getStartOffset() - a.getTextRange().getStartOffset();
-      if (offset < 0) {
-        offset = range.getStartOffset() - a.getTextRange().getStartOffset();
-      }
       String text = identifier.getText();
-      consumer.consumeToken(a, text, true, offset, TextRange.allOf(text), IdentifierSplitter.getInstance());
+      consumer.consumeToken(a, text, false, offset, TextRange.allOf(text), IdentifierSplitter.getInstance());
     }
   }
 }
