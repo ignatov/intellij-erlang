@@ -188,6 +188,10 @@ public class ErlangParameterInfoHandlerTest extends ErlangLightPlatformCodeInsig
     doPresentationTest("bar() -> self(<caret>).", 0, "[]<no parameters>");
   }
 
+  public void testBifWithoutParametersPresentationIsDisabled() {
+    doPresentationTest("bar() -> self(<caret>).", 0, "disabled: <no parameters>");
+  }
+
   public void testModuleInfoOfUnknownModule() {
     doPresentationTest("bar() -> unknown_module:module_info(<caret>).", 0, "[]<no parameters>", "[Key]");
   }
