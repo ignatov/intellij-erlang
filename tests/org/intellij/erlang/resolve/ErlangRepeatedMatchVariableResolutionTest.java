@@ -141,6 +141,22 @@ public class ErlangRepeatedMatchVariableResolutionTest extends ErlangLightPlatfo
     assertEquals(vars.get(2), outerTargets[0].getElement());
   }
 
+  // #2250: a binding in a sibling case clause is not visible inside a nested case in another clause
+  public void testSiblingCaseClauseBindingNotVisibleInNestedCase() {
+    myFixture.configureByText("rep.erl", """
+      -module(rep).
+      -export([f/2]).
+      f(A, B) ->
+          case A of
+              1 -> X = a;
+              _ -> case B of b -> X end
+          end.
+      """);
+    List<ErlangQVar> vars = xVars();
+    assertEquals(2, vars.size());
+    assertEmpty(multiResolve(vars.get(1)));
+  }
+
   // #1650: a variable of a later receive clause resolves within its own clause, not to the pattern of an earlier clause
   public void testReceiveClauseVariableResolvesInOwnClause() {
     myFixture.configureByText("rec.erl", """

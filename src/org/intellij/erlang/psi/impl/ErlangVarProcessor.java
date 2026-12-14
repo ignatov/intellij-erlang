@@ -256,10 +256,10 @@ public class ErlangVarProcessor implements PsiScopeProcessor {
       // the variables bound in the clauses of a case or a receive are visible after it
       PsiElement clauseOwner = narrowestParentScopeOwner.getParent() instanceof ErlangReceiveExpression receive
                                ? receive : PsiTreeUtil.getParentOfType(psiElement, ErlangCaseExpression.class);
-      // inside the receive, the other clauses, the guards and the after part do not see the patterns of its clauses
-      boolean originInReceive = clauseOwner instanceof ErlangReceiveExpression && PsiTreeUtil.isAncestor(clauseOwner, myOrigin, false);
+      // inside the case or receive, other clauses, guards, the head and the after part do not see a clause's bindings
+      boolean originInOwner = clauseOwner != null && PsiTreeUtil.isAncestor(clauseOwner, myOrigin, false);
       PsiElement clauseScope = PsiTreeUtil.getParentOfType(clauseOwner, ErlangClauseBody.class, ErlangListComprehension.class);
-      if (!originInReceive && clauseScope != null && PsiTreeUtil.isAncestor(clauseScope, myOrigin, false)) return false;
+      if (!originInOwner && clauseScope != null && PsiTreeUtil.isAncestor(clauseScope, myOrigin, false)) return false;
     }
     return narrowestParentScopeOwner != null && !PsiTreeUtil.isAncestor(narrowestParentScopeOwner, myOrigin, false);
   }
