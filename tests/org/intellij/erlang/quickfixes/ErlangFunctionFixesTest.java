@@ -68,6 +68,31 @@ public class ErlangFunctionFixesTest extends ErlangQuickFixTestBase {
   public void testEmpty()      { doTest("Export function"); }
   public void testWithout()    { doTest("Export function"); }
   public void testCommon()     { doTest("Export function"); }
+  public void testExportWithoutList() { doTest("Export function"); }
+
+  public void testExportWithoutListFollowedByValidExport() {
+    myFixture.configureByText("a.erl", "-module(a).\n-export().\n-export([bar/0]).\n\nbar() -> ok.\nfoo<caret>() -> ok.\n");
+    var file = (ErlangFile) myFixture.getFile();
+    var exports = ErlangExportFunctionFix.getExportPsiElements(file);
+    assertEquals(1, exports.size());
+    assertEquals("[bar/0]", exports.getFirst().getExportFunctions().getText());
+    assertEquals(exports.size(), ErlangExportFunctionFix.getNotEmptyExports(exports).size());
+
+    launchIntention("Export function");
+    myFixture.checkResult("-module(a).\n-export().\n-export([bar/0, foo/0]).\n\nbar() -> ok.\nfoo<caret>() -> ok.\n");
+  }
+
+  public void testExportWithoutListFollowedByEmptyExport() {
+    myFixture.configureByText("a.erl", "-module(a).\n-export().\n-export([]).\n\nfoo<caret>() -> ok.\n");
+    launchIntention("Export function");
+    myFixture.checkResult("-module(a).\n-export().\n-export([foo/0]).\n\nfoo<caret>() -> ok.\n");
+  }
+
+  public void testExportWithoutListForMacroFunction() {
+    myFixture.configureByText("a.erl", "-module(a).\n-define(FOO, foo).\n-export().\n\n?FOO<caret>() -> ok.\n");
+    launchIntention("Export function");
+    myFixture.checkResult("-module(a).\n-define(FOO, foo).\n-export([?FOO/0]).\n-export().\n\n?FOO<caret>() -> ok.\n");
+  }
   public void testQuotedAtomWithBracketsCommon() { doTest("Export function"); }
   public void testMacroWithExport()      { doTest("Export function"); }
   public void testMacroWithout()         { doTest("Export function"); }
