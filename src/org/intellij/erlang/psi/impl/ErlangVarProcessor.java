@@ -208,7 +208,7 @@ public class ErlangVarProcessor implements PsiScopeProcessor {
   // the whole pattern that psiElement is in: the head of a function or fun, the pattern of a clause or a generator,
   // or the left side of a match; null outside patterns
   @Nullable
-  private static PsiElement getPattern(@NotNull PsiElement psiElement) {
+  public static PsiElement getPattern(@NotNull PsiElement psiElement) {
     for (PsiElement child = psiElement, parent = psiElement.getParent();
          parent != null && !(parent instanceof ErlangClauseBody) && !(parent instanceof PsiFile);
          child = parent, parent = parent.getParent()) {

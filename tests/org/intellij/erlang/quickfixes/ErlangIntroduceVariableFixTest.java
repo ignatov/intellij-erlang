@@ -32,4 +32,14 @@ public class ErlangIntroduceVariableFixTest extends ErlangQuickFixTestBase {
   }
 
   public void testSimple() { doTest("Introduce variable"); }
+
+  public void testNotAvailableInFunctionHeadMapKey() {
+    myFixture.configureByText("a.erl", "-module(a).\nf(#{K<caret> := V}) -> V.\n");
+    assertEmpty(myFixture.filterAvailableIntentions("Introduce variable"));
+  }
+
+  public void testAvailableInGeneratorMapKey() {
+    myFixture.configureByText("a.erl", "-module(a).\nf(L) -> [V || #{K<caret> := V} <- L].\n");
+    assertNotEmpty(myFixture.filterAvailableIntentions("Introduce variable"));
+  }
 }
