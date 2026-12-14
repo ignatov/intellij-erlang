@@ -33,6 +33,7 @@ import com.intellij.psi.PsiFile;
 import com.intellij.psi.impl.source.tree.LeafPsiElement;
 import com.intellij.psi.tree.IElementType;
 import com.intellij.psi.util.PsiTreeUtil;
+import org.intellij.erlang.ErlangFileType;
 import org.intellij.erlang.ErlangParserDefinition;
 import org.intellij.erlang.ErlangTypes;
 import org.intellij.erlang.documentation.ErlangDocUtil;
@@ -251,7 +252,7 @@ public class ErlangAnnotator implements Annotator, DumbAware {
     PsiFile containingFile = entry.getContainingFile();
     PsiFile original = containingFile != null ? containingFile.getOriginalFile() : null;
     if (original instanceof ErlangFile erlangFile) {
-      if (DumbService.isDumb(erlangFile.getProject())) return false;
+      if (erlangFile.getFileType() == ErlangFileType.HEADER || DumbService.isDumb(erlangFile.getProject())) return false;
       int arity = expr instanceof ErlangFunctionCallExpression call
                   ? call.getArgumentList().getExpressionList().size()
                   : ErlangMacroResolve.NO_ARGUMENTS;
