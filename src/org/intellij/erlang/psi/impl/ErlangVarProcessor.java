@@ -102,6 +102,7 @@ public class ErlangVarProcessor implements PsiScopeProcessor {
     ErlangFunctionClause functionClause = PsiTreeUtil.getTopmostParentOfType(myOrigin, ErlangFunctionClause.class);
     ErlangSpecification spec = PsiTreeUtil.getTopmostParentOfType(myOrigin, ErlangSpecification.class);
     ErlangMacrosDefinition macroDefinition = PsiTreeUtil.getTopmostParentOfType(myOrigin, ErlangMacrosDefinition.class);
+    ErlangRecordDefinition recordDefinition = PsiTreeUtil.getTopmostParentOfType(myOrigin, ErlangRecordDefinition.class);
 
     boolean inSpecification = PsiTreeUtil.isAncestor(spec, psiElement, false);
     boolean inDefinition = inArgumentDefinition(psiElement);
@@ -110,11 +111,13 @@ public class ErlangVarProcessor implements PsiScopeProcessor {
     boolean inDefinitionOrAssignment = inDefinition || inAssignment;
     boolean inFunction = inFunctionClause && inDefinitionOrAssignment;
     boolean inMacroDefinition = PsiTreeUtil.isAncestor(macroDefinition, psiElement, false) && inDefinitionOrAssignment;
+    // a fun in a record field default binds its variables like a fun in a function
+    boolean inRecordDefinition = PsiTreeUtil.isAncestor(recordDefinition, psiElement, false) && inDefinitionOrAssignment;
     boolean inBinaryWidthExpression = isBinaryWidthExpression(psiElement);
     
     if (inBinaryWidthExpression) return true;
     
-    if (inFunction || inModule(psiElement) || inSpecification || inMacroDefinition) {
+    if (inFunction || inModule(psiElement) || inSpecification || inMacroDefinition || inRecordDefinition) {
       boolean inArgumentList = inArgumentList(psiElement);
       boolean inArgumentListBeforeAssignment =
         PsiTreeUtil.getParentOfType(psiElement, ErlangArgumentList.class, ErlangAssignmentExpression.class,
