@@ -369,6 +369,40 @@ public class ErlangMacroLayerExpansionErrorTest extends ErlangLightPlatformCodeI
     assertEmpty("Expected syntax/expansion error for macro that does not expand to a map entry", accepted);
   }
 
+  /**
+   * Non-entry macros in map constructions, updates, patterns, comma-separated entries, parameterized macros,
+   * and macros expanding to predefined macros all report syntax errors before '}' or ','; valid entry macros do not.
+   */
+  public void testMapEntryMacroExpansionErrors() {
+    assertEquals(List.of("?K " + message("K", "'}'")), problems(HEAD + "-define(K, k).\na() -> #{?K}.\n"));
+    assertEquals(List.of("?K " + message("K", "','")), problems(HEAD + "-define(K, k).\na() -> #{?K, a => 1}.\n"));
+    assertEquals(List.of("?K " + message("K", "'}'")), problems(HEAD + "-define(K, k).\na() -> #{a => 1, ?K}.\n"));
+    assertEquals(List.of("?F(1) " + message("F", "'}'")), problems(HEAD + "-define(F(X), X).\na() -> #{?F(1)}.\n"));
+    assertEquals(List.of("?K " + message("K", "'}'")), problems(HEAD + "-define(K, k).\na() -> X = #{}, X#{?K}.\n"));
+    assertEquals(List.of("?K " + message("K", "'}'")), problems(HEAD + "-define(K, k).\na() -> case #{} of #{?K} -> ok end.\n"));
+    assertEquals(List.of("?K " + message("K", "'}'")), problems(HEAD + "-define(K, ?MODULE).\na() -> #{?K}.\n"));
+    assertEquals(List.of(), problems(HEAD + "-define(E, a => 1).\na() -> X = #{?E}, X#{?E, b => 2}.\n"));
+    assertEquals(List.of(), problems(HEAD + "-define(F(V), a => V).\na() -> #{?F(1)}.\n"));
+    assertEquals(List.of(), problems(HEAD + "-define(M, a := 1).\na() -> case #{} of #{?M} -> ok end.\n"));
+    assertEquals(List.of(), problems(HEAD + "-define(K, k).\na() -> #{?K => 1, a => ?K}.\n"));
+  }
+
+  /** Predefined macros can never expand to a map entry: flagged directly by the annotator even when the layer is off. */
+  public void testPredefinedMacroAsMapEntry() {
+    String err = "Map entry requires '=>' or ':='";
+    doTest("-module(main).\n-export([f/1]).\n-define(M, #{?MODULE}).\n" +
+           "f(X) ->\n" +
+           "  #{<error descr=\"" + err + "\">?MODULE</error>},\n" +
+           "  #{<error descr=\"" + err + "\">?LINE</error>, a => 1},\n" +
+           "  #{a => 1, <error descr=\"" + err + "\">?FILE</error>},\n" +
+           "  X#{<error descr=\"" + err + "\">?MODULE</error>},\n" +
+           "  #{<error descr=\"" + err + "\">?FEATURE_ENABLED(maybe_expr)</error>},\n" +
+           "  case X of #{<error descr=\"" + err + "\">?MODULE</error>} -> ok; #{?MODULE := 1} -> ok end,\n" +
+           "  #{?MODULE => 1, a => ?MODULE}.\n");
+    ErlangMacroLayer.setModeForTests(ErlangMacroLayer.Mode.OFF, getTestRootDisposable());
+    doTest("-module(main).\n-export([f/0]).\nf() -> #{<error descr=\"" + err + "\">?MODULE</error>}.\n");
+  }
+
   /** A variable after the body: erlc prints it without quotes. erlc: 4:16 syntax error before: V. */
   public void testVariableAfterTheBody() {
     assertEquals(List.of("?Q " + message("Q", "V")), problems(HEAD + "-define(Q, ok V).\na() -> V = 1, ?Q.\n"));

@@ -976,15 +976,21 @@ public final class ErlangMacroLayer {
       unit = parent;
       parent = parent.getParent();
     }
-    if (parent instanceof ErlangFunctionCallExpression call && unit instanceof ErlangQAtom && call.getQAtom() == unit) return true;
+    if (parent instanceof ErlangFunctionCallExpression call && unit instanceof ErlangQAtom && call.getQAtom() == unit) {
+      return !isBareMapEntry(call.getParent());
+    }
     if (parent instanceof ErlangModuleRef && unit instanceof ErlangQAtom && parent.getParent() instanceof ErlangGlobalFunctionCallExpression) {
       return true;
     }
-    boolean slot = parent instanceof ErlangMaxExpression && onlyChild(parent, unit) ||
+    boolean slot = parent instanceof ErlangMaxExpression && onlyChild(parent, unit) && !isBareMapEntry(parent.getParent()) ||
                    unit == m && parent instanceof ErlangIntType && onlyChild(parent, m);
     if (!slot) return false;
     PsiElement next = PsiTreeUtil.nextVisibleLeaf(m);
     return next == null || !":".equals(next.getText()) && !"(".equals(next.getText());
+  }
+
+  private static boolean isBareMapEntry(@Nullable PsiElement element) {
+    return element instanceof ErlangMapEntry entry && entry.getAssoc() == null && entry.getMatch() == null;
   }
 
   private static boolean onlyChild(@NotNull PsiElement parent, @NotNull PsiElement child) {

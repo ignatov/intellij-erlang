@@ -212,6 +212,29 @@ public class ErlangMacroLayerPlainGateTest extends ErlangLightPlatformCodeInsigh
     });
   }
 
+  public void testBareMapEntryMacroNeedsCopy() throws Exception {
+    PsiFile f = myFixture.addFileToProject("map_gate.erl", """
+      -module(map_gate).
+      -export([bare/0, bare_call/0, key/0, val/0, call_key/0]).
+      -define(K, k).
+      -define(F(X), X).
+      bare() -> #{?K}.
+      bare_call() -> #{?F(1)}.
+      key() -> #{?K => 1}.
+      val() -> #{a => ?K}.
+      call_key() -> #{?F(1) => 2}.
+      """);
+    ErlangMacroLayer.Table t = table(f);
+    Map<String, Boolean> needs = inBackground(() -> {
+      Map<String, Boolean> m = new TreeMap<>();
+      for (PsiElement c = f.getFirstChild(); c != null; c = c.getNextSibling()) {
+        if (c instanceof ErlangFunction fn) m.put(fn.getName(), ErlangMacroLayer.formNeedsCopy(t, c));
+      }
+      return m;
+    });
+    assertEquals("{bare=true, bare_call=true, call_key=false, key=false, val=false}", needs.toString());
+  }
+
   private static String where(PsiElement t) {
     if (t == null) return "null";
     PsiFile f = t.getContainingFile();
