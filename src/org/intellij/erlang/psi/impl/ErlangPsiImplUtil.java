@@ -1289,7 +1289,7 @@ public class ErlangPsiImplUtil {
 
   @SuppressWarnings("UnusedParameters")
   public static boolean processDeclarations(@NotNull ErlangListComprehension o, @NotNull PsiScopeProcessor processor, @NotNull ResolveState state, PsiElement lastParent, @NotNull PsiElement place) {
-    if (lastParent == null) return processDeclarationRecursive(o, processor, state);
+    if (lastParent == null) return true;
     // the qualifiers nearest to the place first: a qualifier sees the earlier ones, the template sees all of them, the last one first
     // a filter is a bare expression, not an ErlangLcExpression, so the qualifiers are all the elements after '||'
     List<ErlangCompositeElement> qualifiers = new SmartList<>();
@@ -1305,11 +1305,8 @@ public class ErlangPsiImplUtil {
     }
     for (int i = (index >= 0 ? index : qualifiers.size()) - 1; i >= 0; i--) {
       ErlangCompositeElement qualifier = qualifiers.get(i);
-      if (qualifier instanceof ErlangLcExpression generator) {
-        ErlangArgumentDefinition pattern = generator.getArgumentDefinition();
-        if (pattern != null && !processDeclarationRecursive(pattern, processor, state)) return false;
-        ErlangExpression expression = generator.getExpression();
-        if (expression != null && !processDeclarationRecursive(expression, processor, state)) return false;
+      if (qualifier instanceof ErlangLcExpression generator && generator.getArgumentDefinition() != null) {
+        if (!processDeclarationRecursive(generator.getArgumentDefinition(), processor, state)) return false;
       }
       else if (!processDeclarationRecursive(qualifier, processor, state)) return false;
     }
@@ -1360,6 +1357,7 @@ public class ErlangPsiImplUtil {
     while (!queue.isEmpty()) {
       ErlangCompositeElement top = queue.remove();
       if (skipFunExpressions && top instanceof ErlangFunExpression) continue;
+      if (top instanceof ErlangListComprehension) continue;
       if (!processor.execute(top, state)) return false;
       if (top instanceof ErlangCaseExpression caseExpr) {
         if (!processCaseDeclarations(caseExpr, processor, state, null, skipFunExpressions)) return false;

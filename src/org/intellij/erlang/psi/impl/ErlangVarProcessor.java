@@ -17,7 +17,6 @@
 package org.intellij.erlang.psi.impl;
 
 import com.intellij.openapi.progress.ProgressManager;
-import com.intellij.openapi.util.Comparing;
 import com.intellij.openapi.util.Key;
 import com.intellij.psi.PsiElement;
 import com.intellij.psi.PsiFile;
@@ -259,9 +258,8 @@ public class ErlangVarProcessor implements PsiScopeProcessor {
                                ? receive : PsiTreeUtil.getParentOfType(psiElement, ErlangCaseExpression.class);
       // inside the receive, the other clauses, the guards and the after part do not see the patterns of its clauses
       boolean originInReceive = clauseOwner instanceof ErlangReceiveExpression && PsiTreeUtil.isAncestor(clauseOwner, myOrigin, false);
-      if (!originInReceive && Comparing.equal(
-        PsiTreeUtil.getParentOfType(clauseOwner, ErlangClauseBody.class),
-        PsiTreeUtil.getParentOfType(myOrigin, ErlangClauseBody.class))) return false;
+      PsiElement clauseScope = PsiTreeUtil.getParentOfType(clauseOwner, ErlangClauseBody.class, ErlangListComprehension.class);
+      if (!originInReceive && clauseScope != null && PsiTreeUtil.isAncestor(clauseScope, myOrigin, false)) return false;
     }
     return narrowestParentScopeOwner != null && !PsiTreeUtil.isAncestor(narrowestParentScopeOwner, myOrigin, false);
   }

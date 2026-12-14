@@ -107,6 +107,40 @@ public class ErlangRepeatedMatchVariableResolutionTest extends ErlangLightPlatfo
     assertEquals(List.of(vars.get(1), vars.get(2)), filterTargets);
   }
 
+  // #2250: bindings in a generator's right-hand-side expression do not leak into later qualifiers or the template
+  public void testGeneratorRhsCaseBindingsDoNotLeakToLaterQualifiers() {
+    myFixture.configureByText("rep.erl", """
+      -module(rep).
+      -export([f/1]).
+      f(L) ->
+          [{E, X} || E <- case L of [] -> X = [1]; _ -> X = [2] end, X = true].
+      """);
+    List<ErlangQVar> vars = xVars();
+    assertEquals(4, vars.size());
+    assertEmpty(multiResolve(vars.get(3)));
+    ResolveResult[] templateTargets = multiResolve(vars.get(0));
+    assertEquals(1, templateTargets.length);
+    assertEquals(vars.get(3), templateTargets[0].getElement());
+  }
+
+  // #2250: bindings in a comprehension filter's case do not leak outside the comprehension
+  public void testComprehensionCaseBindingsDoNotLeakOutside() {
+    myFixture.configureByText("rep.erl", """
+      -module(rep).
+      -export([f/1]).
+      f(L) ->
+          [E || E <- L, case E of 1 -> X = a; _ -> X = b end =/= c],
+          X = ok,
+          X.
+      """);
+    List<ErlangQVar> vars = xVars();
+    assertEquals(4, vars.size());
+    assertEmpty(multiResolve(vars.get(2)));
+    ResolveResult[] outerTargets = multiResolve(vars.get(3));
+    assertEquals(1, outerTargets.length);
+    assertEquals(vars.get(2), outerTargets[0].getElement());
+  }
+
   // #1650: a variable of a later receive clause resolves within its own clause, not to the pattern of an earlier clause
   public void testReceiveClauseVariableResolvesInOwnClause() {
     myFixture.configureByText("rec.erl", """
