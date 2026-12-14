@@ -26,6 +26,7 @@ import com.intellij.psi.util.PsiTreeUtil;
 import com.intellij.util.Query;
 import org.intellij.erlang.psi.*;
 import org.intellij.erlang.psi.impl.ErlangPsiImplUtil;
+import org.intellij.erlang.psi.impl.ErlangVarProcessor;
 import org.intellij.erlang.quickfixes.ErlangRenameVariableFix;
 import org.jetbrains.annotations.NotNull;
 
@@ -44,7 +45,7 @@ public class ErlangUnusedVariableInspection extends ErlangInspectionBase {
 
           @Override
           public void visitQVar(@NotNull ErlangQVar o) {
-            if (isForceSkipped(o) || isBinaryWidthExpression(o) || !inLeftPartOfAssignment(o) && (!inArgumentDefinition(o) || inArgumentList(o) && !inDefinitionBeforeArgumentList(o))) return;
+            if (isForceSkipped(o) || isBinaryWidthExpression(o) || inMapPatternKey(o) || !inLeftPartOfAssignment(o) && (!inArgumentDefinition(o) || inArgumentList(o) && !inDefinitionBeforeArgumentList(o))) return;
 
             PsiReference reference = o.getReference();
             PsiElement resolve = reference.resolve();
@@ -62,11 +63,28 @@ public class ErlangUnusedVariableInspection extends ErlangInspectionBase {
               return false;
             });
             if (used) return;
-            // like erlc, a segment size that names the variable but is unbound counts as its use: the size is reported as unbound instead
-            if (getUnboundSizes().contains(o.getText())) return;
+            // like erlc, a segment size or a map key in the same non-shadowing pattern that names the variable
+            // but is unbound counts as its use: the size or key is reported as unbound instead
+            if (getUnboundSizes().contains(o.getText()) || hasUnboundMapKeyInSamePattern(o)) return;
 
             registerProblem(problemsHolder, o, "Unused variable " + "'" + o.getText() + "'", null,
               ProblemHighlightType.LIKE_UNUSED_SYMBOL, new ErlangRenameVariableFix());
+          }
+
+          private boolean hasUnboundMapKeyInSamePattern(@NotNull ErlangQVar o) {
+            PsiElement pattern = ErlangVarProcessor.getPattern(o);
+            if (pattern == null
+                || pattern.getParent() instanceof ErlangFunClause
+                || pattern.getParent() instanceof ErlangLcExpression) {
+              return false;
+            }
+            String name = o.getText();
+            for (ErlangQVar v : PsiTreeUtil.findChildrenOfType(pattern, ErlangQVar.class)) {
+              if (name.equals(v.getText()) && inMapPatternKey(v) && ErlangVarProcessor.getPattern(v) == pattern && v.getReference().resolve() == null) {
+                return true;
+              }
+            }
+            return false;
           }
 
           @NotNull

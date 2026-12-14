@@ -20,6 +20,7 @@ import com.intellij.codeInsight.template.Template;
 import com.intellij.codeInsight.template.TemplateManager;
 import com.intellij.codeInsight.template.impl.ConstantNode;
 import com.intellij.codeInspection.LocalInspectionToolSession;
+import com.intellij.codeInspection.LocalQuickFix;
 import com.intellij.codeInspection.ProblemDescriptor;
 import com.intellij.codeInspection.ProblemsHolder;
 import com.intellij.openapi.editor.Editor;
@@ -33,6 +34,7 @@ import org.intellij.erlang.psi.ErlangVisitor;
 import org.intellij.erlang.quickfixes.ErlangQuickFixBase;
 import org.intellij.erlang.statistics.ErlangUsageCounters;
 import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
 
 import static org.intellij.erlang.psi.impl.ErlangPsiImplUtil.*;
 
@@ -44,8 +46,8 @@ public class ErlangUnboundVariableInspection extends ErlangInspectionBase {
       @Override
       public void visitQVar(@NotNull ErlangQVar o) {
         if (!o.isValid()) return;
-        // a segment size in a pattern is a use of a variable, not a binding
-        boolean binding = !isBinaryWidthExpression(o)
+        // a segment size or a map key in a pattern is a use of a variable, not a binding
+        boolean binding = !isBinaryWidthExpression(o) && !inMapPatternKey(o)
                           && (inArgumentDefinition(o) && !inArgumentList(o) || inDefinitionBeforeArgumentList(o) || inLeftPartOfAssignment(o));
         if (binding || inAtomAttribute(o)
           || isForceSkipped(o) || inSpecification(o) || inDefine(o)
@@ -54,10 +56,20 @@ public class ErlangUnboundVariableInspection extends ErlangInspectionBase {
         }
         PsiReference reference = o.getReference();
         if (reference.resolve() == null) {
-          registerProblem(holder, o, "Variable " + "'" + o.getText() + "' is unbound", new ErlangIntroduceVariableQuickFix());
+          LocalQuickFix[] fixes = findAnchor(o) != null ? new LocalQuickFix[]{new ErlangIntroduceVariableQuickFix()} : LocalQuickFix.EMPTY_ARRAY;
+          registerProblem(holder, o, "Variable " + "'" + o.getText() + "' is unbound", fixes);
         }
       }
     };
+  }
+
+  @Nullable
+  private static PsiElement findAnchor(@NotNull PsiElement psiElement) {
+    PsiElement anchor = psiElement;
+    while (anchor != null && !(anchor.getParent() instanceof ErlangClauseBody)) {
+      anchor = anchor.getParent();
+    }
+    return anchor;
   }
 
   private static class ErlangIntroduceVariableQuickFix extends ErlangQuickFixBase {
@@ -73,10 +85,7 @@ public class ErlangUnboundVariableInspection extends ErlangInspectionBase {
       PsiElement psiElement = descriptor.getPsiElement();
       if (!(psiElement instanceof ErlangQVar)) return;
 
-      PsiElement anchor = psiElement;
-      while (anchor != null && !(anchor.getParent() instanceof ErlangClauseBody)) {
-        anchor = anchor.getParent();
-      }
+      PsiElement anchor = findAnchor(psiElement);
 
       if (anchor != null) {
         Editor editor = PsiEditorUtil.findEditor(anchor);
