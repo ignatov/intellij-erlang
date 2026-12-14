@@ -403,6 +403,25 @@ public class ErlangMacroLayerExpansionErrorTest extends ErlangLightPlatformCodeI
     doTest("-module(main).\n-export([f/0]).\nf() -> #{<error descr=\"" + err + "\">?MODULE</error>}.\n");
   }
 
+  /** Redefined predefined macros (e.g. -undef(MODULE). -define(MODULE, a => 1).) are valid map entries and must not be flagged. */
+  public void testRedefinedPredefinedMacroAsMapEntry() {
+    doTest("-module(main).\n-export([f/0]).\n-undef(MODULE).\n-define(MODULE, a => 1).\nf() -> #{?MODULE}.\n");
+    assertEquals(List.of(), problems(HEAD + "-undef(MODULE).\n-define(MODULE, a => 1).\n-define(K, ?MODULE).\na() -> #{?K}.\n"));
+  }
+
+  /** Predefined bare map entries inside conditional compilation branches (such as inactive -ifdef) are not flagged. */
+  public void testPredefinedMacroAsMapEntryInConditionalBranch() {
+    doTest("-module(main).\n-ifdef(NO_SUCH_FLAG).\nf() -> #{?MODULE}.\n-endif.\n");
+  }
+
+  /** Intervening comments between a bare map-entry macro and '}' or ',' do not suppress the error. */
+  public void testBareMapEntryMacroWithTrailingComment() {
+    String err = "Map entry requires '=>' or ':='";
+    doTest("-module(main).\n-export([f/0]).\nf() -> #{<error descr=\"" + err + "\">?MODULE</error> % comment\n}.\n");
+    assertEquals(List.of("?K " + message("K", "'}'")), problems(HEAD + "-define(K, k).\na() -> #{?K % comment\n}.\n"));
+    assertEquals(List.of("?K " + message("K", "'}'")), problems(HEAD + "-define(K, ?MODULE).\na() -> #{?K % comment\n}.\n"));
+  }
+
   /** A variable after the body: erlc prints it without quotes. erlc: 4:16 syntax error before: V. */
   public void testVariableAfterTheBody() {
     assertEquals(List.of("?Q " + message("Q", "V")), problems(HEAD + "-define(Q, ok V).\na() -> V = 1, ?Q.\n"));
