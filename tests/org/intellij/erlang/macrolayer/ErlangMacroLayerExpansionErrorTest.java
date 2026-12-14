@@ -1,5 +1,7 @@
 package org.intellij.erlang.macrolayer;
 
+import com.intellij.codeInsight.daemon.impl.HighlightInfo;
+import com.intellij.lang.annotation.HighlightSeverity;
 import com.intellij.psi.PsiErrorElement;
 import com.intellij.psi.PsiFile;
 import com.intellij.psi.util.PsiTreeUtil;
@@ -347,6 +349,83 @@ public class ErlangMacroLayerExpansionErrorTest extends ErlangLightPlatformCodeI
   public void testMapAssociationInsideAMap() {
     assertEquals(List.of(), problems(HEAD + "-define(A, a => 1).\na() -> #{?A}.\n"));
     assertEquals(List.of(), problems(HEAD + "-define(A, a => 1).\na() -> X = #{}, X#{?A}.\n"));
+  }
+
+  /**
+   * #2245: a macro alone inside #{...} that does not expand to a map entry (k => v / k := v) is rejected by erlc
+   * ("syntax error before: '}'"), so the editor must report an error on it.
+   */
+  public void testMacroNotExpandingToMapEntry() {
+    String[] invalid = {
+      "-module(main).\n-export([f/0]).\n-define(K, k).\nf() -> #{?K}.\n",
+      "-module(main).\n-export([f/0]).\nf() -> #{?MODULE}.\n",
+    };
+    List<String> accepted = new ArrayList<>();
+    for (String text : invalid) {
+      myFixture.configureByText("main.erl", text);
+      List<HighlightInfo> errors = myFixture.doHighlighting(HighlightSeverity.ERROR);
+      if (errors.isEmpty()) accepted.add(text.trim());
+    }
+    assertEmpty("Expected syntax/expansion error for macro that does not expand to a map entry", accepted);
+  }
+
+  /**
+   * Non-entry macros in map constructions, updates, patterns, comma-separated entries, parameterized macros,
+   * and macros expanding to predefined macros all report syntax errors before '}' or ','; valid entry macros do not.
+   */
+  public void testMapEntryMacroExpansionErrors() {
+    assertEquals(List.of("?K " + message("K", "'}'")), problems(HEAD + "-define(K, k).\na() -> #{?K}.\n"));
+    assertEquals(List.of("?K " + message("K", "','")), problems(HEAD + "-define(K, k).\na() -> #{?K, a => 1}.\n"));
+    assertEquals(List.of("?K " + message("K", "'}'")), problems(HEAD + "-define(K, k).\na() -> #{a => 1, ?K}.\n"));
+    assertEquals(List.of("?F(1) " + message("F", "'}'")), problems(HEAD + "-define(F(X), X).\na() -> #{?F(1)}.\n"));
+    assertEquals(List.of("?K " + message("K", "'}'")), problems(HEAD + "-define(K, k).\na() -> X = #{}, X#{?K}.\n"));
+    assertEquals(List.of("?K " + message("K", "'}'")), problems(HEAD + "-define(K, k).\na() -> case #{} of #{?K} -> ok end.\n"));
+    assertEquals(List.of("?K " + message("K", "'}'")), problems(HEAD + "-define(K, ?MODULE).\na() -> #{?K}.\n"));
+    assertEquals(List.of(), problems(HEAD + "-define(E, a => 1).\na() -> X = #{?E}, X#{?E, b => 2}.\n"));
+    assertEquals(List.of(), problems(HEAD + "-define(F(V), a => V).\na() -> #{?F(1)}.\n"));
+    assertEquals(List.of(), problems(HEAD + "-define(M, a := 1).\na() -> case #{} of #{?M} -> ok end.\n"));
+    assertEquals(List.of(), problems(HEAD + "-define(K, k).\na() -> #{?K => 1, a => ?K}.\n"));
+  }
+
+  /** Predefined macros can never expand to a map entry: flagged directly by the annotator even when the layer is off. */
+  public void testPredefinedMacroAsMapEntry() {
+    String err = "Map entry requires '=>' or ':='";
+    doTest("-module(main).\n-export([f/1]).\n-define(M, #{?MODULE}).\n" +
+           "f(X) ->\n" +
+           "  #{<error descr=\"" + err + "\">?MODULE</error>},\n" +
+           "  #{<error descr=\"" + err + "\">?LINE</error>, a => 1},\n" +
+           "  #{a => 1, <error descr=\"" + err + "\">?FILE</error>},\n" +
+           "  X#{<error descr=\"" + err + "\">?MODULE</error>},\n" +
+           "  #{<error descr=\"" + err + "\">?FEATURE_ENABLED(maybe_expr)</error>},\n" +
+           "  case X of #{<error descr=\"" + err + "\">?MODULE</error>} -> ok; #{?MODULE := 1} -> ok end,\n" +
+           "  #{?MODULE => 1, a => ?MODULE}.\n");
+    ErlangMacroLayer.setModeForTests(ErlangMacroLayer.Mode.OFF, getTestRootDisposable());
+    doTest("-module(main).\n-export([f/0]).\nf() -> #{<error descr=\"" + err + "\">?MODULE</error>}.\n");
+  }
+
+  /** Redefined predefined macros (e.g. -undef(MODULE). -define(MODULE, a => 1).) are valid map entries and must not be flagged. */
+  public void testRedefinedPredefinedMacroAsMapEntry() {
+    doTest("-module(main).\n-export([f/0]).\n-undef(MODULE).\n-define(MODULE, a => 1).\nf() -> #{?MODULE}.\n");
+    assertEquals(List.of(), problems(HEAD + "-undef(MODULE).\n-define(MODULE, a => 1).\n-define(K, ?MODULE).\na() -> #{?K}.\n"));
+  }
+
+  /** Predefined bare map entries inside conditional compilation branches (such as inactive -ifdef) are not flagged. */
+  public void testPredefinedMacroAsMapEntryInConditionalBranch() {
+    doTest("-module(main).\n-ifdef(NO_SUCH_FLAG).\nf() -> #{?MODULE}.\n-endif.\n");
+  }
+
+  /** A header's including module may redefine a predefined macro, so headers are not flagged for bare predefined map entries. */
+  public void testPredefinedMacroAsMapEntryInHeader() {
+    myFixture.configureByText("m.hrl", "f() -> #{?MODULE}.\n");
+    myFixture.checkHighlighting(false, false, false);
+  }
+
+  /** Intervening comments between a bare map-entry macro and '}' or ',' do not suppress the error. */
+  public void testBareMapEntryMacroWithTrailingComment() {
+    String err = "Map entry requires '=>' or ':='";
+    doTest("-module(main).\n-export([f/0]).\nf() -> #{<error descr=\"" + err + "\">?MODULE</error> % comment\n}.\n");
+    assertEquals(List.of("?K " + message("K", "'}'")), problems(HEAD + "-define(K, k).\na() -> #{?K % comment\n}.\n"));
+    assertEquals(List.of("?K " + message("K", "'}'")), problems(HEAD + "-define(K, ?MODULE).\na() -> #{?K % comment\n}.\n"));
   }
 
   /** A variable after the body: erlc prints it without quotes. erlc: 4:16 syntax error before: V. */

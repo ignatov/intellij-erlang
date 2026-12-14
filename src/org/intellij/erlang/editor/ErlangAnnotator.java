@@ -23,6 +23,7 @@ import com.intellij.openapi.editor.colors.EditorColorsManager;
 import com.intellij.openapi.editor.colors.TextAttributesKey;
 import com.intellij.openapi.editor.markup.TextAttributes;
 import com.intellij.openapi.project.DumbAware;
+import com.intellij.openapi.project.DumbService;
 import com.intellij.openapi.util.Pair;
 import com.intellij.openapi.util.TextRange;
 import com.intellij.openapi.util.text.StringUtil;
@@ -32,10 +33,13 @@ import com.intellij.psi.PsiFile;
 import com.intellij.psi.impl.source.tree.LeafPsiElement;
 import com.intellij.psi.tree.IElementType;
 import com.intellij.psi.util.PsiTreeUtil;
+import org.intellij.erlang.ErlangFileType;
 import org.intellij.erlang.ErlangParserDefinition;
 import org.intellij.erlang.ErlangTypes;
 import org.intellij.erlang.documentation.ErlangDocUtil;
+import org.intellij.erlang.parser.macro.ErlangMacroExpander;
 import org.intellij.erlang.psi.*;
+import org.intellij.erlang.psi.impl.ErlangMacroResolve;
 import org.intellij.erlang.psi.impl.ErlangPsiImplUtil;
 import org.intellij.erlang.sdk.ErlangSdkType;
 import org.jetbrains.annotations.NotNull;
@@ -103,12 +107,19 @@ public class ErlangAnnotator implements Annotator, DumbAware {
 
       @Override
       public void visitMapEntry(@NotNull ErlangMapEntry o) {
+        if (PsiTreeUtil.getParentOfType(o, ErlangMacrosDefinition.class) != null ||
+            ErlangPsiImplUtil.inParameterizedMacroCallArguments(o)) {
+          return;
+        }
         PsiElement match = o.getMatch();
-        if (match != null && isMapConstruction(o.getParent()) && !isInPattern(o.getParent().getParent()) &&
-            PsiTreeUtil.getParentOfType(o, ErlangMacrosDefinition.class) == null &&
-            !ErlangPsiImplUtil.inParameterizedMacroCallArguments(o)) {
+        if (match != null && isMapConstruction(o.getParent()) && !isInPattern(o.getParent().getParent())) {
           annotationHolder.newAnnotation(HighlightSeverity.ERROR, "only association operators '=>' are allowed in map construction")
             .range(match)
+            .create();
+        }
+        else if (isPredefinedBareMapEntry(o) && !ErlangMacroResolve.isInConditional(o)) {
+          annotationHolder.newAnnotation(HighlightSeverity.ERROR, "Map entry requires '=>' or ':='")
+            .range(o)
             .create();
         }
       }
@@ -208,6 +219,47 @@ public class ErlangAnnotator implements Annotator, DumbAware {
         }
       }
     });
+  }
+
+  public static @Nullable PsiElement nextCodeLeaf(@NotNull PsiElement element) {
+    PsiElement next = PsiTreeUtil.nextVisibleLeaf(element);
+    while (next instanceof PsiComment) next = PsiTreeUtil.nextVisibleLeaf(next);
+    return next;
+  }
+
+  public static boolean isPredefinedBareMapEntry(@NotNull ErlangMapEntry entry) {
+    if (entry.getAssoc() != null || entry.getMatch() != null || PsiTreeUtil.hasErrorElements(entry)) return false;
+    PsiElement next = nextCodeLeaf(entry);
+    if (next == null) return false;
+    IElementType nextType = next.getNode().getElementType();
+    if (nextType != ErlangTypes.ERL_COMMA && nextType != ErlangTypes.ERL_CURLY_RIGHT) return false;
+    List<ErlangExpression> expressions = entry.getExpressionList();
+    if (expressions.size() != 1) return false;
+    ErlangExpression expr = expressions.get(0);
+    ErlangMacros macros = null;
+    if (expr instanceof ErlangMaxExpression max) {
+      ErlangQAtom qAtom = max.getQAtom();
+      if (qAtom != null && max.getFirstChild() == qAtom && max.getLastChild() == qAtom) macros = qAtom.getMacros();
+    }
+    else if (expr instanceof ErlangFunctionCallExpression call) {
+      macros = call.getQAtom().getMacros();
+    }
+    if (macros == null) return false;
+    ErlangMacrosName macrosName = macros.getMacrosName();
+    if (macrosName == null) return false;
+    String name = StringUtil.unquoteString(macrosName.getText(), '\'');
+    if (!ErlangMacroExpander.PREDEFINED.contains(name)) return false;
+    PsiFile containingFile = entry.getContainingFile();
+    PsiFile original = containingFile != null ? containingFile.getOriginalFile() : null;
+    if (original instanceof ErlangFile erlangFile) {
+      if (erlangFile.getFileType() == ErlangFileType.HEADER || DumbService.isDumb(erlangFile.getProject())) return false;
+      int arity = expr instanceof ErlangFunctionCallExpression call
+                  ? call.getArgumentList().getExpressionList().size()
+                  : ErlangMacroResolve.NO_ARGUMENTS;
+      PsiElement use = containingFile == original ? macros : null;
+      if (!ErlangMacroResolve.matching(erlangFile, name, arity, use).isEmpty()) return false;
+    }
+    return true;
   }
 
   // #{...} without an expression before it builds a map; Expr#{...} updates one, where := is allowed
