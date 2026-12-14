@@ -680,6 +680,32 @@ public class ErlangPsiImplUtil {
     return colon != null && psiElement.getTextOffset() > colon.getTextOffset();
   }
 
+  /**
+   * Check whether expression is used in the key of a ':=' map entry, like #{Key := Val}
+   */
+  public static boolean inMapPatternKey(PsiElement psiElement) {
+    // the key of a ':=' map entry is a use of a variable, never a binding,
+    // except variables under a construct inside the key that can bind them, like a comprehension or a fun
+    ErlangMapEntry entry = findEnclosingMapEntry(psiElement);
+    while (entry != null) {
+      List<ErlangExpression> expressions = entry.getExpressionList();
+      if (entry.getMatch() != null && !expressions.isEmpty() && PsiTreeUtil.isAncestor(expressions.get(0), psiElement, false)) {
+        return true;
+      }
+      entry = findEnclosingMapEntry(entry);
+    }
+    return false;
+  }
+
+  @Nullable
+  private static ErlangMapEntry findEnclosingMapEntry(@NotNull PsiElement psiElement) {
+    return PsiTreeUtil.getParentOfType(psiElement, ErlangMapEntry.class, true,
+      ErlangArgumentDefinitionList.class, ErlangListComprehension.class, ErlangFunExpression.class,
+      ErlangCrClause.class, ErlangTryClause.class, ErlangClauseBody.class, ErlangBeginEndExpression.class,
+      ErlangTryExpression.class, ErlangMaybeExpression.class, ErlangAssignmentExpression.class,
+      ErlangMaybeMatchExpression.class);
+  }
+
   public static boolean inLeftPartOfAssignment(@NotNull PsiElement psiElement) {
     return inLeftPartOfAssignment(psiElement, true);
   }

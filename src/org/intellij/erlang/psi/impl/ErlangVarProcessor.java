@@ -87,17 +87,17 @@ public class ErlangVarProcessor implements PsiScopeProcessor {
         if (!PsiTreeUtil.isAncestor(binary, psiElement, false) || psiElement.getTextOffset() > myOrigin.getTextOffset()) return true;
       }
     }
+    else if (inMapPatternKey(myOrigin)) {
+      // a map key in a pattern is a use of a variable bound before the pattern, never of a variable of the same pattern
+      PsiElement pattern = getPattern(myOrigin);
+      if (pattern != null && PsiTreeUtil.isAncestor(pattern, psiElement, false)) return true;
+    }
     else if (inFunArgList(myOrigin)) {
       ErlangArgumentDefinitionList originArgList = PsiTreeUtil.getParentOfType(myOrigin, ErlangArgumentDefinitionList.class);
       boolean inOriginArgList = PsiTreeUtil.isAncestor(originArgList, psiElement, false);
-      // a map key in a fun head refers to an outer variable; any other variable there shadows the outer ones
-      // and matches only an earlier occurrence in the same head
-      if (inMapPatternKey(myOrigin)) {
-        if (inOriginArgList) return true;
-      }
-      else if (!inOriginArgList || psiElement.getTextOffset() > myOrigin.getTextOffset()) return true;
+      // a variable in a fun head shadows outer variables and matches only an earlier occurrence in the same head
+      if (!inOriginArgList || psiElement.getTextOffset() > myOrigin.getTextOffset()) return true;
     }
-    if (inFunArgList(psiElement) && inMapPatternKey(psiElement)) return true;
     
     ErlangFunctionClause functionClause = PsiTreeUtil.getTopmostParentOfType(myOrigin, ErlangFunctionClause.class);
     ErlangSpecification spec = PsiTreeUtil.getTopmostParentOfType(myOrigin, ErlangSpecification.class);
@@ -113,9 +113,8 @@ public class ErlangVarProcessor implements PsiScopeProcessor {
     boolean inMacroDefinition = PsiTreeUtil.isAncestor(macroDefinition, psiElement, false) && inDefinitionOrAssignment;
     // a fun in a record field default binds its variables like a fun in a function
     boolean inRecordDefinition = PsiTreeUtil.isAncestor(recordDefinition, psiElement, false) && inDefinitionOrAssignment;
-    boolean inBinaryWidthExpression = isBinaryWidthExpression(psiElement);
     
-    if (inBinaryWidthExpression) return true;
+    if (isBinaryWidthExpression(psiElement) || inMapPatternKey(psiElement)) return true;
     
     if (inFunction || inModule(psiElement) || inSpecification || inMacroDefinition || inRecordDefinition) {
       boolean inArgumentList = inArgumentList(psiElement);
@@ -216,8 +215,7 @@ public class ErlangVarProcessor implements PsiScopeProcessor {
       if (parent instanceof ErlangArgumentDefinition) {
         return parent.getParent() instanceof ErlangArgumentDefinitionList ? parent.getParent() : parent;
       }
-      if (parent instanceof ErlangAssignmentExpression assignment && assignment.getLeft() == child) return child;
-      if (parent instanceof ErlangMaybeMatchExpression match && match.getLeft() == child) return child;
+      if (parent instanceof ErlangFakeBinaryExpression match && isEvaluatedMatch(match) && match.getLeft() == child) return child;
     }
     return null;
   }
@@ -225,16 +223,6 @@ public class ErlangVarProcessor implements PsiScopeProcessor {
   private static boolean inFunArgList(PsiElement psiElement) {
     ErlangArgumentDefinitionList list = PsiTreeUtil.getParentOfType(psiElement, ErlangArgumentDefinitionList.class);
     return list != null && list.getParent() instanceof ErlangFunClause;
-  }
-
-  private static boolean inMapPatternKey(PsiElement psiElement) {
-    ErlangMapEntry entry = PsiTreeUtil.getParentOfType(psiElement, ErlangMapEntry.class, true, ErlangArgumentDefinitionList.class);
-    while (entry != null) {
-      List<ErlangExpression> expressions = entry.getExpressionList();
-      if (entry.getMatch() != null && !expressions.isEmpty() && PsiTreeUtil.isAncestor(expressions.get(0), psiElement, false)) return true;
-      entry = PsiTreeUtil.getParentOfType(entry, ErlangMapEntry.class, true, ErlangArgumentDefinitionList.class);
-    }
-    return false;
   }
 
   private boolean hasNarrowerParentScope(PsiElement psiElement) {
@@ -312,17 +300,10 @@ public class ErlangVarProcessor implements PsiScopeProcessor {
   // a variable bound in the pattern of a generator is a new one, which shadows any variable of the same name outside the pattern;
   // a map key of the pattern is a use of a variable bound before the pattern, never a binding
   private boolean outsideOwnGeneratorPattern(PsiElement psiElement) {
-    if (inMapPatternKey(psiElement) && inGeneratorPattern(psiElement)) return true;
     ErlangArgumentDefinition pattern = PsiTreeUtil.getParentOfType(myOrigin, ErlangArgumentDefinition.class);
     if (pattern == null || !(pattern.getParent() instanceof ErlangLcExpression)) return false;
-    if (isBinaryWidthExpression(myOrigin)) return false;
-    boolean inPattern = PsiTreeUtil.isAncestor(pattern, psiElement, false);
-    return inMapPatternKey(myOrigin) == inPattern;
-  }
-
-  private static boolean inGeneratorPattern(PsiElement psiElement) {
-    ErlangArgumentDefinition pattern = PsiTreeUtil.getParentOfType(psiElement, ErlangArgumentDefinition.class);
-    return pattern != null && pattern.getParent() instanceof ErlangLcExpression;
+    if (isBinaryWidthExpression(myOrigin) || inMapPatternKey(myOrigin)) return false;
+    return !PsiTreeUtil.isAncestor(pattern, psiElement, false);
   }
 
   private boolean inDifferentCrClauses(PsiElement psiElement) {

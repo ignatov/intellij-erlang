@@ -44,7 +44,7 @@ public class ErlangUnusedVariableInspection extends ErlangInspectionBase {
 
           @Override
           public void visitQVar(@NotNull ErlangQVar o) {
-            if (isForceSkipped(o) || isBinaryWidthExpression(o) || !inLeftPartOfAssignment(o) && (!inArgumentDefinition(o) || inArgumentList(o) && !inDefinitionBeforeArgumentList(o))) return;
+            if (isForceSkipped(o) || isBinaryWidthExpression(o) || inMapPatternKey(o) || !inLeftPartOfAssignment(o) && (!inArgumentDefinition(o) || inArgumentList(o) && !inDefinitionBeforeArgumentList(o))) return;
 
             PsiReference reference = o.getReference();
             PsiElement resolve = reference.resolve();

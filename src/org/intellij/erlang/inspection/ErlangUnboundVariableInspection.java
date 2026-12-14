@@ -44,8 +44,8 @@ public class ErlangUnboundVariableInspection extends ErlangInspectionBase {
       @Override
       public void visitQVar(@NotNull ErlangQVar o) {
         if (!o.isValid()) return;
-        // a segment size in a pattern is a use of a variable, not a binding
-        boolean binding = !isBinaryWidthExpression(o)
+        // a segment size or a map key in a pattern is a use of a variable, not a binding
+        boolean binding = !isBinaryWidthExpression(o) && !inMapPatternKey(o)
                           && (inArgumentDefinition(o) && !inArgumentList(o) || inDefinitionBeforeArgumentList(o) || inLeftPartOfAssignment(o));
         if (binding || inAtomAttribute(o)
           || isForceSkipped(o) || inSpecification(o) || inDefine(o)
