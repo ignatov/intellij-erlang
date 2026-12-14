@@ -35,11 +35,13 @@ import com.intellij.psi.PsiAnchor;
 import com.intellij.psi.PsiDocumentManager;
 import com.intellij.psi.PsiElement;
 import com.intellij.psi.PsiFile;
+import com.intellij.psi.PsiWhiteSpace;
 import com.intellij.psi.util.PsiTreeUtil;
 import com.intellij.util.Consumer;
 import com.intellij.util.containers.ContainerUtil;
 import org.intellij.erlang.psi.ErlangAttribute;
 import org.intellij.erlang.psi.ErlangExport;
+import org.intellij.erlang.psi.ErlangExportFunctions;
 import org.intellij.erlang.psi.ErlangFile;
 import org.intellij.erlang.psi.ErlangFunction;
 import org.intellij.erlang.psi.ErlangQAtom;
@@ -203,9 +205,8 @@ public class ErlangExportFunctionFix extends LocalQuickFixAndIntentionActionOnPs
         String text = ReadAction.computeBlocking(() -> {
           PsiElement e = ((PsiAnchor) value).retrieve();
           if (e instanceof ErlangExport export && export.getExportFunctions() != null) {
-            var exportText = export.getExportFunctions().getText();
-            // Replace consequent whitespaces and tabs with one space
-            var trimmedText = exportText.trim().replaceAll("\\s+", " ");
+            // Replace consecutive whitespace outside quoted atoms with one space
+            var trimmedText = formatExportLabel(export.getExportFunctions());
             return getPrettyPrefix(trimmedText);
           }
           return "Add a new -export() attribute";
@@ -214,6 +215,17 @@ public class ErlangExportFunctionFix extends LocalQuickFixAndIntentionActionOnPs
         setText(text);
 
         return rendererComponent;
+      }
+
+      @NotNull
+      private static String formatExportLabel(@NotNull ErlangExportFunctions exportFunctions) {
+        var result = new StringBuilder();
+        var lastLeaf = PsiTreeUtil.getDeepestLast(exportFunctions);
+        for (PsiElement leaf = PsiTreeUtil.getDeepestFirst(exportFunctions); leaf != null; leaf = PsiTreeUtil.nextLeaf(leaf)) {
+          result.append(leaf instanceof PsiWhiteSpace ? " " : leaf.getText());
+          if (leaf == lastLeaf) break;
+        }
+        return result.toString().trim();
       }
 
       @NotNull
