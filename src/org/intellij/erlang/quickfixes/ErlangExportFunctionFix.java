@@ -205,7 +205,7 @@ public class ErlangExportFunctionFix extends LocalQuickFixAndIntentionActionOnPs
           if (e instanceof ErlangExport export && export.getExportFunctions() != null) {
             var exportText = export.getExportFunctions().getText();
             // Replace consequent whitespaces and tabs with one space
-            var trimmedText = exportText.trim().replaceAll(" +", " ");
+            var trimmedText = exportText.trim().replaceAll("\\s+", " ");
             return getPrettyPrefix(trimmedText);
           }
           return "Add a new -export() attribute";

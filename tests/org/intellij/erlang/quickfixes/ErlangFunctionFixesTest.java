@@ -289,6 +289,17 @@ public class ErlangFunctionFixesTest extends ErlangQuickFixTestBase {
     assertEquals("[a/0, b/0]", getRenderedText(getPopupRenderer(), exports.getFirst()));
   }
 
+  public void testPopupRendererTextCollapsesMixedWhitespace() throws Exception {
+    myFixture.configureByText("popup.erl", "-module(popup).\n" +
+                                           "-export([\n\t a/0,\t\tb/0, \n \t c/0\n]).\n" +
+                                           "a() -> ok.\n" +
+                                           "b() -> ok.\n" +
+                                           "c() -> ok.\n");
+    List<ErlangExport> exports = ErlangExportFunctionFix.getExportPsiElements((ErlangFile) myFixture.getFile());
+    assertEquals(1, exports.size());
+    assertEquals("[ a/0, b/0, c/0 ]", getRenderedText(getPopupRenderer(), exports.getFirst()));
+  }
+
   public void testPopupHighlighterRemoved() throws Exception {
     myFixture.configureByFile("common.erl");
     Editor editor = myFixture.getEditor();
