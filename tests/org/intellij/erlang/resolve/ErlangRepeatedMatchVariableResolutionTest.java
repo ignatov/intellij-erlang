@@ -89,6 +89,24 @@ public class ErlangRepeatedMatchVariableResolutionTest extends ErlangLightPlatfo
     assertEquals(vars.subList(0, 3), targets);
   }
 
+  // #2250: a case inside a comprehension filter exports the bindings of every clause to later qualifiers and the template
+  public void testCaseInComprehensionFilterResolvesToEveryClauseBinding() {
+    myFixture.configureByText("rep.erl", """
+      -module(rep).
+      -export([f/1]).
+      f(L) ->
+          [X || E <- L, case E of 1 -> X = a; _ -> X = b end =/= c, X =/= d].
+      """);
+    List<ErlangQVar> vars = xVars();
+    assertEquals(4, vars.size());
+    List<Object> templateTargets = new ArrayList<>();
+    for (ResolveResult r : multiResolve(vars.get(0))) templateTargets.add(r.getElement());
+    assertEquals(List.of(vars.get(1), vars.get(2)), templateTargets);
+    List<Object> filterTargets = new ArrayList<>();
+    for (ResolveResult r : multiResolve(vars.get(3))) filterTargets.add(r.getElement());
+    assertEquals(List.of(vars.get(1), vars.get(2)), filterTargets);
+  }
+
   // #1650: a variable of a later receive clause resolves within its own clause, not to the pattern of an earlier clause
   public void testReceiveClauseVariableResolvesInOwnClause() {
     myFixture.configureByText("rec.erl", """

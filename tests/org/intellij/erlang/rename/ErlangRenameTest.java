@@ -258,6 +258,23 @@ public class ErlangRenameTest extends ErlangLightPlatformCodeInsightFixtureTestC
   public void testGeneratorVariableShadowsParameterMap()    { doTest("New"); } // issue 1649
   public void testGeneratorVariableShadowsParameterBinary() { doTest("New"); } // issue 1649
   public void testCaseHeadRematchFromClause()  { doTest("New"); }
+
+  // issue 2250: renaming a variable bound in the second clause of a case in a comprehension filter renames all clauses and uses
+  public void testCaseInComprehensionFilterSecondClause() {
+    myFixture.configureByText("a.erl", """
+      -module(a).
+      -export([f/1]).
+      f(L) ->
+          [R || X <- L, case X of 1 -> R = a; _ -> <caret>R = b end =/= c, R =/= d].
+      """);
+    myFixture.renameElementAtCaret("Res");
+    myFixture.checkResult("""
+      -module(a).
+      -export([f/1]).
+      f(L) ->
+          [Res || X <- L, case X of 1 -> Res = a; _ -> Res = b end =/= c, Res =/= d].
+      """);
+  }
   public void testCaseHeadRematchInLaterCase() { doTest("New"); }
   public void testCaseHeadPattern()            { doTest("New"); }
   public void testCaseHeadPatternFromPattern() { doTest("New"); }

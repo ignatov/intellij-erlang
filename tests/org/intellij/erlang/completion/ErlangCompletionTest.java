@@ -319,6 +319,16 @@ public class ErlangCompletionTest extends ErlangCompletionTestBase {
         bar(A)-> ?<caret>""", "foo", "buz");
   }
 
+  public void testCaseInComprehensionFilterVariable() {
+    doTestInclude(
+      """
+        -module(a).
+        -export([f/1]).
+        f(L) ->
+            [R || X <- L, case X of 1 -> R = a; _ -> R = b end =/= c, <caret> =/= d].""",
+      "R", "X", "L");
+  }
+
   public void testTypesInRecords() {
     doTestInclude(
       """
