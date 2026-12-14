@@ -32,6 +32,7 @@ import com.intellij.openapi.util.Ref;
 import com.intellij.openapi.util.TextRange;
 import com.intellij.openapi.util.text.StringUtil;
 import com.intellij.psi.PsiAnchor;
+import com.intellij.psi.PsiComment;
 import com.intellij.psi.PsiDocumentManager;
 import com.intellij.psi.PsiElement;
 import com.intellij.psi.PsiFile;
@@ -221,11 +222,21 @@ public class ErlangExportFunctionFix extends LocalQuickFixAndIntentionActionOnPs
       private static String formatExportLabel(@NotNull ErlangExportFunctions exportFunctions) {
         var result = new StringBuilder();
         var lastLeaf = PsiTreeUtil.getDeepestLast(exportFunctions);
+        var pendingSpace = false;
         for (PsiElement leaf = PsiTreeUtil.getDeepestFirst(exportFunctions); leaf != null; leaf = PsiTreeUtil.nextLeaf(leaf)) {
-          result.append(leaf instanceof PsiWhiteSpace ? " " : leaf.getText());
+          if (leaf instanceof PsiWhiteSpace) {
+            pendingSpace = true;
+          }
+          else if (!(leaf instanceof PsiComment)) {
+            if (pendingSpace && !result.isEmpty()) {
+              result.append(' ');
+            }
+            pendingSpace = false;
+            result.append(leaf.getText());
+          }
           if (leaf == lastLeaf) break;
         }
-        return result.toString().trim();
+        return result.toString();
       }
 
       @NotNull
