@@ -327,7 +327,7 @@ public final class ErlangMacroLayerExpansionErrors {
         if (p.getExpression() == null) candidates.add(p.getLastChild());
       }
       for (ErlangMapEntry entry : PsiTreeUtil.findChildrenOfType(e, ErlangMapEntry.class)) {
-        if (ErlangAnnotator.isPredefinedBareMapEntry(entry)) candidates.add(PsiTreeUtil.nextVisibleLeaf(entry));
+        if (ErlangAnnotator.isPredefinedBareMapEntry(entry)) candidates.add(ErlangAnnotator.nextCodeLeaf(entry));
       }
       candidates.add(misplacedAssociation(e));
       for (PsiElement c : candidates) {
@@ -349,6 +349,7 @@ public final class ErlangMacroLayerExpansionErrors {
     if (srcTok == null) return null;
     PsiElement srcLeaf = file.findElementAt(srcTok.getStartOffset());
     PsiElement prev = srcLeaf == null ? null : PsiTreeUtil.prevVisibleLeaf(srcLeaf);
+    while (prev instanceof PsiComment) prev = PsiTreeUtil.prevVisibleLeaf(prev);
     ErlangMapEntry entry = PsiTreeUtil.getParentOfType(prev, ErlangMapEntry.class);
     if (entry == null || entry.getAssoc() != null || entry.getMatch() != null) return null;
     TextRange use = x.useBefore(formExpStart, token.getTextRange().getStartOffset());
@@ -356,7 +357,7 @@ public final class ErlangMacroLayerExpansionErrors {
   }
 
   private static @Nullable PsiElement tokenOf(@NotNull PsiErrorElement error) {
-    return error.getTextLength() > 0 ? firstVisibleLeaf(error) : PsiTreeUtil.nextVisibleLeaf(error);
+    return error.getTextLength() > 0 ? firstVisibleLeaf(error) : ErlangAnnotator.nextCodeLeaf(error);
   }
 
   private static @Nullable PsiElement firstVisibleLeaf(@NotNull PsiElement e) {

@@ -23,6 +23,7 @@ import com.intellij.openapi.editor.colors.EditorColorsManager;
 import com.intellij.openapi.editor.colors.TextAttributesKey;
 import com.intellij.openapi.editor.markup.TextAttributes;
 import com.intellij.openapi.project.DumbAware;
+import com.intellij.openapi.project.DumbService;
 import com.intellij.openapi.util.Pair;
 import com.intellij.openapi.util.TextRange;
 import com.intellij.openapi.util.text.StringUtil;
@@ -37,6 +38,7 @@ import org.intellij.erlang.ErlangTypes;
 import org.intellij.erlang.documentation.ErlangDocUtil;
 import org.intellij.erlang.parser.macro.ErlangMacroExpander;
 import org.intellij.erlang.psi.*;
+import org.intellij.erlang.psi.impl.ErlangMacroResolve;
 import org.intellij.erlang.psi.impl.ErlangPsiImplUtil;
 import org.intellij.erlang.sdk.ErlangSdkType;
 import org.jetbrains.annotations.NotNull;
@@ -114,7 +116,7 @@ public class ErlangAnnotator implements Annotator, DumbAware {
             .range(match)
             .create();
         }
-        else if (isPredefinedBareMapEntry(o)) {
+        else if (isPredefinedBareMapEntry(o) && !ErlangMacroResolve.isInConditional(o)) {
           annotationHolder.newAnnotation(HighlightSeverity.ERROR, "Map entry requires '=>' or ':='")
             .range(o)
             .create();
@@ -218,9 +220,15 @@ public class ErlangAnnotator implements Annotator, DumbAware {
     });
   }
 
+  public static @Nullable PsiElement nextCodeLeaf(@NotNull PsiElement element) {
+    PsiElement next = PsiTreeUtil.nextVisibleLeaf(element);
+    while (next instanceof PsiComment) next = PsiTreeUtil.nextVisibleLeaf(next);
+    return next;
+  }
+
   public static boolean isPredefinedBareMapEntry(@NotNull ErlangMapEntry entry) {
     if (entry.getAssoc() != null || entry.getMatch() != null || PsiTreeUtil.hasErrorElements(entry)) return false;
-    PsiElement next = PsiTreeUtil.nextVisibleLeaf(entry);
+    PsiElement next = nextCodeLeaf(entry);
     if (next == null) return false;
     IElementType nextType = next.getNode().getElementType();
     if (nextType != ErlangTypes.ERL_COMMA && nextType != ErlangTypes.ERL_CURLY_RIGHT) return false;
@@ -237,7 +245,20 @@ public class ErlangAnnotator implements Annotator, DumbAware {
     }
     if (macros == null) return false;
     ErlangMacrosName macrosName = macros.getMacrosName();
-    return macrosName != null && ErlangMacroExpander.PREDEFINED.contains(StringUtil.unquoteString(macrosName.getText(), '\''));
+    if (macrosName == null) return false;
+    String name = StringUtil.unquoteString(macrosName.getText(), '\'');
+    if (!ErlangMacroExpander.PREDEFINED.contains(name)) return false;
+    PsiFile containingFile = entry.getContainingFile();
+    PsiFile original = containingFile != null ? containingFile.getOriginalFile() : null;
+    if (original instanceof ErlangFile erlangFile) {
+      if (DumbService.isDumb(erlangFile.getProject())) return false;
+      int arity = expr instanceof ErlangFunctionCallExpression call
+                  ? call.getArgumentList().getExpressionList().size()
+                  : ErlangMacroResolve.NO_ARGUMENTS;
+      PsiElement use = containingFile == original ? macros : null;
+      if (!ErlangMacroResolve.matching(erlangFile, name, arity, use).isEmpty()) return false;
+    }
+    return true;
   }
 
   // #{...} without an expression before it builds a map; Expr#{...} updates one, where := is allowed
