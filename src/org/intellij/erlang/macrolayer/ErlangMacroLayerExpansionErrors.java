@@ -8,12 +8,14 @@ import com.intellij.psi.tree.IElementType;
 import com.intellij.psi.tree.TokenSet;
 import com.intellij.psi.util.PsiTreeUtil;
 import org.intellij.erlang.ErlangTypes;
+import org.intellij.erlang.editor.ErlangAnnotator;
 import org.intellij.erlang.parser.macro.ErlangMacroExpander;
 import org.intellij.erlang.parser.macro.ErlangMacroExpander.Form;
 import org.intellij.erlang.psi.ErlangCompositeElement;
 import org.intellij.erlang.psi.ErlangFile;
 import org.intellij.erlang.psi.ErlangMacrosBody;
 import org.intellij.erlang.psi.ErlangMacrosDefinition;
+import org.intellij.erlang.psi.ErlangMapEntry;
 import org.intellij.erlang.psi.impl.ErlangMacroResolve;
 import org.intellij.erlang.psi.impl.ErlangPsiImplUtil;
 import org.intellij.erlang.psi.ErlangMacros;
@@ -257,10 +259,19 @@ public final class ErlangMacroLayerExpansionErrors {
     // file's own (erlc then reports it with or without the macro; the main tree's checks may already show it there)
     TextRange use;
     if (kind == ErlangMacroExpander.SRC_VERBATIM || kind < 0) {
-      // except the '.' that ends the form: the expansion left the form unfinished ("syntax error before: '.'"), and
-      // nothing of the file's own was wrong there (the main tree had no error); the last use before it did it
-      if (token.getNode().getElementType() != ErlangTypes.ERL_DOT || token.getTextRange().getEndOffset() < f.expEnd) return null;
-      use = x.useBefore(f.expStart, at);
+      IElementType type = token.getNode().getElementType();
+      if (type == ErlangTypes.ERL_DOT && token.getTextRange().getEndOffset() >= f.expEnd) {
+        // the '.' that ends the form: the expansion left the form unfinished ("syntax error before: '.'"), and
+        // nothing of the file's own was wrong there (the main tree had no error); the last use before it did it
+        use = x.useBefore(f.expStart, at);
+      }
+      else if (kind == ErlangMacroExpander.SRC_VERBATIM && (type == ErlangTypes.ERL_CURLY_RIGHT || type == ErlangTypes.ERL_COMMA)) {
+        // '}' or ',' right after a bare map-entry macro whose expansion did not produce a map entry ('=>' / ':=')
+        use = bareMapEntryUseBefore(file, x, f.expStart, token);
+      }
+      else {
+        return null;
+      }
     }
     else {
       use = x.useSourceRange(at);
@@ -315,6 +326,9 @@ public final class ErlangMacroLayerExpansionErrors {
       for (ErlangParenthesizedExpression p : PsiTreeUtil.findChildrenOfType(e, ErlangParenthesizedExpression.class)) {
         if (p.getExpression() == null) candidates.add(p.getLastChild());
       }
+      for (ErlangMapEntry entry : PsiTreeUtil.findChildrenOfType(e, ErlangMapEntry.class)) {
+        if (ErlangAnnotator.isPredefinedBareMapEntry(entry)) candidates.add(ErlangAnnotator.nextCodeLeaf(entry));
+      }
       candidates.add(misplacedAssociation(e));
       for (PsiElement c : candidates) {
         // an error before the form is not its own: the copy keeps a broken -define as it is, and its parser may join
@@ -327,8 +341,23 @@ public final class ErlangMacroLayerExpansionErrors {
     return best;
   }
 
+  private static @Nullable TextRange bareMapEntryUseBefore(@NotNull ErlangFile file,
+                                                           @NotNull ErlangMacroExpander.Expansion x,
+                                                           int formExpStart,
+                                                           @NotNull PsiElement token) {
+    TextRange srcTok = x.toSource(token.getTextRange().getStartOffset(), token.getTextRange().getEndOffset());
+    if (srcTok == null) return null;
+    PsiElement srcLeaf = file.findElementAt(srcTok.getStartOffset());
+    PsiElement prev = srcLeaf == null ? null : PsiTreeUtil.prevVisibleLeaf(srcLeaf);
+    while (prev instanceof PsiComment) prev = PsiTreeUtil.prevVisibleLeaf(prev);
+    ErlangMapEntry entry = PsiTreeUtil.getParentOfType(prev, ErlangMapEntry.class);
+    if (entry == null || entry.getAssoc() != null || entry.getMatch() != null) return null;
+    TextRange use = x.useBefore(formExpStart, token.getTextRange().getStartOffset());
+    return use != null && entry.getTextRange().equals(use) ? use : null;
+  }
+
   private static @Nullable PsiElement tokenOf(@NotNull PsiErrorElement error) {
-    return error.getTextLength() > 0 ? firstVisibleLeaf(error) : PsiTreeUtil.nextVisibleLeaf(error);
+    return error.getTextLength() > 0 ? firstVisibleLeaf(error) : ErlangAnnotator.nextCodeLeaf(error);
   }
 
   private static @Nullable PsiElement firstVisibleLeaf(@NotNull PsiElement e) {
