@@ -366,8 +366,9 @@ public class ErlangExportFunctionFix extends LocalQuickFixAndIntentionActionOnPs
     var exports = new ArrayList<ErlangExport>(); // todo: move to erlang file
 
     for (ErlangAttribute attribute : file.getAttributes()) {
-      if (attribute.getExport() != null) {
-        exports.add(attribute.getExport());
+      var export = attribute.getExport();
+      if (export != null && export.getExportFunctions() != null) {
+        exports.add(export);
       }
     }
     return exports;
