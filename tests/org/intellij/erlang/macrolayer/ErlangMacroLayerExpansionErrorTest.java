@@ -414,6 +414,12 @@ public class ErlangMacroLayerExpansionErrorTest extends ErlangLightPlatformCodeI
     doTest("-module(main).\n-ifdef(NO_SUCH_FLAG).\nf() -> #{?MODULE}.\n-endif.\n");
   }
 
+  /** A header's including module may redefine a predefined macro, so headers are not flagged for bare predefined map entries. */
+  public void testPredefinedMacroAsMapEntryInHeader() {
+    myFixture.configureByText("m.hrl", "f() -> #{?MODULE}.\n");
+    myFixture.checkHighlighting(false, false, false);
+  }
+
   /** Intervening comments between a bare map-entry macro and '}' or ',' do not suppress the error. */
   public void testBareMapEntryMacroWithTrailingComment() {
     String err = "Map entry requires '=>' or ':='";
