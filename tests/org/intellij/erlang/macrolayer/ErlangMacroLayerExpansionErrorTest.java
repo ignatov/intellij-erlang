@@ -1,5 +1,7 @@
 package org.intellij.erlang.macrolayer;
 
+import com.intellij.codeInsight.daemon.impl.HighlightInfo;
+import com.intellij.lang.annotation.HighlightSeverity;
 import com.intellij.psi.PsiErrorElement;
 import com.intellij.psi.PsiFile;
 import com.intellij.psi.util.PsiTreeUtil;
@@ -347,6 +349,24 @@ public class ErlangMacroLayerExpansionErrorTest extends ErlangLightPlatformCodeI
   public void testMapAssociationInsideAMap() {
     assertEquals(List.of(), problems(HEAD + "-define(A, a => 1).\na() -> #{?A}.\n"));
     assertEquals(List.of(), problems(HEAD + "-define(A, a => 1).\na() -> X = #{}, X#{?A}.\n"));
+  }
+
+  /**
+   * #2245: a macro alone inside #{...} that does not expand to a map entry (k => v / k := v) is rejected by erlc
+   * ("syntax error before: '}'"), so the editor must report an error on it.
+   */
+  public void testMacroNotExpandingToMapEntry() {
+    String[] invalid = {
+      "-module(main).\n-export([f/0]).\n-define(K, k).\nf() -> #{?K}.\n",
+      "-module(main).\n-export([f/0]).\nf() -> #{?MODULE}.\n",
+    };
+    List<String> accepted = new ArrayList<>();
+    for (String text : invalid) {
+      myFixture.configureByText("main.erl", text);
+      List<HighlightInfo> errors = myFixture.doHighlighting(HighlightSeverity.ERROR);
+      if (errors.isEmpty()) accepted.add(text.trim());
+    }
+    assertEmpty("Expected syntax/expansion error for macro that does not expand to a map entry", accepted);
   }
 
   /** A variable after the body: erlc prints it without quotes. erlc: 4:16 syntax error before: V. */
