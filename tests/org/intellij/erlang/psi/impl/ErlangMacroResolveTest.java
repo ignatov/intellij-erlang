@@ -110,6 +110,63 @@ public class ErlangMacroResolveTest extends ErlangLightPlatformCodeInsightFixtur
     }
   }
 
+  public void testResolveAllWithoutAUseIfndefOfUndefinedPredefinedMacros() {
+    String branches = "-define(X, a).\n-else.\n-define(X, b).\n-endif.\n";
+    for (String macro : List.of("FUNCTION_NAME", "FUNCTION_ARITY", "BASE_MODULE", "BASE_MODULE_STRING")) {
+      assertEquals(macro, List.of("-define(X, a)."),
+                   resolveAllBare(module("-module(m).\n-ifndef(" + macro + ").\n" + branches), "X"));
+    }
+  }
+
+  public void testResolveAllWithoutAUseModuleAndBaseModuleTrackAttributes() {
+    String branches = "-define(X, a).\n-else.\n-define(X, b).\n-endif.\n";
+    for (String macro : List.of("MODULE", "MODULE_STRING")) {
+      assertEquals(macro + " before -module", List.of("-define(X, b)."),
+                   resolveAllBare(module("-ifdef(" + macro + ").\n" + branches + "-module(m).\n"), "X"));
+      assertEquals(macro + " after -module", List.of("-define(X, a)."),
+                   resolveAllBare(module("-module(m).\n-ifdef(" + macro + ").\n" + branches), "X"));
+      assertEquals(macro + " after conditional -module", List.of("-define(X, a).", "-define(X, b)."),
+                   resolveAllBare(module("-ifdef(FLAG).\n-module(m).\n-endif.\n-ifdef(" + macro + ").\n" + branches), "X"));
+    }
+    for (String macro : List.of("BASE_MODULE", "BASE_MODULE_STRING")) {
+      assertEquals(macro + " after -extends", List.of("-define(X, a)."),
+                   resolveAllBare(module("-module(m).\n-extends(base).\n-ifdef(" + macro + ").\n" + branches), "X"));
+      assertEquals(macro + " after -extends in ifndef", List.of("-define(X, b)."),
+                   resolveAllBare(module("-module(m).\n-extends(base).\n-ifndef(" + macro + ").\n" + branches), "X"));
+      assertEquals(macro + " after conditional -extends", List.of("-define(X, a).", "-define(X, b)."),
+                   resolveAllBare(module("-module(m).\n-ifdef(FLAG).\n-extends(base).\n-endif.\n-ifdef(" + macro + ").\n" + branches), "X"));
+    }
+  }
+
+  public void testResolveAllWithoutAUsePredefinedMacrosInHeader() {
+    String branches = "-define(X, a).\n-else.\n-define(X, b).\n-endif.\n";
+    for (String macro : List.of("MODULE", "MODULE_STRING", "BASE_MODULE", "BASE_MODULE_STRING")) {
+      ErlangFile h = (ErlangFile)myFixture.configureByText("h" + myCount++ + ".hrl", "-ifdef(" + macro + ").\n" + branches);
+      assertEquals(macro + " in header", List.of("-define(X, a).", "-define(X, b)."), resolveAllBare(h, "X"));
+    }
+    for (String macro : List.of("FUNCTION_NAME", "FUNCTION_ARITY")) {
+      ErlangFile h = (ErlangFile)myFixture.configureByText("h" + myCount++ + ".hrl", "-ifdef(" + macro + ").\n" + branches);
+      assertEquals(macro + " in header", List.of("-define(X, b)."), resolveAllBare(h, "X"));
+    }
+    ErlangFile h = (ErlangFile)myFixture.configureByText("h" + myCount++ + ".hrl", "-ifdef(MACHINE).\n" + branches);
+    assertEquals(List.of("-define(X, a)."), resolveAllBare(h, "X"));
+  }
+
+  public void testResolveAllWithoutAUseElifAfterDecidedPredefinedIfdef() {
+    String rest = "-define(X, a).\n-elif(?OTP_RELEASE >= 20).\n-define(X, b).\n-else.\n-define(X, c).\n-endif.\n";
+    assertEquals(List.of("-define(X, a)."), resolveAllBare(module("-module(m).\n-ifdef(MACHINE).\n" + rest), "X"));
+    assertEquals(List.of("-define(X, b).", "-define(X, c)."),
+                 resolveAllBare(module("-module(m).\n-ifdef(FUNCTION_NAME).\n" + rest), "X"));
+  }
+
+  public void testMacroReferenceResolvesToElseBranchOfUndefinedPredefinedIfdef() {
+    ErlangFile f = module("-module(m).\n-export([f/0]).\n-ifdef(FUNCTION_NAME).\n-define(X, a).\n-else.\n-define(X, b).\n-endif.\n" +
+                          "f() -> ?X.\n");
+    PsiElement ref = f.findReferenceAt(f.getText().indexOf("?X") + 1).resolve();
+    assertNotNull(ref);
+    assertEquals("-define(X, b).", ref.getText());
+  }
+
   /** The plugin does not evaluate -if and -elif conditions: every branch. */
   public void testResolveAllWithoutAUseIfAndElifBranches() {
     ErlangFile f = module("-module(m).\n-if(?OTP_RELEASE >= 99).\n-define(X, a).\n-elif(?OTP_RELEASE >= 20).\n-define(X, b).\n" +
