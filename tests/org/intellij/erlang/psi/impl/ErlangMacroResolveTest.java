@@ -81,6 +81,79 @@ public class ErlangMacroResolveTest extends ErlangLightPlatformCodeInsightFixtur
                  ErlangMacroResolve.argumentMismatch(use, "M"));
   }
 
+  /** Zero-argument call ?M() is also an argument mismatch when both M and M/1 are in scope; ?M and ?M(a) stay valid. */
+  public void testZeroArgCallIsMismatchWhenParameterlessAndOtherArityCoexist() {
+    ErlangFile f = module("-module(m).\n-export([f/0]).\n-define(M, none).\n-define(M(A), one).\n" +
+                          "f() -> {?M, ?M(a), ?M()}.\n");
+    PsiElement bare = leafAt(f, "{?|M,");
+    PsiElement one = leafAt(f, ", ?|M(a)");
+    PsiElement zero = leafAt(f, ", ?|M()");
+    assertEquals(List.of("-define(M, none)."), texts(ErlangMacroResolve.matching(f, "M", ErlangMacroResolve.NO_ARGUMENTS, bare)));
+    assertNull(ErlangMacroResolve.argumentMismatch(bare, "M"));
+    assertEquals(List.of("-define(M(A), one)."), texts(ErlangMacroResolve.matching(f, "M", 1, one)));
+    assertNull(ErlangMacroResolve.argumentMismatch(one, "M"));
+    assertEquals(List.of(), texts(ErlangMacroResolve.matching(f, "M", 0, zero)));
+    assertEquals("Argument mismatch for macro '?M': no definition takes 0 arguments",
+                 ErlangMacroResolve.argumentMismatch(zero, "M"));
+  }
+
+  /**
+   * When the other-arity definition is conditional, after the use, or ended by -undef (even conditional), erlc can
+   * compile ?M(a, b, c) using -define(M, g), so argumentMismatch reports no error.
+   */
+  public void testArgumentMismatchWithParameterlessAndConditionalOrUndefOtherArity() {
+    ErlangFile cond = module("-module(m).\n-export([f/0]).\n-ifdef(UNDEF_FLAG).\n-define(M(A), A).\n-endif.\n" +
+                             "-define(M, g).\nf() -> ?M(a, b, c).\n");
+    assertNull(ErlangMacroResolve.argumentMismatch(leafAt(cond, "?|M(a"), "M"));
+
+    ErlangFile undef = module("-module(m).\n-export([f/0]).\n-define(M(A), A).\n-undef(M).\n-define(M, g).\n" +
+                              "f() -> ?M(a, b, c).\n");
+    PsiElement undefUse = leafAt(undef, "?|M(a");
+    assertEquals(List.of("-define(M, g)."), texts(ErlangMacroResolve.matching(undef, "M", 3, undefUse)));
+    assertNull(ErlangMacroResolve.argumentMismatch(undefUse, "M"));
+
+    ErlangFile condUndef = module("-module(m).\n-export([f/0]).\n-define(M(A), A).\n-ifdef(FLAG).\n-undef(M).\n-endif.\n" +
+                                  "-define(M, g).\nf() -> ?M(a, b, c).\n");
+    assertNull(ErlangMacroResolve.argumentMismatch(leafAt(condUndef, "?|M(a"), "M"));
+
+    ErlangFile afterUse = module("-module(m).\n-export([f/0]).\n-define(M, g).\nf() -> ?M(a, b, c).\n-define(M(A), A).\n");
+    PsiElement afterUseLeaf = leafAt(afterUse, "?|M(a");
+    assertEquals(List.of("-define(M, g)."), texts(ErlangMacroResolve.matching(afterUse, "M", 3, afterUseLeaf)));
+    assertNull(ErlangMacroResolve.argumentMismatch(afterUseLeaf, "M"));
+
+    ErlangFile inDefineBody = module("-module(m).\n-export([f/0]).\n-define(M, g).\n-define(M(A), A).\n" +
+                                     "-define(USE, ?M(a, b, c)).\nf() -> ok.\n");
+    assertNull(ErlangMacroResolve.argumentMismatch(leafAt(inDefineBody, "?|M(a"), "M"));
+  }
+
+  /** An unconditional other-arity definition in an included header (including inside an include guard) causes a mismatch. */
+  public void testArgumentMismatchWithOtherArityFromHeader() {
+    ErlangFile f = moduleWithHeaders("-module(m).\n-export([f/0]).\n-include(\"h.hrl\").\n-define(M, none).\n" +
+                                     "f() -> ?M(a, b, c).\n",
+                                     "h.hrl", "-ifndef(H_HRL).\n-define(H_HRL, true).\n-define(M(A), one).\n-endif.\n");
+    assertEquals("Argument mismatch for macro '?M': no definition takes 3 arguments",
+                 ErlangMacroResolve.argumentMismatch(leafAt(f, "?|M(a"), "M"));
+
+    ErlangFile undefHeader = moduleWithHeaders("-module(m).\n-export([f/0]).\n-define(M(A), one).\n-include(\"u.hrl\").\n" +
+                                               "-define(M, none).\nf() -> ?M(a, b, c).\n",
+                                               "u.hrl", "-undef(M).\n");
+    assertNull(ErlangMacroResolve.argumentMismatch(leafAt(undefHeader, "?|M(a"), "M"));
+  }
+
+  /**
+   * With both -define(M, ?FEATURE_ENABLED(maps)) and -define(M(A), A) in scope, ?M(a, b, c) does not expand the
+   * parameterless M; when M is the sole definition, ?M(a, b, c) does expand it.
+   */
+  public void testFeatureMacroUndefinedExpandsParameterlessOnlyWhenSoleDefinition() {
+    ErlangFile mixed = module("-module(m).\n-export([f/0]).\n-undef(FEATURE_ENABLED).\n" +
+                              "-define(M, ?FEATURE_ENABLED(maps)).\n-define(M(A), A).\nf() -> ?M(a, b, c).\n");
+    assertFalse(ErlangMacroResolve.isFeatureMacroUndefined(leafAt(mixed, "?F|EATURE_ENABLED(maps"), "FEATURE_ENABLED"));
+
+    ErlangFile sole = module("-module(m).\n-export([f/0]).\n-undef(FEATURE_ENABLED).\n" +
+                             "-define(M, ?FEATURE_ENABLED(maps)).\nf() -> ?M(a, b, c).\n");
+    assertTrue(ErlangMacroResolve.isFeatureMacroUndefined(leafAt(sole, "?F|EATURE_ENABLED(maps"), "FEATURE_ENABLED"));
+  }
+
   public void testResolveAllWithoutAUseIfdefOfAMacroDefinedBefore() {
     ErlangFile f = module("-module(m).\n-define(TEST, 1).\n-ifdef(TEST).\n-define(X, a).\n-else.\n-define(X, b).\n-endif.\n");
     assertEquals(List.of("-define(X, a)."), resolveAllBare(f, "X"));

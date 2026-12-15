@@ -41,8 +41,8 @@ import java.util.function.Predicate;
 
 /**
  * The {@code -define} a macro use names, chosen by arity as {@code epp} does: the definition with as many
- * parameters as the use has arguments, else the one without a parameter list (epp then leaves the parentheses as a
- * call), else the first one found. Definitions of the file come before those of its headers.
+ * parameters as the use has arguments, else the one without a parameter list when no other arity is in scope (epp then
+ * leaves the parentheses as a call), else the first one found. Definitions of the file come before those of its headers.
  */
 public final class ErlangMacroResolve {
   /** The use has no argument list. */
@@ -67,9 +67,10 @@ public final class ErlangMacroResolve {
 
   /**
    * The definitions that epp may choose for a use with this many arguments, in every
-   * conditional branch: those with the same number of parameters, else those without a parameter list (epp then
-   * leaves the parentheses as a call); with an unclosed argument list, every definition. Empty when none fits (epp:
-   * argument mismatch). A use refers to each of them; a use of another arity refers to none of them.
+   * conditional branch: those with the same number of parameters, else those without a parameter list when no other
+   * arity is in scope (epp then leaves the parentheses as a call); with an unclosed argument list, every definition.
+   * Empty when none fits (epp: argument mismatch). A use refers to each of them; a use of another arity refers to none
+   * of them.
    */
   public static @NotNull List<ErlangMacrosDefinition> matching(@NotNull ErlangFile file, @NotNull String name, int arity) {
     return matching(file, name, arity, null);
@@ -77,14 +78,16 @@ public final class ErlangMacroResolve {
 
   /** {@link #matching} among the definitions in force at the use ({@link #candidatesAt}). */
   public static @NotNull List<ErlangMacrosDefinition> matching(@NotNull ErlangFile file, @NotNull String name, int arity, @Nullable PsiElement use) {
-    List<ErlangMacrosDefinition> candidates = candidatesAt(file, name, use);
+    return selectByArity(candidatesAt(file, name, use), arity);
+  }
+
+  private static @NotNull List<ErlangMacrosDefinition> selectByArity(@NotNull List<ErlangMacrosDefinition> candidates, int arity) {
     if (candidates.isEmpty() || arity == UNKNOWN) return candidates;
     List<ErlangMacrosDefinition> same = new ArrayList<>();
     for (ErlangMacrosDefinition d : candidates) if (arity(d) == arity) same.add(d);
     if (!same.isEmpty()) return same;
-    List<ErlangMacrosDefinition> none = new ArrayList<>();
-    for (ErlangMacrosDefinition d : candidates) if (arity(d) == NO_ARGUMENTS) none.add(d);
-    return none;
+    for (ErlangMacrosDefinition d : candidates) if (arity(d) != NO_ARGUMENTS) return List.of();
+    return candidates;
   }
 
   /**
@@ -557,9 +560,10 @@ public final class ErlangMacroResolve {
 
   /**
    * Epp's "argument mismatch for macro" at a use, or null: no definition takes as many arguments as the use has, and
-   * none takes no parameter list (then epp leaves the parentheses as a call). Only where it is certain: every include
-   * of the file resolves (no definition is out of sight), the use is in no conditional branch (it may be skipped),
-   * and no conditional tests the name (a build flag may give it).
+   * either none takes no parameter list or another definition with a parameter list is unconditionally in force at the
+   * use (epp uses a parameterless definition for a call with arguments only when it is the sole definition). Only where
+   * it is certain: every include of the file resolves (no definition is out of sight), the use is in no conditional
+   * branch (it may be skipped), and no conditional tests the name (a build flag may give it).
    */
   public static @Nullable String argumentMismatch(@NotNull PsiElement nameLeaf, @NotNull String name) {
     if (!(nameLeaf.getContainingFile() instanceof ErlangFile file) || !allIncludesResolve(file)) return null;
@@ -573,13 +577,103 @@ public final class ErlangMacroResolve {
     }
     List<ErlangMacrosDefinition> candidates = candidates(file, name);
     if (candidates.isEmpty()) return null;
+    boolean hasNone = false;
     for (ErlangMacrosDefinition d : candidates) {
       int a = arity(d);
-      if (a == arity || a == NO_ARGUMENTS) return null;
+      if (a == arity) return null;
+      if (a == NO_ARGUMENTS) hasNone = true;
     }
     if (isInConditional(nameLeaf) || isTestedByConditional(file, name)) return null;
+    if (hasNone && !hasUnconditionalOtherArityAt(file, name, nameLeaf)) return null;
     String uses = arity == NO_ARGUMENTS ? "no arguments" : arity == 1 ? "1 argument" : arity + " arguments";
     return "Argument mismatch for macro '?" + name + "': no definition takes " + uses;
+  }
+
+  /**
+   * At least one definition of {@code name} with a parameter list is unconditionally in force at {@code use} (outside
+   * {@code -define} bodies): defined before the use outside every conditional, with no {@code -undef} of {@code name}
+   * (conditional or not, in the file or an included header) after it before the use.
+   */
+  private static boolean hasUnconditionalOtherArityAt(@NotNull ErlangFile file, @NotNull String name, @NotNull PsiElement use) {
+    if (PsiTreeUtil.getParentOfType(use, ErlangMacrosDefinition.class) != null) return false;
+    int at = use.getTextRange().getStartOffset();
+    int depth = 0;
+    boolean sure = false;
+    Set<ErlangFile> visited = new HashSet<>();
+    visited.add(file);
+    for (PsiElement c = file.getFirstChild(); c != null && c.getTextRange().getStartOffset() < at; c = c.getNextSibling()) {
+      ProgressManager.checkCanceled();
+      if (c instanceof ErlangMacrosDefinition d) {
+        if (depth == 0 && name.equals(d.getName()) && arity(d) != NO_ARGUMENTS) sure = true;
+        continue;
+      }
+      ErlangInclude include = c instanceof ErlangInclude i ? i : PsiTreeUtil.getChildOfType(c, ErlangInclude.class);
+      ErlangIncludeLib includeLib = c instanceof ErlangIncludeLib i ? i : PsiTreeUtil.getChildOfType(c, ErlangIncludeLib.class);
+      if (include != null || includeLib != null) {
+        List<ErlangFile> headers = include != null ? ErlangPsiImplUtil.getDirectlyIncludedFiles(include, file)
+                                                   : ErlangPsiImplUtil.getDirectlyIncludedFiles(includeLib, file);
+        for (ErlangFile h : headers) {
+          Set<ErlangFile> undefSeen = new HashSet<>();
+          undefSeen.add(file);
+          if (undefines(h, name, undefSeen)) sure = false;
+          if (depth == 0 && surelyDefinesOtherArity(file, h, name, visited)) sure = true;
+        }
+        continue;
+      }
+      if (!(c instanceof ErlangAttribute attribute)) continue;
+      ErlangAtomAttribute atom = attribute.getAtomAttribute();
+      String a = attribute.getIfAtomAttribute() != null ? "if" : atom != null ? atom.getName() : null;
+      if ("if".equals(a) || "ifdef".equals(a) || "ifndef".equals(a)) depth++;
+      else if ("endif".equals(a)) depth = Math.max(0, depth - 1);
+      else if ("undef".equals(a) && isUndefOf(atom, name)) sure = false;
+    }
+    return sure;
+  }
+
+  /**
+   * The header, or a header it includes, unconditionally defines {@code name} with a parameter list (outside every
+   * conditional of the include chain, with an include guard's taken branch counting as outside) with no {@code -undef}
+   * of {@code name} after it.
+   */
+  private static boolean surelyDefinesOtherArity(@NotNull ErlangFile module, @NotNull ErlangFile file, @NotNull String name,
+                                                 @NotNull Set<ErlangFile> seen) {
+    if (!seen.add(file)) return false;
+    ErlangAttribute guard = takenIncludeGuard(module, file);
+    boolean inGuard = false, sure = false;
+    int depth = 0;
+    for (PsiElement c = file.getFirstChild(); c != null; c = c.getNextSibling()) {
+      ProgressManager.checkCanceled();
+      int open = inGuard ? depth - 1 : depth;
+      if (c instanceof ErlangMacrosDefinition d) {
+        if (open == 0 && name.equals(d.getName()) && arity(d) != NO_ARGUMENTS) sure = true;
+        continue;
+      }
+      ErlangInclude include = c instanceof ErlangInclude i ? i : PsiTreeUtil.getChildOfType(c, ErlangInclude.class);
+      ErlangIncludeLib includeLib = c instanceof ErlangIncludeLib i ? i : PsiTreeUtil.getChildOfType(c, ErlangIncludeLib.class);
+      if (include != null || includeLib != null) {
+        List<ErlangFile> headers = include != null ? ErlangPsiImplUtil.getDirectlyIncludedFiles(include, file)
+                                                   : ErlangPsiImplUtil.getDirectlyIncludedFiles(includeLib, file);
+        for (ErlangFile h : headers) {
+          Set<ErlangFile> undefSeen = new HashSet<>();
+          undefSeen.add(file);
+          if (undefines(h, name, undefSeen)) sure = false;
+          if (open == 0 && surelyDefinesOtherArity(module, h, name, seen)) sure = true;
+        }
+        continue;
+      }
+      if (!(c instanceof ErlangAttribute attribute)) continue;
+      ErlangAtomAttribute atom = attribute.getAtomAttribute();
+      String a = attribute.getIfAtomAttribute() != null ? "if" : atom != null ? atom.getName() : null;
+      if (c == guard) inGuard = true;
+      if (inGuard && depth == 1 && (attribute.getElseAtomAttribute() != null || "elif".equals(a))) inGuard = false;
+      if ("if".equals(a) || "ifdef".equals(a) || "ifndef".equals(a)) depth++;
+      else if ("endif".equals(a)) {
+        depth = Math.max(0, depth - 1);
+        if (depth == 0) inGuard = false;
+      }
+      else if ("undef".equals(a) && isUndefOf(atom, name)) sure = false;
+    }
+    return sure;
   }
 
   /**
@@ -702,12 +796,7 @@ public final class ErlangMacroResolve {
     if (n == null) return false;
     int arity = arityAfter(ErlangPsiImplUtil.getNameIdentifier(n));
     if (arity == UNKNOWN) return false;
-    List<ErlangMacrosDefinition> same = new ArrayList<>(), none = new ArrayList<>();
-    for (ErlangMacrosDefinition d : inForceAt(file, StringUtil.unquoteString(n.getText(), '\''), at)) {
-      if (arity(d) == arity) same.add(d);
-      else if (arity(d) == NO_ARGUMENTS) none.add(d);
-    }
-    List<ErlangMacrosDefinition> selected = same.isEmpty() ? none : same;
+    List<ErlangMacrosDefinition> selected = selectByArity(inForceAt(file, StringUtil.unquoteString(n.getText(), '\''), at), arity);
     if (selected.size() != 1) return false;
     ErlangMacrosDefinition d = selected.get(0);
     if (d == target) return true;
