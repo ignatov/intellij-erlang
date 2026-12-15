@@ -102,6 +102,14 @@ public class ErlangMacroResolveTest extends ErlangLightPlatformCodeInsightFixtur
     assertEquals(List.of("-define(X, a)."), resolveAllBare(module("-module(m).\n-ifdef(MODULE).\n" + branches), "X"));
   }
 
+  public void testResolveAllWithoutAUseIfdefOfUndefinedPredefinedMacros() {
+    String branches = "-define(X, a).\n-else.\n-define(X, b).\n-endif.\n";
+    for (String macro : List.of("FUNCTION_NAME", "FUNCTION_ARITY", "BASE_MODULE", "BASE_MODULE_STRING")) {
+      assertEquals(macro, List.of("-define(X, b)."),
+                   resolveAllBare(module("-module(m).\n-ifdef(" + macro + ").\n" + branches), "X"));
+    }
+  }
+
   /** The plugin does not evaluate -if and -elif conditions: every branch. */
   public void testResolveAllWithoutAUseIfAndElifBranches() {
     ErlangFile f = module("-module(m).\n-if(?OTP_RELEASE >= 99).\n-define(X, a).\n-elif(?OTP_RELEASE >= 20).\n-define(X, b).\n" +
