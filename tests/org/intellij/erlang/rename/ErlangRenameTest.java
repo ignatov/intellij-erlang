@@ -244,6 +244,48 @@ public class ErlangRenameTest extends ErlangLightPlatformCodeInsightFixtureTestC
   public void testQuotedMacro()       { doTest("bar"); }
   public void testUnderscoreMacro()   { doTest("Foo"); }
   public void testMacrosInAttrs()     { doTest("BAR"); }
+
+  // issue 2263: erlc accepts -define('a\'b', 1).
+  public void testMacroToNameWithSingleQuote() {
+    myFixture.configureByText("a.erl", "-module(a).\n-export([f/0]).\n-define(FO<caret>O, 1).\nf() -> ?FOO.\n");
+    myFixture.renameElementAtCaret("a'b");
+    myFixture.checkResult("-module(a).\n-export([f/0]).\n-define('a\\'b', 1).\nf() -> ?'a\\'b'.\n");
+  }
+
+  // issue 2263: erlc accepts -define('\\', 2).
+  public void testMacroToNameWithBackslash() {
+    myFixture.configureByText("a.erl", "-module(a).\n-export([f/0]).\n-define(FO<caret>O, 2).\nf() -> ?FOO.\n");
+    myFixture.renameElementAtCaret("\\");
+    myFixture.checkResult("-module(a).\n-export([f/0]).\n-define('\\\\', 2).\nf() -> ?'\\\\'.\n");
+  }
+
+  public void testMacroWithDirectivesAndBareUseToQuotedEscapedName() {
+    myFixture.configureByText("a.erl",
+                              "-module(a).\n-export([f/0, foo/0]).\n" +
+                              "-define(P<caret>AR, ()).\n" +
+                              "-ifdef(PAR).\n" +
+                              "f() -> foo?PAR.\n" +
+                              "-undef(PAR).\n" +
+                              "-endif.\n" +
+                              "foo() -> ok.\n");
+    myFixture.renameElementAtCaret("a'\\b");
+    myFixture.checkResult("-module(a).\n-export([f/0, foo/0]).\n" +
+                          "-define('a\\'\\\\b', ()).\n" +
+                          "-ifdef('a\\'\\\\b').\n" +
+                          "f() -> foo?'a\\'\\\\b'.\n" +
+                          "-undef('a\\'\\\\b').\n" +
+                          "-endif.\n" +
+                          "foo() -> ok.\n");
+  }
+
+  public void testMacroRenameAlreadyQuotedEscapedAndBack() {
+    myFixture.configureByText("a.erl", "-module(a).\n-export([f/0]).\n-define(FOO, 1).\nf() -> ?FO<caret>O.\n");
+    myFixture.renameElementAtCaret("'a\\'b'");
+    myFixture.checkResult("-module(a).\n-export([f/0]).\n-define('a\\'b', 1).\nf() -> ?'a\\'b'.\n");
+    assertNotNull(myFixture.getReferenceAtCaretPositionWithAssertion().resolve());
+    myFixture.renameElementAtCaret("BAR");
+    myFixture.checkResult("-module(a).\n-export([f/0]).\n-define(BAR, 1).\nf() -> ?BAR.\n");
+  }
   
   public void testMultiTarget()       { doTest("Bar"); }
   public void testMultiTargetMacro()  { doTest("BAR"); }

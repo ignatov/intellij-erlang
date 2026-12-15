@@ -1086,7 +1086,8 @@ public final class ErlangMacroResolve {
    * null when no macro can have that name.
    */
   public static @Nullable PsiElement nameElement(@NotNull Project project, @NotNull String name) {
-    for (String text : new String[]{name, '\'' + name + '\''}) {
+    String[] candidates = name.indexOf('\r') >= 0 ? new String[]{quoteMacroName(name)} : new String[]{name, quoteMacroName(name)};
+    for (String text : candidates) {
       try {
         if (ErlangElementFactory.createMacrosFromText(project, text) instanceof ErlangMacrosName m && m.getText().equals(text)) {
           if (m.getVar() != null) return m.getVar();
@@ -1097,6 +1098,23 @@ public final class ErlangMacroResolve {
       }
     }
     return null;
+  }
+
+  private static @NotNull String quoteMacroName(@NotNull String name) {
+    StringBuilder sb = new StringBuilder(name.length() + 2);
+    sb.append('\'');
+    for (int i = 0; i < name.length(); i++) {
+      char c = name.charAt(i);
+      switch (c) {
+        case '\\' -> sb.append("\\\\");
+        case '\'' -> sb.append("\\'");
+        case '\n' -> sb.append("\\n");
+        case '\r' -> sb.append("\\r");
+        default -> sb.append(c);
+      }
+    }
+    sb.append('\'');
+    return sb.toString();
   }
 
   /**

@@ -161,6 +161,17 @@ public class ErlangPsiImplUtilTest extends ErlangLightPlatformCodeInsightFixture
     myFixture.checkResult("-define('1abc', 1).\n");
   }
 
+  public void testMacroSetNameEscapesSpecialChars() {
+    myFixture.configureByText("a.erl", "-define(FO<caret>O, 1).\n");
+    ErlangMacrosDefinition macro = getElementAtCaret(ErlangMacrosDefinition.class);
+    WriteCommandAction.runWriteCommandAction(getProject(), () -> { macro.setName("'"); });
+    myFixture.checkResult("-define('\\'', 1).\n");
+    WriteCommandAction.runWriteCommandAction(getProject(), () -> { macro.setName("\\"); });
+    myFixture.checkResult("-define('\\\\', 1).\n");
+    WriteCommandAction.runWriteCommandAction(getProject(), () -> { macro.setName("a\nb\rc"); });
+    myFixture.checkResult("-define('a\\nb\\rc', 1).\n");
+  }
+
   public void testFunctionPresentation() {
     myFixture.configureByText("a.erl", "'my f<caret>un'(A, B) -> {A, B}.");
     ErlangFunction function = getElementAtCaret(ErlangFunction.class);
