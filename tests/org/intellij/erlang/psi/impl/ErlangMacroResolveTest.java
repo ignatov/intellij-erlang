@@ -2,6 +2,9 @@ package org.intellij.erlang.psi.impl;
 
 import com.intellij.psi.PsiElement;
 import com.intellij.psi.PsiFile;
+import com.intellij.psi.PsiPolyVariantReference;
+import com.intellij.psi.PsiReference;
+import com.intellij.psi.ResolveResult;
 import com.intellij.psi.util.PsiTreeUtil;
 import org.intellij.erlang.ErlangTypes;
 import org.intellij.erlang.psi.ErlangAttribute;
@@ -83,6 +86,25 @@ public class ErlangMacroResolveTest extends ErlangLightPlatformCodeInsightFixtur
   public void testResolveAllWithoutAUseIfdefOfAMacroTheFileDoesNotDefine() {
     ErlangFile f = module("-module(m).\n-ifdef(TEST).\n-define(X, a).\n-else.\n-define(X, b).\n-endif.\n");
     assertEquals(List.of("-define(X, a).", "-define(X, b)."), resolveAllBare(f, "X"));
+  }
+
+  /**
+   * Issue #2262: a header included in an unknown -ifdef branch must not count as active and hide the -else branch's
+   * definition (erlc -P gives b without -DTEST and a with -DTEST, so go to declaration must offer both).
+   */
+  public void testHeaderIncludedInUnknownIfdefDoesNotHideElseDefinition() {
+    ErlangFile f = moduleWithHeaders("-module(m).\n-export([f/0]).\n-ifdef(TEST).\n-include(\"h.hrl\").\n-else.\n-define(X, b).\n-endif.\nf() -> ?X.\n",
+                                     "h.hrl", "-define(X, a).\n");
+    PsiElement use = leafAt(f, "?|X.");
+    assertEquals(List.of("-define(X, a).", "-define(X, b)."),
+                 texts(ErlangMacroResolve.resolveAll(f, "X", ErlangMacroResolve.NO_ARGUMENTS, use)));
+    PsiReference ref = f.findReferenceAt(use.getTextRange().getStartOffset());
+    assertInstanceOf(ref, PsiPolyVariantReference.class);
+    List<String> targets = new ArrayList<>();
+    for (ResolveResult rr : ((PsiPolyVariantReference)ref).multiResolve(false)) {
+      if (rr.getElement() != null) targets.add(rr.getElement().getText());
+    }
+    assertEquals(List.of("-define(X, a).", "-define(X, b)."), targets);
   }
 
   /** After -undef(T), -ifdef(T) is no longer known to be taken; the definition outside every branch is the one. */
