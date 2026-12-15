@@ -1838,27 +1838,8 @@ public class ErlangPsiImplUtil {
 
   @NotNull
   private static PsiElement createMacroNameReplacement(@NotNull Project project, @NotNull String newName) {
-    ErlangMacrosName macroName = null;
-    try {
-      macroName = (ErlangMacrosName) ErlangElementFactory.createMacrosFromText(project, newName);
-    } catch (Exception ignore) {
-    }
-    // a name that needs quotes parses as its first part ("p q" as p): quote it
-    if (macroName != null && !macroName.getText().equals(newName)) macroName = null;
-    if (macroName == null) {
-      try {
-        macroName = (ErlangMacrosName) ErlangElementFactory.createMacrosFromText(project, '\'' + newName + '\'');
-      } catch (Exception ignore) {
-      }
-    }
-    if (macroName != null) {
-      if (macroName.getAtom() != null) {
-        return macroName.getAtom();
-      }
-      else if (macroName.getVar() != null) {
-        return macroName.getVar();
-      }
-    }
+    PsiElement replacement = ErlangMacroResolve.nameElement(project, newName);
+    if (replacement != null) return replacement;
     throw new AssertionError("Cannot create macro name replacement");
   }
 
