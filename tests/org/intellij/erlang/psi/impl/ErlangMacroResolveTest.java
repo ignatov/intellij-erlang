@@ -225,6 +225,11 @@ public class ErlangMacroResolveTest extends ErlangLightPlatformCodeInsightFixtur
     assertNull(ErlangMacroResolve.nameToken(getProject(), "-"));
   }
 
+  public void testNameTokenRejectsNameWithTrailingTokens() {
+    assertNull(ErlangMacroResolve.nameToken(getProject(), "a b"));
+    assertNull(ErlangMacroResolve.nameToken(getProject(), "Foo bar"));
+  }
+
   /** A bare use foo?'p q' is renamed with its quotes: erlc compiles both texts. */
   public void testRenameOfAQuotedBareUse() {
     module("-module(m).\n-export([f/0, foo/0]).\n-define('p q', ()).\nf() -> foo?'p q'.\nfoo() -> ok.\n");
