@@ -23,11 +23,13 @@ import com.intellij.ide.util.projectWizard.ModuleWizardStep;
 import com.intellij.ide.util.projectWizard.WizardContext;
 import com.intellij.openapi.application.ApplicationManager;
 import com.intellij.openapi.application.ex.ApplicationInfoEx;
+import com.intellij.openapi.components.ComponentManagerEx;
 import com.intellij.openapi.components.PathMacroManager;
 import com.intellij.openapi.module.ModifiableModuleModel;
 import com.intellij.openapi.module.Module;
 import com.intellij.openapi.module.ModuleManager;
 import com.intellij.openapi.project.Project;
+import com.intellij.openapi.project.ProjectManager;
 import com.intellij.openapi.projectRoots.JavaSdk;
 import com.intellij.openapi.projectRoots.ProjectJdkTable;
 import com.intellij.openapi.projectRoots.Sdk;
@@ -48,6 +50,8 @@ import com.intellij.testFramework.IdeaTestUtil;
 import com.intellij.testFramework.IndexingTestUtil;
 import com.intellij.testFramework.PlatformTestUtil;
 import com.intellij.util.containers.ContainerUtil;
+import kotlinx.coroutines.Job;
+import kotlinx.coroutines.JobKt;
 import org.intellij.erlang.configuration.ErlangCompilerSettings;
 import org.intellij.erlang.console.ErlangConsoleUtil;
 import org.intellij.erlang.facet.ErlangFacet;
@@ -94,14 +98,32 @@ public class RebarProjectImportBuilderTest extends ProjectWizardTestCase {
 
   @Override
   public void tearDown() throws Exception {
-    ApplicationManager.getApplication().runWriteAction(() -> {
-      ProjectJdkTable table = ProjectJdkTable.getInstance();
-      List<Sdk> sdksOfType = table.getSdksOfType(ErlangSdkType.getInstance());
-      for (Sdk sdk : sdksOfType) {
-        table.removeJdk(sdk);
-      }
-    });
-    super.tearDown();
+    try {
+      closeImportedProjects();
+    }
+    finally {
+      ApplicationManager.getApplication().runWriteAction(() -> {
+        ProjectJdkTable table = ProjectJdkTable.getInstance();
+        List<Sdk> sdksOfType = table.getSdksOfType(ErlangSdkType.getInstance());
+        for (Sdk sdk : sdksOfType) {
+          table.removeJdk(sdk);
+        }
+      });
+      super.tearDown();
+    }
+  }
+
+  // Services of a project opened by the import, such as the debugger frontend, register editor listeners
+  // that are removed only when the project's coroutine scope completes, some time after the project is closed.
+  // HeavyPlatformTestCase checks for leaked editor listeners without waiting for that, so wait for it here.
+  private void closeImportedProjects() {
+    for (Project project : ProjectManager.getInstance().getOpenProjects()) {
+      if (project == getProject()) continue;
+      Job projectJob = JobKt.getJob(((ComponentManagerEx)project).getCoroutineScope().getCoroutineContext());
+      PlatformTestUtil.forceCloseProjectWithoutSaving(project);
+      PlatformTestUtil.waitWithEventsDispatching("The coroutines of the closed project " + project.getName() + " did not finish",
+                                                 projectJob::isCompleted, 60);
+    }
   }
 
   public void testFromEbinAppFile() throws Exception { doTest(null); }
