@@ -244,6 +244,20 @@ public class ErlangRenameTest extends ErlangLightPlatformCodeInsightFixtureTestC
   public void testQuotedMacro()       { doTest("bar"); }
   public void testUnderscoreMacro()   { doTest("Foo"); }
   public void testMacrosInAttrs()     { doTest("BAR"); }
+
+  // issue 2263: erlc accepts -define('a\'b', 1).
+  public void testMacroToNameWithSingleQuote() {
+    myFixture.configureByText("a.erl", "-module(a).\n-export([f/0]).\n-define(FO<caret>O, 1).\nf() -> ?FOO.\n");
+    myFixture.renameElementAtCaret("a'b");
+    myFixture.checkResult("-module(a).\n-export([f/0]).\n-define('a\\'b', 1).\nf() -> ?'a\\'b'.\n");
+  }
+
+  // issue 2263: erlc accepts -define('\\', 2).
+  public void testMacroToNameWithBackslash() {
+    myFixture.configureByText("a.erl", "-module(a).\n-export([f/0]).\n-define(FO<caret>O, 2).\nf() -> ?FOO.\n");
+    myFixture.renameElementAtCaret("\\");
+    myFixture.checkResult("-module(a).\n-export([f/0]).\n-define('\\\\', 2).\nf() -> ?'\\\\'.\n");
+  }
   
   public void testMultiTarget()       { doTest("Bar"); }
   public void testMultiTargetMacro()  { doTest("BAR"); }
