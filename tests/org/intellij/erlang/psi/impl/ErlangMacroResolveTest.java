@@ -196,6 +196,36 @@ public class ErlangMacroResolveTest extends ErlangLightPlatformCodeInsightFixtur
     assertEquals(List.of("-define(X, b)."), resolveAllBare(before, "X"));
   }
 
+  public void testResolveAllExcludesDefinitionsFromInactiveInclude() {
+    ErlangFile f = moduleWithHeaders(
+      "-module(m).\n-ifndef(MACHINE).\n-include(\"skip.hrl\").\n-endif.\n" +
+      "-ifdef(FLAG).\n-define(X, a).\n-else.\n-define(X, b).\n-endif.\n",
+      "skip.hrl", "-ifndef(MACHINE).\n-define(X, wrong).\n-endif.\n");
+    assertEquals(List.of("-define(X, a).", "-define(X, b)."), resolveAllBare(f, "X"));
+  }
+
+  public void testResolveAllWithRepeatedGuardedIncludeChainIsBounded() {
+    int depth = 7, fanout = 10;
+    String[] headers = new String[depth * 2];
+    for (int i = 0; i < depth; i++) {
+      StringBuilder sb = new StringBuilder("-ifndef(H").append(i).append(").\n-define(H").append(i).append(", true).\n");
+      if (i + 1 < depth) {
+        for (int j = 0; j < fanout; j++) sb.append("-include(\"h").append(i + 1).append(".hrl\").\n");
+      }
+      else {
+        sb.append("-ifdef(MODULE).\n-define(X, a).\n-else.\n-define(X, b).\n-endif.\n");
+      }
+      sb.append("-endif.\n");
+      headers[i * 2] = "h" + i + ".hrl";
+      headers[i * 2 + 1] = sb.toString();
+    }
+    ErlangFile f = moduleWithHeaders("-module(m).\n-include(\"h0.hrl\").\n", headers);
+    long start = System.nanoTime();
+    assertEquals(List.of("-define(X, a)."), resolveAllBare(f, "X"));
+    long elapsedMs = (System.nanoTime() - start) / 1_000_000L;
+    assertTrue("Expected bounded include traversal, took " + elapsedMs + "ms", elapsedMs < 2000);
+  }
+
   /** The plugin does not evaluate -if and -elif conditions: every branch. */
   public void testResolveAllWithoutAUseIfAndElifBranches() {
     ErlangFile f = module("-module(m).\n-if(?OTP_RELEASE >= 99).\n-define(X, a).\n-elif(?OTP_RELEASE >= 20).\n-define(X, b).\n" +
