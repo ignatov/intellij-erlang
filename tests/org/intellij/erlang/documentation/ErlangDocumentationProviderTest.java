@@ -1561,6 +1561,19 @@ public class ErlangDocumentationProviderTest extends ErlangLightPlatformCodeInsi
     assertNull(myErlangDocProvider.getQuickNavigateInfo(element, null));
   }
 
+  public void testFunctionDocKeepsAngleBracketsOfSpec() {
+    doTestGenerateDoc("<pre><b>Specification:</b><br/> run(&#39;&lt;html&gt;&#39;) -&gt; ok<br/><br/></pre>",
+                      """
+                        -module(m).
+                        -export([run/1, demo/0]).
+
+                        -spec run('<html>') -> ok.
+                        run('<html>') -> ok.
+
+                        demo() -> r<caret>un('<html>').
+                        """);
+  }
+
   public void testFunctionDocKeepsAngleBracketsOfComment() {
     PsiElement element = resolveElementAtCaret("""
                                                  -module(frame).
