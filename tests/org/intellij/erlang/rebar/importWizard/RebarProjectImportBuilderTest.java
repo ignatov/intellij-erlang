@@ -35,9 +35,11 @@ import com.intellij.openapi.roots.*;
 import com.intellij.openapi.roots.ui.configuration.ModulesProvider;
 import com.intellij.openapi.ui.Messages;
 import com.intellij.openapi.ui.TestDialogManager;
+import com.intellij.openapi.ui.TextFieldWithBrowseButton;
 import com.intellij.openapi.util.JDOMUtil;
 import com.intellij.openapi.util.SystemInfo;
 import com.intellij.openapi.util.io.FileUtil;
+import com.intellij.openapi.util.text.StringUtil;
 import com.intellij.openapi.vfs.LocalFileOperationsHandler;
 import com.intellij.openapi.vfs.LocalFileSystem;
 import com.intellij.openapi.vfs.VfsUtil;
@@ -48,6 +50,7 @@ import com.intellij.testFramework.IdeaTestUtil;
 import com.intellij.testFramework.IndexingTestUtil;
 import com.intellij.testFramework.PlatformTestUtil;
 import com.intellij.util.containers.ContainerUtil;
+import com.intellij.util.ui.UIUtil;
 import org.intellij.erlang.configuration.ErlangCompilerSettings;
 import org.intellij.erlang.console.ErlangConsoleUtil;
 import org.intellij.erlang.facet.ErlangFacet;
@@ -67,6 +70,7 @@ import org.jetbrains.annotations.Nullable;
 import org.jetbrains.jps.model.java.JavaSourceRootType;
 import org.jetbrains.jps.model.module.JpsModuleSourceRootType;
 
+import javax.swing.*;
 import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -173,7 +177,8 @@ public class RebarProjectImportBuilderTest extends ProjectWizardTestCase {
 
   public void testRebar3AppCodePath() throws Exception {
     String projectPath = getProject().getBasePath();
-    Module module = importProjectFrom(projectPath + "/test/", null, new RebarProjectImportProvider());
+    String rebarPath = createRebarInProjectRoot();
+    Module module = importProjectFrom(projectPath + "/test/", step -> setRebarPathInWizardStep(step, rebarPath), new RebarProjectImportProvider());
     String appRoot = ModuleRootManager.getInstance(module).getContentRoots()[0].getPath();
     // What `rebar3 compile` writes for the app, as the build or the debug session does after the import.
     File rebar3Ebin = new File(appRoot, "_build/default/lib/myapp/ebin");
@@ -246,7 +251,8 @@ public class RebarProjectImportBuilderTest extends ProjectWizardTestCase {
   private Module importRebar3App() throws Exception {
     String projectPath = getProject().getBasePath();
     FileUtil.copyDir(new File(TEST_DATA_IMPORT, "rebar3AppCodePath"), new File(projectPath));
-    return importProjectFrom(projectPath + "/test/", null, new RebarProjectImportProvider());
+    String rebarPath = createRebarInProjectRoot();
+    return importProjectFrom(projectPath + "/test/", step -> setRebarPathInWizardStep(step, rebarPath), new RebarProjectImportProvider());
   }
 
   @NotNull
@@ -324,6 +330,75 @@ public class RebarProjectImportBuilderTest extends ProjectWizardTestCase {
       }
     };
     assertEquals("modules: [demo at test], rebar path: '', compile with rebar: false", doQuickImport(processor));
+  }
+
+  // #2265: importing a Rebar project with an empty rebar path must not turn on "Compile project with rebar".
+  public void testImportWithoutRebarPathDoesNotEnableRebarCompiler() throws Exception {
+    VirtualFile projectRoot = copyBuilderFixture("builderApps");
+    Module firstModule = importProjectFrom(projectRoot.getPath(), step -> setRebarPathInWizardStep(step, ""), new RebarProjectImportProvider());
+    Project createdProject = firstModule.getProject();
+    assertEquals("", RebarSettings.getInstance(createdProject).getRebarPath());
+    assertFalse("Rebar compiler must not be enabled when rebar path is empty.",
+                ErlangCompilerSettings.getInstance(createdProject).isUseRebarCompilerEnabled());
+  }
+
+  public void testImportWithBlankRebarPathDoesNotEnableRebarCompiler() throws Exception {
+    VirtualFile projectRoot = copyBuilderFixture("builderApps");
+    Module firstModule = importProjectFrom(projectRoot.getPath(), step -> setRebarPathInWizardStep(step, "   "), new RebarProjectImportProvider());
+    Project createdProject = firstModule.getProject();
+    assertFalse("Rebar compiler must not be enabled when rebar path is blank.",
+                ErlangCompilerSettings.getInstance(createdProject).isUseRebarCompilerEnabled());
+  }
+
+  public void testImportWithRebarPathEnablesRebarCompiler() throws Exception {
+    VirtualFile projectRoot = copyBuilderFixture("builderApps");
+    String rebarPath = createRebarInProjectRoot();
+    Module firstModule = importProjectFrom(projectRoot.getPath(), step -> setRebarPathInWizardStep(step, rebarPath), new RebarProjectImportProvider());
+    Project createdProject = firstModule.getProject();
+    assertEquals(rebarPath, RebarSettings.getInstance(createdProject).getRebarPath());
+    assertTrue("Rebar compiler should be enabled when rebar path is set.",
+               ErlangCompilerSettings.getInstance(createdProject).isUseRebarCompilerEnabled());
+  }
+
+  public void testImportModuleIntoExistingProjectKeepsRebarCompilerSetting() throws Exception {
+    VirtualFile projectRoot = copyBuilderFixture("builderApps");
+    Project project = getProject();
+    ErlangCompilerSettings compilerSettings = ErlangCompilerSettings.getInstance(project);
+    boolean oldUseRebar = compilerSettings.isUseRebarCompilerEnabled();
+    String oldRebarPath = RebarSettings.getInstance(project).getRebarPath();
+    try {
+      compilerSettings.setUseRebarCompilerEnabled(false);
+      RebarProjectImportBuilder builder = new RebarProjectImportBuilder();
+      builder.setIsImportingProject(false);
+      builder.setRebarPath(createRebarInProjectRoot());
+      assertTrue(builder.setProjectRoot(projectRoot));
+      builder.commit(project, null, ModulesProvider.EMPTY_MODULES_PROVIDER);
+      assertFalse("Importing a module into an existing project must not enable rebar compiler.",
+                  compilerSettings.isUseRebarCompilerEnabled());
+
+      compilerSettings.setUseRebarCompilerEnabled(true);
+      RebarProjectImportBuilder secondBuilder = new RebarProjectImportBuilder();
+      secondBuilder.setIsImportingProject(false);
+      secondBuilder.setRebarPath("");
+      assertTrue(secondBuilder.setProjectRoot(projectRoot));
+      secondBuilder.commit(project, null, ModulesProvider.EMPTY_MODULES_PROVIDER);
+      assertTrue("Importing a module into an existing project must not disable rebar compiler.",
+                 compilerSettings.isUseRebarCompilerEnabled());
+    }
+    finally {
+      compilerSettings.setUseRebarCompilerEnabled(oldUseRebar);
+      RebarSettings.getInstance(project).setRebarPath(oldRebarPath);
+    }
+  }
+
+  private static void setRebarPathInWizardStep(@NotNull Object step, @NotNull String rebarPath) {
+    if (step instanceof RebarProjectRootStep rootStep) {
+      for (JLabel label : UIUtil.findComponentsOfType(rootStep.getComponent(), JLabel.class)) {
+        if ("Path:".equals(label.getText()) && label.getLabelFor() instanceof TextFieldWithBrowseButton field) {
+          field.setText(rebarPath);
+        }
+      }
+    }
   }
 
   public void testBuilderPresentation() {
@@ -696,7 +771,9 @@ public class RebarProjectImportBuilderTest extends ProjectWizardTestCase {
   private static void validateProject(@NotNull Project project) {
     ErlangCompilerSettings compilerSettings = ErlangCompilerSettings.getInstance(project);
     assertNotNull("Erlang compiler settings are not created.", compilerSettings);
-    assertTrue("Rebar compiler is not set as default compiler.", compilerSettings.isUseRebarCompilerEnabled());
+    assertEquals("Rebar compiler setting should match whether rebar path is set.",
+                 !StringUtil.isEmptyOrSpaces(RebarSettings.getInstance(project).getRebarPath()),
+                 compilerSettings.isUseRebarCompilerEnabled());
     assertFalse("Clear output directory flag was not unset.", CompilerWorkspaceConfiguration.getInstance(project).CLEAR_OUTPUT_DIRECTORY);
   }
 

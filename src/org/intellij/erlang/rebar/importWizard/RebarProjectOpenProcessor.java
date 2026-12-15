@@ -46,7 +46,7 @@ public class RebarProjectOpenProcessor extends ProjectOpenProcessorBase<RebarPro
       () -> findRebarPath(projectRoot), "Detecting Rebar", false, wizardContext.getProject());
     RebarProjectImportBuilder builder = getBuilder();
     builder.setRebarPath(rebarPath);
-    builder.setIsImportingProject(wizardContext.isCreatingNewProject() && !rebarPath.isEmpty());
+    builder.setIsImportingProject(wizardContext.isCreatingNewProject());
     builder.setProjectRoot(projectRoot);
     builder.setList(selectApps(projectRoot, builder.getList()));
     return true;
