@@ -296,7 +296,7 @@ public class RebarProjectImportBuilder extends ProjectImportBuilder<ImportedOtpA
 
     addErlangFacets(mySelectedOtpApps);
     RebarSettings.getInstance(project).setRebarPath(myRebarPath);
-    if (myIsImportingProject) {
+    if (myIsImportingProject && !StringUtil.isEmptyOrSpaces(myRebarPath)) {
       ErlangCompilerSettings.getInstance(project).setUseRebarCompilerEnabled(true);
     }
     CompilerWorkspaceConfiguration.getInstance(project).CLEAR_OUTPUT_DIRECTORY = false;
