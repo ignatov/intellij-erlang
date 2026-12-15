@@ -69,6 +69,18 @@ public class ErlangMacroResolveTest extends ErlangLightPlatformCodeInsightFixtur
     assertEquals(List.of(), texts(ErlangMacroResolve.matching(f, "Z", 1)));
   }
 
+  /**
+   * With both -define(M, none) and -define(M(A), one) in scope, ?M(a, b, c) is an argument mismatch: erlc uses a
+   * parameterless definition for a call with arguments only when it is the sole definition.
+   */
+  public void testParameterlessDefinitionNotChosenWhenOtherArityExists() {
+    ErlangFile f = module("-module(m).\n-export([f/0]).\n-define(M, none).\n-define(M(A), one).\nf() -> ?M(a, b, c).\n");
+    PsiElement use = leafAt(f, "?|M(a");
+    assertEquals(List.of(), texts(ErlangMacroResolve.matching(f, "M", 3, use)));
+    assertEquals("Argument mismatch for macro '?M': no definition takes 3 arguments",
+                 ErlangMacroResolve.argumentMismatch(use, "M"));
+  }
+
   public void testResolveAllWithoutAUseIfdefOfAMacroDefinedBefore() {
     ErlangFile f = module("-module(m).\n-define(TEST, 1).\n-ifdef(TEST).\n-define(X, a).\n-else.\n-define(X, b).\n-endif.\n");
     assertEquals(List.of("-define(X, a)."), resolveAllBare(f, "X"));
