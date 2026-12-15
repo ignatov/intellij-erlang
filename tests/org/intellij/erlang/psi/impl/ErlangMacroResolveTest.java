@@ -148,6 +148,49 @@ public class ErlangMacroResolveTest extends ErlangLightPlatformCodeInsightFixtur
   }
 
   /**
+   * An overload inside an undecidable conditional (-if(false)) does not block falling back to a parameterless
+   * definition: erlc compiles ?M(a, b, c) as g(a, b, c), navigation goes to M, and ?M(a, b, c) does not refer to M/1.
+   */
+  public void testConditionalIfOverloadDoesNotBlockParameterlessFallback() {
+    ErlangFile f = module("-module(m).\n-export([f/0]).\n-if(false).\n-define(M(A), one).\n-endif.\n" +
+                          "-define(M, g).\nf() -> ?M(a, b, c).\ng(_, _, _) -> ok.\n");
+    PsiElement use = leafAt(f, "?|M(a");
+    List<ErlangMacrosDefinition> defs = ErlangMacroResolve.candidates(f, "M");
+    ErlangMacrosDefinition conditionalOne = defs.get(0);
+    ErlangMacrosDefinition activeNone = defs.get(1);
+    assertEquals(List.of("-define(M, g)."), texts(ErlangMacroResolve.matching(f, "M", 3, use)));
+    assertEquals(activeNone, ErlangMacroResolve.resolve(f, "M", 3, use));
+    assertNull(ErlangMacroResolve.argumentMismatch(use, "M"));
+    var ref = f.findReferenceAt(use.getTextRange().getStartOffset());
+    assertNotNull(ref);
+    assertEquals(activeNone, ref.resolve());
+    assertTrue(ref.isReferenceTo(activeNone));
+    assertFalse(ref.isReferenceTo(conditionalOne));
+  }
+
+  /**
+   * An overload cleared by -undef(M) in an included header does not block falling back to a later parameterless
+   * definition: erlc compiles ?M(a, b, c) as g(a, b, c), navigation goes to M, and ?M(a, b, c) does not refer to M/1.
+   */
+  public void testHeaderUndefClearsOverloadForParameterlessNavigation() {
+    ErlangFile f = moduleWithHeaders("-module(m).\n-export([f/0]).\n-define(M(A), one).\n-include(\"u.hrl\").\n" +
+                                     "-define(M, g).\nf() -> ?M(a, b, c).\ng(_, _, _) -> ok.\n",
+                                     "u.hrl", "-undef(M).\n");
+    PsiElement use = leafAt(f, "?|M(a");
+    List<ErlangMacrosDefinition> defs = ErlangMacroResolve.candidates(f, "M");
+    ErlangMacrosDefinition clearedOne = defs.get(0);
+    ErlangMacrosDefinition activeNone = defs.get(1);
+    assertEquals(List.of("-define(M, g)."), texts(ErlangMacroResolve.matching(f, "M", 3, use)));
+    assertEquals(activeNone, ErlangMacroResolve.resolve(f, "M", 3, use));
+    assertNull(ErlangMacroResolve.argumentMismatch(use, "M"));
+    var ref = f.findReferenceAt(use.getTextRange().getStartOffset());
+    assertNotNull(ref);
+    assertEquals(activeNone, ref.resolve());
+    assertTrue(ref.isReferenceTo(activeNone));
+    assertFalse(ref.isReferenceTo(clearedOne));
+  }
+
+  /**
    * An unconditional other-arity definition in an included header (directly or through nested includes) causes a
    * mismatch, while an -undef (direct or nested) clears it.
    */

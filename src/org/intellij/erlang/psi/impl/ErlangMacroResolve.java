@@ -90,7 +90,7 @@ public final class ErlangMacroResolve {
       int a = arity(d);
       if (a == arity) same.add(d);
       else if (a == NO_ARGUMENTS) none.add(d);
-      else if (branchState(d) != INACTIVE) otherArity = true;
+      else if (branchState(d) == ACTIVE) otherArity = true;
     }
     if (!same.isEmpty()) return same;
     return otherArity ? List.of() : none;
@@ -440,16 +440,11 @@ public final class ErlangMacroResolve {
     Map<Integer, List<ErlangMacrosDefinition>> byArity = new LinkedHashMap<>();
     for (Event e : visible(file).events) {
       if (e.offset >= at) break;
-      if (e.definitions != null) {
-        for (ErlangMacrosDefinition d : e.definitions) {
-          if (name.equals(d.getName())) byArity.computeIfAbsent(arity(d), k -> new ArrayList<>()).add(d);
-        }
-      }
-      else if (e.definition != null) {
+      if (e.definition != null) {
         if (!name.equals(e.definition.getName())) continue;
         List<ErlangMacrosDefinition> list = byArity.computeIfAbsent(arity(e.definition), k -> new ArrayList<>());
-        if (e.depth == 0) list.clear();
-        list.add(e.definition);
+        if (e.depth == 0 && !e.fromHeader) list.clear();
+        if (!list.contains(e.definition)) list.add(e.definition);
       }
       else if (name.equals(e.undef) && e.depth == 0) {
         byArity.clear();
@@ -460,9 +455,8 @@ public final class ErlangMacroResolve {
     return r;
   }
 
-  /** One top-level step of the file for {@link #candidatesAt}: a definition, an undef, or the definitions of an include. */
-  private record Event(int offset, int depth, @Nullable ErlangMacrosDefinition definition, @Nullable String undef,
-                       @Nullable List<ErlangMacrosDefinition> definitions) {
+  /** One top-level step of the file (or an included header) for {@link #candidatesAt}: a definition or an undef. */
+  private record Event(int offset, int depth, @Nullable ErlangMacrosDefinition definition, @Nullable String undef, boolean fromHeader) {
   }
 
   private record Visible(@NotNull List<ErlangMacrosDefinition> all, @NotNull List<Event> events) {
@@ -482,7 +476,7 @@ public final class ErlangMacroResolve {
     for (PsiElement c = file.getFirstChild(); c != null; c = c.getNextSibling()) {
       int offset = c.getTextRange().getStartOffset();
       if (c instanceof ErlangMacrosDefinition d) {
-        if (d.getName() != null) events.add(new Event(offset, depth, d, null, null));
+        if (d.getName() != null) events.add(new Event(offset, depth, d, null, false));
         continue;
       }
       ErlangInclude include = c instanceof ErlangInclude i ? i : PsiTreeUtil.getChildOfType(c, ErlangInclude.class);
@@ -490,12 +484,9 @@ public final class ErlangMacroResolve {
       if (include != null || includeLib != null) {
         List<ErlangFile> headers = include != null ? ErlangPsiImplUtil.getDirectlyIncludedFiles(include, file)
                                                    : ErlangPsiImplUtil.getDirectlyIncludedFiles(includeLib, file);
-        List<ErlangMacrosDefinition> defs = new ArrayList<>();
-        for (ErlangFile h : headers) {
-          defs.addAll(h.getMacroses());
-          defs.addAll(ErlangPsiImplUtil.getErlangMacrosFromIncludes(h, true, ""));
-        }
-        events.add(new Event(offset, depth, null, null, defs));
+        Set<ErlangFile> seen = new HashSet<>();
+        seen.add(file);
+        for (ErlangFile h : headers) collectHeaderEvents(h, offset, depth, events, seen);
         continue;
       }
       if (!(c instanceof ErlangAttribute attribute)) continue;
@@ -510,13 +501,44 @@ public final class ErlangMacroResolve {
         case "endif" -> depth = Math.max(0, depth - 1);
         case "undef" -> {
           ErlangMacrosName m = PsiTreeUtil.getChildOfType(atom, ErlangMacrosName.class);
-          if (m != null) events.add(new Event(offset, depth, null, StringUtil.unquoteString(m.getText(), '\''), null));
+          if (m != null) events.add(new Event(offset, depth, null, StringUtil.unquoteString(m.getText(), '\''), false));
         }
         default -> {
         }
       }
     }
     return new Visible(List.copyOf(all), List.copyOf(events));
+  }
+
+  private static void collectHeaderEvents(@NotNull ErlangFile header, int offset, int baseDepth,
+                                          @NotNull List<Event> events, @NotNull Set<ErlangFile> seen) {
+    if (!seen.add(header)) return;
+    int depth = baseDepth;
+    for (PsiElement c = header.getFirstChild(); c != null; c = c.getNextSibling()) {
+      ProgressManager.checkCanceled();
+      if (c instanceof ErlangMacrosDefinition d) {
+        if (d.getName() != null) events.add(new Event(offset, depth, d, null, true));
+        continue;
+      }
+      ErlangInclude include = c instanceof ErlangInclude i ? i : PsiTreeUtil.getChildOfType(c, ErlangInclude.class);
+      ErlangIncludeLib includeLib = c instanceof ErlangIncludeLib i ? i : PsiTreeUtil.getChildOfType(c, ErlangIncludeLib.class);
+      if (include != null || includeLib != null) {
+        List<ErlangFile> headers = include != null ? ErlangPsiImplUtil.getDirectlyIncludedFiles(include, header)
+                                                   : ErlangPsiImplUtil.getDirectlyIncludedFiles(includeLib, header);
+        for (ErlangFile h : headers) collectHeaderEvents(h, offset, depth, events, seen);
+        continue;
+      }
+      if (!(c instanceof ErlangAttribute attribute)) continue;
+      ErlangAtomAttribute atom = attribute.getAtomAttribute();
+      String a = attribute.getIfAtomAttribute() != null ? "if" : atom != null ? atom.getName() : null;
+      if ("if".equals(a) || "ifdef".equals(a) || "ifndef".equals(a)) depth++;
+      else if ("endif".equals(a)) depth = Math.max(baseDepth, depth - 1);
+      else if ("undef".equals(a)) {
+        ErlangMacrosName m = PsiTreeUtil.getChildOfType(atom, ErlangMacrosName.class);
+        if (m != null) events.add(new Event(offset, depth, null, StringUtil.unquoteString(m.getText(), '\''), true));
+      }
+    }
+    seen.remove(header);
   }
 
   /**
