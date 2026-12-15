@@ -102,7 +102,7 @@ public final class ErlangMacroResolve {
     if (m.size() <= 1) return m;
     List<ErlangMacrosDefinition> active = new ArrayList<>(), possible = new ArrayList<>();
     for (ErlangMacrosDefinition d : m) {
-      int state = branchState(d);
+      int state = branchState(file, d);
       if (state == ACTIVE) active.add(d);
       if (state != INACTIVE) possible.add(d);
     }
@@ -113,20 +113,25 @@ public final class ErlangMacroResolve {
   public static final int ACTIVE = 1, INACTIVE = 2, UNKNOWN_BRANCH = 3;
 
   /**
-   * Whether the branch of a definition is active, as far as its own file tells: every
-   * enclosing {@code -ifdef(X)}/{@code -ifndef(X)} (and its {@code -else}) is decided when X is defined earlier in the
-   * file in an active branch, is an always-defined predefined macro ({@link ErlangMacroExpander#PREDEFINED_DEFINED}), is
+   * Whether the branch of a definition is active, as far as its file and included headers tell: every
+   * enclosing {@code -ifdef(X)}/{@code -ifndef(X)} (and its {@code -else}) is decided when X is defined earlier in an
+   * active branch, is an always-defined predefined macro ({@link ErlangMacroExpander#PREDEFINED_DEFINED}), is
    * {@code FUNCTION_NAME}/{@code FUNCTION_ARITY} (never defined for {@code -ifdef}), or in a module is
    * {@code MODULE}/{@code MODULE_STRING} (defined after {@code -module}) or
-   * {@code BASE_MODULE}/{@code BASE_MODULE_STRING} (defined after {@code -extends}); a macro that the file does not
-   * define may come from a build flag ({@code -DTEST}), so its branch stays unknown, as does every {@code -if}/{@code -elif}.
+   * {@code BASE_MODULE}/{@code BASE_MODULE_STRING} (defined after {@code -extends}); a macro that is not defined may
+   * come from a build flag ({@code -DTEST}), so its branch stays unknown, as does every {@code -if}/{@code -elif}.
    * A definition outside any branch is active.
    */
   public static int branchState(@NotNull ErlangMacrosDefinition d) {
     PsiFile file = d.getContainingFile();
     if (!(file instanceof ErlangFile ef) || d.getParent() != file) return UNKNOWN_BRANCH;
-    Integer s = CachedValuesManager.getCachedValue(ef, () -> CachedValueProvider.Result.create(
-      computeBranchStates(ef), ef)).get(d);
+    return branchState(ef, d);
+  }
+
+  private static int branchState(@NotNull ErlangFile file, @NotNull ErlangMacrosDefinition d) {
+    Integer s = CachedValuesManager.getCachedValue(file, () -> CachedValueProvider.Result.create(
+      computeBranchStates(file), PsiModificationTracker.MODIFICATION_COUNT,
+      ProjectRootManager.getInstance(file.getProject()))).get(d);
     return s == null ? UNKNOWN_BRANCH : s;
   }
 
@@ -174,11 +179,23 @@ public final class ErlangMacroResolve {
     if (file.getFileType() != ErlangFileType.HEADER) {
       knownUndefined.addAll(List.of("MODULE", "MODULE_STRING", "BASE_MODULE", "BASE_MODULE_STRING"));
     }
-    Deque<BranchFrame> stack = new ArrayDeque<>();
+    walkBranchStates(file, r, defined, knownUndefined, new ArrayDeque<>(), new HashSet<>());
+    return r;
+  }
+
+  private static void walkBranchStates(@NotNull ErlangFile file,
+                                       @NotNull Map<ErlangMacrosDefinition, Integer> r,
+                                       @NotNull Set<String> defined,
+                                       @NotNull Set<String> knownUndefined,
+                                       @NotNull Deque<BranchFrame> stack,
+                                       @NotNull Set<ErlangFile> open) {
+    if (!open.add(file)) return;
+    int entryDepth = stack.size();
     for (PsiElement c = file.getFirstChild(); c != null; c = c.getNextSibling()) {
+      ProgressManager.checkCanceled();
       int state = currentBranchState(stack);
       if (c instanceof ErlangMacrosDefinition d) {
-        r.put(d, state);
+        r.merge(d, state, (a, b) -> rank(a) <= rank(b) ? a : b);
         String name = d.getName();
         if (name != null) {
           if (state == ACTIVE) {
@@ -189,6 +206,15 @@ public final class ErlangMacroResolve {
             knownUndefined.remove(name);
           }
         }
+        continue;
+      }
+      ErlangInclude include = c instanceof ErlangInclude i ? i : PsiTreeUtil.getChildOfType(c, ErlangInclude.class);
+      ErlangIncludeLib includeLib = c instanceof ErlangIncludeLib i ? i : PsiTreeUtil.getChildOfType(c, ErlangIncludeLib.class);
+      if (include != null || includeLib != null) {
+        if (state == INACTIVE) continue;
+        List<ErlangFile> headers = include != null ? ErlangPsiImplUtil.getDirectlyIncludedFiles(include, file)
+                                                   : ErlangPsiImplUtil.getDirectlyIncludedFiles(includeLib, file);
+        for (ErlangFile h : headers) walkBranchStates(h, r, defined, knownUndefined, stack, open);
         continue;
       }
       if (!(c instanceof ErlangAttribute attribute)) continue;
@@ -206,8 +232,7 @@ public final class ErlangMacroResolve {
         continue;
       }
       if (attribute.getElseAtomAttribute() != null) {
-        BranchFrame top = stack.peek();
-        if (top != null) top.toElse();
+        if (stack.size() > entryDepth) stack.peek().toElse();
         continue;
       }
       if (attribute.getIfAtomAttribute() != null) {
@@ -222,10 +247,11 @@ public final class ErlangMacroResolve {
         case "ifdef" -> stack.push(new BranchFrame(branchFor(macro, true, defined, knownUndefined)));
         case "ifndef" -> stack.push(new BranchFrame(branchFor(macro, false, defined, knownUndefined)));
         case "elif" -> {
-          BranchFrame top = stack.peek();
-          if (top != null) top.toElif();
+          if (stack.size() > entryDepth) stack.peek().toElif();
         }
-        case "endif" -> stack.poll();
+        case "endif" -> {
+          if (stack.size() > entryDepth) stack.poll();
+        }
         case "undef" -> {
           if (macro != null && state != INACTIVE) defined.remove(macro);
         }
@@ -245,7 +271,8 @@ public final class ErlangMacroResolve {
         }
       }
     }
-    return r;
+    while (stack.size() > entryDepth) stack.poll();
+    open.remove(file);
   }
 
   /**

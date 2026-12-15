@@ -167,6 +167,35 @@ public class ErlangMacroResolveTest extends ErlangLightPlatformCodeInsightFixtur
     assertEquals("-define(X, b).", ref.getText());
   }
 
+  public void testResolveAllWithModuleAndExtendsFromIncludedHeader() {
+    String branches = "-define(X, a).\n-else.\n-define(X, b).\n-endif.\n";
+    for (String macro : List.of("BASE_MODULE", "BASE_MODULE_STRING")) {
+      ErlangFile f = moduleWithHeaders("-module(m).\n-include(\"base.hrl\").\n-ifdef(" + macro + ").\n" + branches,
+                                       "base.hrl", "-extends(base).\n");
+      assertEquals(macro + " after included -extends", List.of("-define(X, a)."), resolveAllBare(f, "X"));
+    }
+    for (String macro : List.of("MODULE", "MODULE_STRING")) {
+      ErlangFile f = moduleWithHeaders("-include(\"mod.hrl\").\n-ifdef(" + macro + ").\n" + branches,
+                                       "mod.hrl", "-module(m).\n");
+      assertEquals(macro + " after included -module", List.of("-define(X, a)."), resolveAllBare(f, "X"));
+    }
+    ErlangFile cond = moduleWithHeaders("-module(m).\n-ifdef(FLAG).\n-include(\"base.hrl\").\n-endif.\n-ifdef(BASE_MODULE).\n" + branches,
+                                        "base.hrl", "-extends(base).\n");
+    assertEquals(List.of("-define(X, a).", "-define(X, b)."), resolveAllBare(cond, "X"));
+  }
+
+  public void testResolveAllInModuleUsingHeaderWithModuleIfdef() {
+    String header = "-ifdef(MODULE).\n-define(X, a).\n-else.\n-define(X, b).\n-endif.\n";
+    ErlangFile f = moduleWithHeaders("-module(m).\n-export([f/0]).\n-include(\"h.hrl\").\nf() -> ?X.\n", "h.hrl", header);
+    assertEquals(List.of("-define(X, a)."), resolveAllBare(f, "X"));
+    PsiElement ref = f.findReferenceAt(f.getText().indexOf("?X") + 1).resolve();
+    assertNotNull(ref);
+    assertEquals("-define(X, a).", ref.getText());
+
+    ErlangFile before = moduleWithHeaders("-include(\"h.hrl\").\n-module(m).\n-export([f/0]).\nf() -> ?X.\n", "h.hrl", header);
+    assertEquals(List.of("-define(X, b)."), resolveAllBare(before, "X"));
+  }
+
   /** The plugin does not evaluate -if and -elif conditions: every branch. */
   public void testResolveAllWithoutAUseIfAndElifBranches() {
     ErlangFile f = module("-module(m).\n-if(?OTP_RELEASE >= 99).\n-define(X, a).\n-elif(?OTP_RELEASE >= 20).\n-define(X, b).\n" +
