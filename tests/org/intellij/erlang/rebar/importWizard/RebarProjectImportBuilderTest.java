@@ -35,6 +35,7 @@ import com.intellij.openapi.roots.*;
 import com.intellij.openapi.roots.ui.configuration.ModulesProvider;
 import com.intellij.openapi.ui.Messages;
 import com.intellij.openapi.ui.TestDialogManager;
+import com.intellij.openapi.ui.TextFieldWithBrowseButton;
 import com.intellij.openapi.util.JDOMUtil;
 import com.intellij.openapi.util.SystemInfo;
 import com.intellij.openapi.util.io.FileUtil;
@@ -48,6 +49,7 @@ import com.intellij.testFramework.IdeaTestUtil;
 import com.intellij.testFramework.IndexingTestUtil;
 import com.intellij.testFramework.PlatformTestUtil;
 import com.intellij.util.containers.ContainerUtil;
+import com.intellij.util.ui.UIUtil;
 import org.intellij.erlang.configuration.ErlangCompilerSettings;
 import org.intellij.erlang.console.ErlangConsoleUtil;
 import org.intellij.erlang.facet.ErlangFacet;
@@ -67,6 +69,7 @@ import org.jetbrains.annotations.Nullable;
 import org.jetbrains.jps.model.java.JavaSourceRootType;
 import org.jetbrains.jps.model.module.JpsModuleSourceRootType;
 
+import javax.swing.*;
 import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -324,6 +327,24 @@ public class RebarProjectImportBuilderTest extends ProjectWizardTestCase {
       }
     };
     assertEquals("modules: [demo at test], rebar path: '', compile with rebar: false", doQuickImport(processor));
+  }
+
+  // #2265: importing a Rebar project with an empty rebar path must not turn on "Compile project with rebar".
+  public void testImportWithoutRebarPathDoesNotEnableRebarCompiler() throws Exception {
+    VirtualFile projectRoot = copyBuilderFixture("builderApps");
+    Module firstModule = importProjectFrom(projectRoot.getPath(), step -> {
+      if (step instanceof RebarProjectRootStep rootStep) {
+        for (JLabel label : UIUtil.findComponentsOfType(rootStep.getComponent(), JLabel.class)) {
+          if ("Path:".equals(label.getText()) && label.getLabelFor() instanceof TextFieldWithBrowseButton field) {
+            field.setText("");
+          }
+        }
+      }
+    }, new RebarProjectImportProvider());
+    Project createdProject = firstModule.getProject();
+    assertEquals("", RebarSettings.getInstance(createdProject).getRebarPath());
+    assertFalse("Rebar compiler must not be enabled when rebar path is empty.",
+                ErlangCompilerSettings.getInstance(createdProject).isUseRebarCompilerEnabled());
   }
 
   public void testBuilderPresentation() {
