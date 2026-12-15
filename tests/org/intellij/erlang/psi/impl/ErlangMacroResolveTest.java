@@ -126,18 +126,63 @@ public class ErlangMacroResolveTest extends ErlangLightPlatformCodeInsightFixtur
     assertNull(ErlangMacroResolve.argumentMismatch(leafAt(inDefineBody, "?|M(a"), "M"));
   }
 
-  /** An unconditional other-arity definition in an included header (including inside an include guard) causes a mismatch. */
+  /**
+   * An overload in a branch known to be inactive does not block falling back to a parameterless definition: erlc
+   * compiles ?M(a, b, c) as g(a, b, c), navigation goes to M, and ?M(a, b, c) does not refer to the inactive M/1.
+   */
+  public void testInactiveOverloadDoesNotBlockParameterlessFallback() {
+    ErlangFile f = module("-module(m).\n-export([f/0]).\n-define(FLAG, true).\n-ifndef(FLAG).\n-define(M(A), one).\n-endif.\n" +
+                          "-define(M, g).\nf() -> ?M(a, b, c).\ng(_, _, _) -> ok.\n");
+    PsiElement use = leafAt(f, "?|M(a");
+    List<ErlangMacrosDefinition> defs = ErlangMacroResolve.candidates(f, "M");
+    ErlangMacrosDefinition inactiveOne = defs.get(0);
+    ErlangMacrosDefinition activeNone = defs.get(1);
+    assertEquals(List.of("-define(M, g)."), texts(ErlangMacroResolve.matching(f, "M", 3, use)));
+    assertEquals(activeNone, ErlangMacroResolve.resolve(f, "M", 3, use));
+    assertNull(ErlangMacroResolve.argumentMismatch(use, "M"));
+    var ref = f.findReferenceAt(use.getTextRange().getStartOffset());
+    assertNotNull(ref);
+    assertEquals(activeNone, ref.resolve());
+    assertTrue(ref.isReferenceTo(activeNone));
+    assertFalse(ref.isReferenceTo(inactiveOne));
+  }
+
+  /**
+   * An unconditional other-arity definition in an included header (directly or through nested includes) causes a
+   * mismatch, while an -undef (direct or nested) clears it.
+   */
   public void testArgumentMismatchWithOtherArityFromHeader() {
-    ErlangFile f = moduleWithHeaders("-module(m).\n-export([f/0]).\n-include(\"h.hrl\").\n-define(M, none).\n" +
-                                     "f() -> ?M(a, b, c).\n",
-                                     "h.hrl", "-ifndef(H_HRL).\n-define(H_HRL, true).\n-define(M(A), one).\n-endif.\n");
+    ErlangFile direct = moduleWithHeaders("-module(m).\n-export([f/0]).\n-include(\"h.hrl\").\n-define(M, none).\n" +
+                                          "f() -> ?M(a, b, c).\n",
+                                          "h.hrl", "-define(M(A), one).\n");
     assertEquals("Argument mismatch for macro '?M': no definition takes 3 arguments",
-                 ErlangMacroResolve.argumentMismatch(leafAt(f, "?|M(a"), "M"));
+                 ErlangMacroResolve.argumentMismatch(leafAt(direct, "?|M(a"), "M"));
+
+    ErlangFile nested = moduleWithHeaders("-module(m).\n-export([f/0]).\n-include(\"outer.hrl\").\n-define(M, none).\n" +
+                                          "f() -> ?M(a, b, c).\n",
+                                          "outer.hrl", "-include(\"inner.hrl\").\n",
+                                          "inner.hrl", "-define(M(A), one).\n");
+    assertEquals("Argument mismatch for macro '?M': no definition takes 3 arguments",
+                 ErlangMacroResolve.argumentMismatch(leafAt(nested, "?|M(a"), "M"));
 
     ErlangFile undefHeader = moduleWithHeaders("-module(m).\n-export([f/0]).\n-define(M(A), one).\n-include(\"u.hrl\").\n" +
                                                "-define(M, none).\nf() -> ?M(a, b, c).\n",
                                                "u.hrl", "-undef(M).\n");
     assertNull(ErlangMacroResolve.argumentMismatch(leafAt(undefHeader, "?|M(a"), "M"));
+
+    ErlangFile nestedUndef = moduleWithHeaders("-module(m).\n-export([f/0]).\n-include(\"outer.hrl\").\n-define(M, none).\n" +
+                                               "f() -> ?M(a, b, c).\n",
+                                               "outer.hrl", "-define(M(A), one).\n-include(\"inner.hrl\").\n",
+                                               "inner.hrl", "-undef(M).\n");
+    assertNull(ErlangMacroResolve.argumentMismatch(leafAt(nestedUndef, "?|M(a"), "M"));
+  }
+
+  /** A header overload inside an include guard can be skipped with -DH_HRL, so erlc -DH_HRL accepts ?M(a, b, c). */
+  public void testIncludeGuardedHeaderOverloadIsNotCertainMismatch() {
+    ErlangFile f = moduleWithHeaders("-module(m).\n-export([f/0]).\n-include(\"h.hrl\").\n-define(M, g).\n" +
+                                     "f() -> ?M(a, b, c).\ng(_, _, _) -> ok.\n",
+                                     "h.hrl", "-ifndef(H_HRL).\n-define(H_HRL, true).\n-define(M(A), one).\n-endif.\n");
+    assertNull(ErlangMacroResolve.argumentMismatch(leafAt(f, "?|M(a"), "M"));
   }
 
   /**
