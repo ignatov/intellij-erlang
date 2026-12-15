@@ -115,7 +115,7 @@ public class ErlangDocumentationProviderTest extends ErlangLightPlatformCodeInsi
       assertTrue(myErlangDocProvider.hasDocumentationFor(element, null));
       String doc = myErlangDocProvider.generateDoc(element, null);
       assertNotNull(doc);
-      assertTrue(doc, doc.startsWith("<pre><b>Specification:</b><br/> foreach(Fun, List) -> ok when"));
+      assertTrue(doc, doc.startsWith("<pre><b>Specification:</b><br/> foreach(Fun, List) -&gt; ok when"));
     });
   }
 
@@ -129,7 +129,7 @@ public class ErlangDocumentationProviderTest extends ErlangLightPlatformCodeInsi
     assertInstanceOf(element, ErlangFunction.class);
     String doc = myErlangDocProvider.generateDoc(element, null);
     assertNotNull(doc);
-    assertTrue(doc, doc.startsWith("<pre><b>Specification:</b><br/> foreach(Fun, List) -> ok when"));
+    assertTrue(doc, doc.startsWith("<pre><b>Specification:</b><br/> foreach(Fun, List) -&gt; ok when"));
     ErlangFunction seqLoop = ((ErlangFile)element.getContainingFile()).getFunction("seq_loop", 3);
     assertNotNull(seqLoop);
     assertNull(myErlangDocProvider.generateDoc(seqLoop, null));
@@ -358,7 +358,7 @@ public class ErlangDocumentationProviderTest extends ErlangLightPlatformCodeInsi
   }
 
   public void testGenerateDocSdkExampleModuleFromSource() {
-    doTestGenerateDoc("<pre><b>Specification:</b><br/> sim_trans() -> ok<br/><br/><b>Comment:</b><br/> Simulates a transaction.</pre>",
+    doTestGenerateDoc("<pre><b>Specification:</b><br/> sim_trans() -&gt; ok<br/><br/><b>Comment:</b><br/> Simulates a transaction.</pre>",
                       """
                         -module(test).
                         test() ->
@@ -1561,6 +1561,36 @@ public class ErlangDocumentationProviderTest extends ErlangLightPlatformCodeInsi
     assertNull(myErlangDocProvider.getQuickNavigateInfo(element, null));
   }
 
+  public void testFunctionDocKeepsAngleBracketsOfSpec() {
+    doTestGenerateDoc("<pre><b>Specification:</b><br/> run(&#39;&lt;html&gt;&#39;) -&gt; ok<br/><br/></pre>",
+                      """
+                        -module(m).
+                        -export([run/1, demo/0]).
+
+                        -spec run('<html>') -> ok.
+                        run('<html>') -> ok.
+
+                        demo() -> r<caret>un('<html>').
+                        """);
+  }
+
+  public void testFunctionDocEscapesBinaryTypesAndEntitiesInSpec() {
+    doTestGenerateDoc("<pre><b>Specification:</b><br/> pack(Data) -&gt; &lt;&lt;_:8, _:_*8&gt;&gt; when\n" +
+                      "    Data :: &#39;a&amp;&quot;b&quot;&lt;c&gt;&#39; | &lt;&lt;_:_*8&gt;&gt;<br/><br/>" +
+                      "<b>Comment:</b><br/> Packs &lt;Data&gt;.</pre>",
+                      """
+                        -module(m).
+                        -export([pack/1, demo/0]).
+
+                        %% Packs <Data>.
+                        -spec pack(Data) -> <<_:8, _:_*8>> when
+                            Data :: 'a&"b"<c>' | <<_:_*8>>.
+                        pack(_) -> <<0>>.
+
+                        demo() -> pa<caret>ck(<<>>).
+                        """);
+  }
+
   public void testFunctionDocKeepsAngleBracketsOfComment() {
     PsiElement element = resolveElementAtCaret("""
                                                  -module(frame).
@@ -1638,7 +1668,7 @@ public class ErlangDocumentationProviderTest extends ErlangLightPlatformCodeInsi
   }
 
   public void testFunctionDocShowsCommentAboveSpec() {
-    doTestGenerateDoc("<pre><b>Specification:</b><br/> start() -> ok<br/><br/><b>Comment:</b><br/> Starts it.<br/> More.</pre>",
+    doTestGenerateDoc("<pre><b>Specification:</b><br/> start() -&gt; ok<br/><br/><b>Comment:</b><br/> Starts it.<br/> More.</pre>",
                       """
                         %% Copyright (c) 2020 Acme. All rights reserved.
                         -module(m).
@@ -1652,7 +1682,7 @@ public class ErlangDocumentationProviderTest extends ErlangLightPlatformCodeInsi
   }
 
   public void testFunctionDocIgnoresCommentAboveDistantSpec() {
-    doTestGenerateDoc("<pre><b>Specification:</b><br/> start() -> ok<br/><br/></pre>",
+    doTestGenerateDoc("<pre><b>Specification:</b><br/> start() -&gt; ok<br/><br/></pre>",
                       """
                         -module(m).
                         -export([start/0, f/0]).
@@ -1665,7 +1695,7 @@ public class ErlangDocumentationProviderTest extends ErlangLightPlatformCodeInsi
   }
 
   public void testFunctionDocShowsCommentAboveGroupedSpecs() {
-    doTestGenerateDoc("<pre><b>Specification:</b><br/> foo(a) -> ok<br/><br/><b>Comment:</b><br/> Does foo.</pre>",
+    doTestGenerateDoc("<pre><b>Specification:</b><br/> foo(a) -&gt; ok<br/><br/><b>Comment:</b><br/> Does foo.</pre>",
                       """
                         -module(m).
                         -export([foo/1, foo/2, f/0]).
@@ -1679,7 +1709,7 @@ public class ErlangDocumentationProviderTest extends ErlangLightPlatformCodeInsi
   }
 
   public void testFunctionDocShowsSpecOfSecondFunctionAfterGroupedSpecs() {
-    doTestGenerateDoc("<pre><b>Specification:</b><br/> foo(a, b) -> ok<br/><br/></pre>",
+    doTestGenerateDoc("<pre><b>Specification:</b><br/> foo(a, b) -&gt; ok<br/><br/></pre>",
                       """
                         -module(m).
                         -export([foo/1, foo/2, f/0]).
@@ -1692,7 +1722,7 @@ public class ErlangDocumentationProviderTest extends ErlangLightPlatformCodeInsi
   }
 
   public void testFunctionDocShowsSpecOfOwnConditionalDefinition() {
-    doTestGenerateDocOfDefinition("<pre><b>Specification:</b><br/> foo() -> b<br/><br/></pre>",
+    doTestGenerateDocOfDefinition("<pre><b>Specification:</b><br/> foo() -&gt; b<br/><br/></pre>",
                       """
                         -module(m).
                         -export([foo/0, f/0]).
@@ -1721,7 +1751,7 @@ public class ErlangDocumentationProviderTest extends ErlangLightPlatformCodeInsi
   }
 
   public void testFunctionDocShowsSpecOfFirstConditionalDefinition() {
-    doTestGenerateDocOfDefinition("<pre><b>Specification:</b><br/> foo() -> a<br/><br/></pre>",
+    doTestGenerateDocOfDefinition("<pre><b>Specification:</b><br/> foo() -&gt; a<br/><br/></pre>",
                       """
                         -module(m).
                         -export([foo/0, f/0]).
@@ -1736,7 +1766,7 @@ public class ErlangDocumentationProviderTest extends ErlangLightPlatformCodeInsi
   }
 
   public void testFunctionDocShowsSharedSpecAfterConditionalDefinitions() {
-    doTestGenerateDocOfDefinition("<pre><b>Specification:</b><br/> foo() -> a | b<br/><br/></pre>",
+    doTestGenerateDocOfDefinition("<pre><b>Specification:</b><br/> foo() -&gt; a | b<br/><br/></pre>",
                                   """
                                     -module(m).
                                     -export([foo/0]).
@@ -1750,7 +1780,7 @@ public class ErlangDocumentationProviderTest extends ErlangLightPlatformCodeInsi
   }
 
   public void testFunctionDocShowsFirstOfConditionalSpecsBeforeConditionalDefinitions() {
-    doTestGenerateDocOfDefinition("<pre><b>Specification:</b><br/> foo() -> a<br/><br/></pre>",
+    doTestGenerateDocOfDefinition("<pre><b>Specification:</b><br/> foo() -&gt; a<br/><br/></pre>",
                                   """
                                     -module(m).
                                     -export([foo/0]).
@@ -1768,7 +1798,7 @@ public class ErlangDocumentationProviderTest extends ErlangLightPlatformCodeInsi
   }
 
   public void testFunctionDocShowsSpecCollectedAtTopOfModule() {
-    doTestGenerateDoc("<pre><b>Specification:</b><br/> baz() -> ok<br/><br/></pre>",
+    doTestGenerateDoc("<pre><b>Specification:</b><br/> baz() -&gt; ok<br/><br/></pre>",
                       """
                         -module(m).
                         -export([foo/0, bar/0, baz/0, f/0]).
@@ -1783,7 +1813,7 @@ public class ErlangDocumentationProviderTest extends ErlangLightPlatformCodeInsi
   }
 
   public void testFunctionDocShowsSpecAfterFunction() {
-    doTestGenerateDoc("<pre><b>Specification:</b><br/> foo() -> ok<br/><br/></pre>",
+    doTestGenerateDoc("<pre><b>Specification:</b><br/> foo() -&gt; ok<br/><br/></pre>",
                       """
                         -module(m).
                         -export([foo/0, f/0]).
@@ -1794,7 +1824,7 @@ public class ErlangDocumentationProviderTest extends ErlangLightPlatformCodeInsi
   }
 
   public void testFunctionDocIgnoresCommentOfPreviousFunctionAfterGroupedSpecs() {
-    doTestGenerateDoc("<pre><b>Specification:</b><br/> foo(a, b) -> ok<br/><br/></pre>",
+    doTestGenerateDoc("<pre><b>Specification:</b><br/> foo(a, b) -&gt; ok<br/><br/></pre>",
                       """
                         -module(m).
                         -export([foo/1, foo/2, f/0]).
@@ -1808,7 +1838,7 @@ public class ErlangDocumentationProviderTest extends ErlangLightPlatformCodeInsi
   }
 
   public void testFunctionDocShowsCommentAboveSpecAndCompileAttribute() {
-    doTestGenerateDoc("<pre><b>Specification:</b><br/> foo() -> ok<br/><br/><b>Comment:</b><br/> Does foo.</pre>",
+    doTestGenerateDoc("<pre><b>Specification:</b><br/> foo() -&gt; ok<br/><br/><b>Comment:</b><br/> Does foo.</pre>",
                       """
                         -module(m).
                         -export([foo/0, f/0]).
@@ -1822,7 +1852,7 @@ public class ErlangDocumentationProviderTest extends ErlangLightPlatformCodeInsi
   }
 
   public void testFunctionDocShowsCommentAboveDocAttribute() {
-    doTestGenerateDoc("<pre><b>Specification:</b><br/> foo() -> ok<br/><br/><b>Comment:</b><br/> Does foo.</pre>",
+    doTestGenerateDoc("<pre><b>Specification:</b><br/> foo() -&gt; ok<br/><br/><b>Comment:</b><br/> Does foo.</pre>",
                       """
                         -module(m).
                         -export([foo/0, f/0]).
