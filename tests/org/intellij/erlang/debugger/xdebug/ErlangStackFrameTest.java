@@ -51,6 +51,12 @@ public class ErlangStackFrameTest extends ErlangLightPlatformCodeInsightFixtureT
     assertEquals("dbg_fun:run: fun at line 5", presentationOnPooledThread("dbg_fun", "-run/0-fun-0-", new OtpErlangList(new OtpErlangLong(1))));
   }
 
+  public void testFunExpressionInLaterFunctionPresentation() throws Exception {
+    myFixture.configureByFile("dbg_fun_later_function.erl");
+    assertEquals("dbg_fun_later_function:second: fun at line 7",
+                 presentationOnPooledThread("dbg_fun_later_function", "-second/1-fun-1-", new OtpErlangList(new OtpErlangLong(1))));
+  }
+
   @NotNull
   private String presentationOnPooledThread(@NotNull String module, @NotNull String function, @NotNull OtpErlangList args) throws Exception {
     ErlangDebuggerNode node = new ErlangDebuggerNode(proxy(ErlangDebuggerEventListener.class));

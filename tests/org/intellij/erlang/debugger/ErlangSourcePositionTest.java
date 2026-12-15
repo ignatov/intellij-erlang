@@ -73,6 +73,20 @@ public class ErlangSourcePositionTest extends ErlangLightPlatformCodeInsightFixt
     assertEquals(funExpression.getTextOffset(), sourcePosition.getSourcePosition().getOffset());
   }
 
+  public void testFunExpressionInLaterFunctionUsesModuleWideNumber() {
+    myFixture.configureByFile("dbg_fun_later_function.erl");
+    ErlangFile file = (ErlangFile) myFixture.getFile();
+    ErlangSourcePosition sourcePosition =
+      ErlangSourcePosition.create(createResolver(), "dbg_fun_later_function", "-second/1-fun-1-", 4);
+    ErlangFunction function = file.getFunction("second", 1);
+    ErlangFunExpression funExpression = PsiTreeUtil.findChildOfType(function, ErlangFunExpression.class, true);
+
+    assertNotNull(sourcePosition);
+    assertNotNull(function);
+    assertNotNull(funExpression);
+    assertEquals(funExpression.getTextOffset(), sourcePosition.getSourcePosition().getOffset());
+  }
+
   private ErlangDebugLocationResolver createResolver() {
     return new ErlangDebugLocationResolver(getProject(), getModule(), false);
   }
