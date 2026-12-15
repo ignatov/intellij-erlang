@@ -84,7 +84,7 @@ public class ErlangSmallIdeDocumentationProviderTest extends ErlangLightPlatform
     assertTrue(provider.hasDocumentationFor(element, null));
     String doc = provider.generateDoc(element, null);
     assertNotNull(doc);
-    assertTrue(doc, doc.startsWith("<pre><b>Specification:</b><br/> foreach(Fun, List) -> ok when"));
+    assertTrue(doc, doc.startsWith("<pre><b>Specification:</b><br/> foreach(Fun, List) -&gt; ok when"));
   }
 
   public void testSdkModuleHasExternalDoc() {

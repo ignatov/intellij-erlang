@@ -16,6 +16,7 @@
 
 package org.intellij.erlang.documentation;
 
+import com.intellij.openapi.util.text.StringUtil;
 import com.intellij.psi.PsiComment;
 import com.intellij.psi.PsiElement;
 import com.intellij.psi.util.PsiTreeUtil;
@@ -63,7 +64,7 @@ final class ErlangFunctionDocProvider implements ElementDocProvider {
 
     String commentText = "";
     if (spec != null) {
-      commentText += spec.getText().replaceFirst("spec", "<b>Specification:</b><br/>") + "<br/><br/>";
+      commentText += StringUtil.escapeXmlEntities(spec.getText()).replaceFirst("spec", "<b>Specification:</b><br/>") + "<br/><br/>";
     }
     if (comment != null && comment.getTokenType() == ErlangParserDefinition.ERL_FUNCTION_DOC_COMMENT &&
         ErlangPsiImplUtil.notFromPreviousFunction(comment, prevFunction)) {
