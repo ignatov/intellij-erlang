@@ -151,6 +151,7 @@ public class RebarProjectImportBuilder extends ProjectImportBuilder<ImportedOtpA
 
         List<VirtualFile> rebarConfigFiles = findRebarConfigs(projectRoot, indicator);
         final LinkedHashSet<ImportedOtpApp> importedOtpApps = new LinkedHashSet<>(rebarConfigFiles.size());
+        final List<ImportedOtpApp> buildProfileOtpApps = new ArrayList<>();
         final List<ImportedOtpApp> testProfileOtpApps = new ArrayList<>();
 
         VfsUtilCore.visitChildrenRecursively(projectRoot, new VirtualFileVisitor<Void>() {
@@ -160,7 +161,7 @@ public class RebarProjectImportBuilder extends ProjectImportBuilder<ImportedOtpA
 
             if (file.isDirectory()) {
               indicator.setText2(file.getPath());
-              if (isExamplesDirectory(file) || isRelDirectory(projectRoot.getPath(), file.getPath())) return false;
+              if (isExamplesDirectory(file) || isRelDirectory(projectRoot, file)) return false;
               String relativePath = VfsUtilCore.getRelativePath(file, projectRoot);
               if ("_build/test".equals(relativePath)) {
                 VirtualFile libDir = file.findChild("lib");
@@ -171,15 +172,40 @@ public class RebarProjectImportBuilder extends ProjectImportBuilder<ImportedOtpA
               }
             }
 
-            ContainerUtil.addAllNotNull(importedOtpApps, createImportedOtpApp(file, projectRoot));
+            ImportedOtpApp otpApp = createImportedOtpApp(file, projectRoot);
+            if (otpApp != null) {
+              if (isInBuildDirectory(projectRoot, file)) {
+                buildProfileOtpApps.add(otpApp);
+              }
+              else {
+                importedOtpApps.add(otpApp);
+              }
+            }
             return true;
           }
         });
 
-        // _build/test/lib also holds links to the apps of the other profiles; import only the apps found nowhere else.
-        Set<String> foundAppNames = ContainerUtil.map2Set(importedOtpApps, ImportedOtpApp::getName);
+        // _build/<profile>/lib holds copies or links of the project's own apps and of dependencies from other profiles;
+        // import an app from _build only when no app with the same name was found outside _build (or in an earlier profile).
+        buildProfileOtpApps.sort((o1, o2) -> {
+          String rel1 = StringUtil.notNullize(VfsUtilCore.getRelativePath(o1.getRoot(), projectRoot));
+          String rel2 = StringUtil.notNullize(VfsUtilCore.getRelativePath(o2.getRoot(), projectRoot));
+          boolean default1 = rel1.startsWith("_build/default/") || rel1.contains("/_build/default/");
+          boolean default2 = rel2.startsWith("_build/default/") || rel2.contains("/_build/default/");
+          if (default1 != default2) return default1 ? -1 : 1;
+          int depthCompare = Integer.compare(StringUtil.countChars(rel1, '/'), StringUtil.countChars(rel2, '/'));
+          return depthCompare != 0 ? depthCompare : String.CASE_INSENSITIVE_ORDER.compare(rel1, rel2);
+        });
+
+        Set<String> foundAppNames = new HashSet<>(importedOtpApps.size());
+        for (ImportedOtpApp app : importedOtpApps) {
+          foundAppNames.add(app.getName());
+        }
+        for (ImportedOtpApp buildProfileOtpApp : buildProfileOtpApps) {
+          if (foundAppNames.add(buildProfileOtpApp.getName())) importedOtpApps.add(buildProfileOtpApp);
+        }
         for (ImportedOtpApp testProfileOtpApp : testProfileOtpApps) {
-          if (!foundAppNames.contains(testProfileOtpApp.getName())) importedOtpApps.add(testProfileOtpApp);
+          if (foundAppNames.add(testProfileOtpApp.getName())) importedOtpApps.add(testProfileOtpApp);
         }
 
         myFoundOtpApps = new ArrayList<>(importedOtpApps);
@@ -200,8 +226,19 @@ public class RebarProjectImportBuilder extends ProjectImportBuilder<ImportedOtpA
     return !myFoundOtpApps.isEmpty();
   }
 
-  private static boolean isRelDirectory(String projectRootPath, String path) {
-    return (projectRootPath + "/rel").equals(path);
+  private static boolean isRelDirectory(@NotNull VirtualFile projectRoot, @NotNull VirtualFile dir) {
+    String relativePath = VfsUtilCore.getRelativePath(dir, projectRoot);
+    if (relativePath == null) return false;
+    if ("rel".equals(relativePath)) return true;
+    List<String> segments = StringUtil.split(relativePath, "/");
+    int buildIndex = segments.indexOf("_build");
+    return buildIndex >= 0 && buildIndex + 2 == segments.size() - 1 && "rel".equals(segments.get(buildIndex + 2));
+  }
+
+  private static boolean isInBuildDirectory(@NotNull VirtualFile projectRoot, @NotNull VirtualFile file) {
+    String relativePath = VfsUtilCore.getRelativePath(file, projectRoot);
+    if (relativePath == null) return false;
+    return StringUtil.split(relativePath, "/").contains("_build");
   }
 
   @SuppressWarnings("DialogTitleCapitalization")
@@ -367,7 +404,7 @@ public class RebarProjectImportBuilder extends ProjectImportBuilder<ImportedOtpA
       public boolean visitFile(@NotNull VirtualFile file) {
         indicator.checkCanceled();
         if (file.isDirectory()) {
-          if (isExamplesDirectory(file) || isRelDirectory(root.getPath(), file.getPath())) return false;
+          if (isExamplesDirectory(file) || isRelDirectory(root, file)) return false;
           indicator.setText2(file.getPath());
         }
         else if (file.getName().equalsIgnoreCase("rebar.config")) {
