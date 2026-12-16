@@ -20,9 +20,13 @@ import com.intellij.openapi.project.Project;
 import com.intellij.openapi.util.text.StringUtil;
 import com.intellij.psi.PsiElement;
 import com.intellij.psi.PsiFileFactory;
+import com.intellij.psi.util.PsiTreeUtil;
 import org.intellij.erlang.ErlangLanguage;
 import org.intellij.erlang.psi.*;
 import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
+
+import java.util.List;
 
 @SuppressWarnings("ConstantConditions")
 public class ErlangElementFactory {
@@ -44,6 +48,14 @@ public class ErlangElementFactory {
   public static ErlangExpression createExpressionFromText(@NotNull Project project, @NotNull String text) {
     ErlangFile fileFromText = createFileFromText(project, "f() -> " + text + ".");
     return fileFromText.getFunctions().getFirst().getFirstClause().getClauseBody().getExpressionList().getFirst();
+  }
+
+  @Nullable
+  public static ErlangStringLiteral createStringLiteralFromText(@NotNull Project project, @NotNull String text) {
+    ErlangFile fileFromText = createFileFromText(project, "f() -> " + text + ".");
+    if (PsiTreeUtil.hasErrorElements(fileFromText)) return null;
+    List<ErlangExpression> expressions = fileFromText.getFunctions().getFirst().getFirstClause().getClauseBody().getExpressionList();
+    return expressions.size() == 1 && expressions.getFirst() instanceof ErlangStringLiteral literal ? literal : null;
   }
 
   @NotNull
