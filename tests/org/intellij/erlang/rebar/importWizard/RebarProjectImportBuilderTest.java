@@ -127,6 +127,13 @@ public class RebarProjectImportBuilderTest extends ProjectWizardTestCase {
     });
   }
 
+  public void testWizardImportOfCompiledRebar3Project() throws Exception {
+    Project createdProject = doTest(null);
+    Module[] modules = ModuleManager.getInstance(createdProject).getModules();
+    assertEquals(1, modules.length);
+    assertEquals("demo", modules[0].getName());
+  }
+
   // disabled as we use rebar 3 as default right now
   public void _testEmbeddedRebar() throws Exception {
     Project createdProject = doTest(null);
