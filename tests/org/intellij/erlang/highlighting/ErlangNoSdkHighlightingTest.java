@@ -60,4 +60,13 @@ public class ErlangNoSdkHighlightingTest extends ErlangHighlightingTestBase {
     enableErlang29SyntaxInspection();
     myFixture.checkHighlighting(true, false, false);
   }
+
+  public void testControlEscapeWithoutErlangSdk() {
+    myFixture.configureByText("a.erl", """
+      -module(a).
+      -export([f/0]).
+      f() -> "\\^1".
+      """);
+    myFixture.checkHighlighting(true, false, false);
+  }
 }

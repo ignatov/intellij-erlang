@@ -41,7 +41,7 @@ public final class ErlangSdkRelease {
 
   // The release with most features, assumed to be in effect if the version cannot be determined. The parser will use
   // this to guess the features available in the Erlang SDK.
-  public static final ErlangSdkRelease DefaultRelease = V_29_0;
+  public static final ErlangSdkRelease DefaultRelease = V_25_0;
 
   private static final Pattern VERSION_PATTERN = Pattern.compile("Erlang/OTP (\\S+) \\[erts-(\\S+)]");
   private static final Pattern NEW_VERSION_PATTERN = Pattern.compile("OTP (\\S+), erts-(\\S+)");
