@@ -26,7 +26,8 @@ public class ErlangStringManipulator extends AbstractElementManipulator<ErlangSt
   @Override
   public ErlangStringLiteral handleContentChange(@NotNull ErlangStringLiteral psi, @NotNull TextRange range, String newContent) throws IncorrectOperationException {
     String oldText = psi.getText();
-    String newText = oldText.substring(0, range.getStartOffset()) + newContent + oldText.substring(range.getEndOffset());
+    String lineBreak = newContent != null && !newContent.isEmpty() ? emptyTripleQuotedLineBreak(oldText, range) : "";
+    String newText = oldText.substring(0, range.getStartOffset()) + newContent + lineBreak + oldText.substring(range.getEndOffset());
     return psi.updateText(newText);
   }
 
@@ -39,13 +40,8 @@ public class ErlangStringManipulator extends AbstractElementManipulator<ErlangSt
   private static TextRange getStringTokenRange(ErlangStringLiteral element) {
     String text = element.getText();
     int length = text.length();
-    int start = 0;
-    if (start < length && text.charAt(start) == '~') {
-      start++;
-      if (start < length && "bBsS".indexOf(text.charAt(start)) >= 0) start++;
-    }
-    int quotes = 0;
-    while (start + quotes < length && text.charAt(start + quotes) == '"') quotes++;
+    int start = prefixEnd(text);
+    int quotes = leadingQuotes(text, start);
     if (quotes >= 3) {
       int contentStart = start + quotes;
       int end = length >= contentStart + quotes && endsWithQuotes(text, quotes) ? length - quotes : length;
@@ -56,6 +52,42 @@ public class ErlangStringManipulator extends AbstractElementManipulator<ErlangSt
     int contentStart = start + 1;
     int end = length > contentStart && text.charAt(length - 1) == closingDelimiter(open) ? length - 1 : length;
     return TextRange.create(contentStart, end);
+  }
+
+  private static int prefixEnd(String text) {
+    int length = text.length();
+    int start = 0;
+    if (start < length && text.charAt(start) == '~') {
+      start++;
+      if (start < length && "bBsS".indexOf(text.charAt(start)) >= 0) start++;
+    }
+    return start;
+  }
+
+  private static int leadingQuotes(String text, int start) {
+    int quotes = 0;
+    while (start + quotes < text.length() && text.charAt(start + quotes) == '"') quotes++;
+    return quotes;
+  }
+
+  private static String emptyTripleQuotedLineBreak(String text, TextRange range) {
+    if (!range.isEmpty()) return "";
+    int start = prefixEnd(text);
+    int quotes = leadingQuotes(text, start);
+    if (quotes < 3) return "";
+    int contentStart = start + quotes;
+    int length = text.length();
+    if (length < contentStart + quotes || !endsWithQuotes(text, quotes)) return "";
+    int end = length - quotes;
+    int lineBreak = contentStart;
+    while (lineBreak < end && isBlank(text.charAt(lineBreak))) lineBreak++;
+    if (lineBreak >= end || text.charAt(lineBreak) != '\n') return "";
+    int afterLineBreak = lineBreak + 1;
+    if (range.getStartOffset() != afterLineBreak) return "";
+    for (int i = afterLineBreak; i < end; i++) {
+      if (!isBlank(text.charAt(i))) return "";
+    }
+    return lineBreak > contentStart && text.charAt(lineBreak - 1) == '\r' ? "\r\n" : "\n";
   }
 
   private static boolean endsWithQuotes(String text, int quotes) {
