@@ -46,6 +46,36 @@ public class ErlangSmallIdeHighlightingTest extends ErlangHighlightingTestBase {
     doTest();
   }
 
+  public void testOtp27SyntaxWithoutErlangSdk() {
+    myFixture.configureByText("a.erl", """
+      -module(a).
+      -export([f/0]).
+      f() -> ~"abc".
+      """);
+    enableErlang27SyntaxInspection();
+    myFixture.checkHighlighting(true, false, false);
+  }
+
+  public void testOtp28SyntaxWithoutErlangSdk() {
+    myFixture.configureByText("a.erl", """
+      -module(a).
+      -export([f/0]).
+      f() -> [X || X <:- [1, 2]].
+      """);
+    enableErlang28SyntaxInspection();
+    myFixture.checkHighlighting(true, false, false);
+  }
+
+  public void testOtp29SyntaxWithoutErlangSdk() {
+    myFixture.configureByText("a.erl", """
+      -module(a).
+      -export([f/0]).
+      f() -> [I, -I || I <- [1, 2]].
+      """);
+    enableErlang29SyntaxInspection();
+    myFixture.checkHighlighting(true, false, false);
+  }
+
   // #1727: every clause binds its own X; highlighting must not take seconds per clause (1000 clauses hung for minutes)
   public void testLongReceiveClauses() {
     long start = System.nanoTime();
