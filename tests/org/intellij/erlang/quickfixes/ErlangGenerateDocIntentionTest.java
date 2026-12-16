@@ -63,6 +63,77 @@ public class ErlangGenerateDocIntentionTest extends ErlangQuickFixTestBase {
   public void testNoActionOutsideFunction()      { doNoActionTest(); }
   public void testNoActionInFunctionBody()       { doNoActionTest(); }
 
+  public void testAvailableAfterTrailingCommentOfPreviousFunction() {
+    myFixture.configureByText("a.erl", """
+      g() -> ok. %% trailing g
+      <caret>h() -> ok.
+      """);
+    assertTrue(intention().isAvailable(getProject(), myFixture.getEditor(), myFixture.getFile()));
+  }
+
+  public void testNotAvailableIfDocExistsBeforeSpecWithTrailingComment() {
+    myFixture.configureByText("a.erl", """
+      %% Does h.
+      -spec h() -> ok. % spec note
+      <caret>h() -> ok.
+      """);
+    assertFalse(intention().isAvailable(getProject(), myFixture.getEditor(), myFixture.getFile()));
+  }
+
+  public void testAvailableAfterExportWithTrailingCommentAndCommentAbove() {
+    myFixture.configureByText("a.erl", """
+      -module(m).
+      %% Public API
+      -export([h/0]). % exports
+      <caret>h() -> ok.
+      """);
+    assertTrue(intention().isAvailable(getProject(), myFixture.getEditor(), myFixture.getFile()));
+  }
+
+  public void testAvailableAfterUnrelatedSpecWithTrailingComment() {
+    myFixture.configureByText("a.erl", """
+      -module(m).
+      %% Does g.
+      -spec g() -> ok. % note
+      <caret>h() -> ok.
+      g() -> ok.
+      """);
+    assertTrue(intention().isAvailable(getProject(), myFixture.getEditor(), myFixture.getFile()));
+  }
+
+  public void testNotAvailableIfDocExistsBeforeMacroNamedSpec() {
+    myFixture.configureByText("a.erl", """
+      -module(m).
+      -define(NAME, h).
+      %% Does h.
+      -spec ?NAME() -> ok.
+      <caret>h() -> ok.
+      """);
+    assertFalse(intention().isAvailable(getProject(), myFixture.getEditor(), myFixture.getFile()));
+  }
+
+  public void testAvailableAfterCompileAttributeForOtherFunctionWithTrailingComment() {
+    myFixture.configureByText("a.erl", """
+      -module(m).
+      %% Inline g for speed.
+      -compile({inline, [g/0]}). % note
+      <caret>h() -> ok.
+      g() -> ok.
+      """);
+    assertTrue(intention().isAvailable(getProject(), myFixture.getEditor(), myFixture.getFile()));
+  }
+
+  public void testAvailableAfterDialyzerAttributeForOtherFunctionWithTrailingComment() {
+    myFixture.configureByText("a.erl", """
+      -module(m).
+      %% Suppress warning for g.
+      -dialyzer({nowarn_function, g/0}). % note
+      <caret>h() -> ok.
+      g() -> ok.
+      """);
+    assertTrue(intention().isAvailable(getProject(), myFixture.getEditor(), myFixture.getFile()));
+  }
+
   public void testNotAvailableInNonErlangFile() {
     myFixture.configureByText("a.txt", "foo<caret>() -> ok.");
     assertFalse(intention().isAvailable(getProject(), myFixture.getEditor(), myFixture.getFile()));

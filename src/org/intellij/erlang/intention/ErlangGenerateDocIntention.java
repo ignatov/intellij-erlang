@@ -21,12 +21,9 @@ import com.intellij.codeInsight.template.TemplateManager;
 import com.intellij.codeInsight.template.impl.ConstantNode;
 import com.intellij.openapi.editor.Editor;
 import com.intellij.openapi.project.Project;
-import com.intellij.psi.PsiComment;
-import com.intellij.psi.PsiElement;
 import com.intellij.psi.PsiFile;
-import com.intellij.psi.PsiWhiteSpace;
 import com.intellij.util.IncorrectOperationException;
-import org.intellij.erlang.ErlangParserDefinition;
+import org.intellij.erlang.documentation.ErlangDocUtil;
 import org.intellij.erlang.psi.*;
 import org.intellij.erlang.statistics.ErlangUsageCounters;
 import org.jetbrains.annotations.NotNull;
@@ -50,26 +47,7 @@ public class ErlangGenerateDocIntention extends ErlangBaseNamedElementIntention 
 
     if (function == null) return false;
 
-    return findFunctionComment(function) == null;
-  }
-
-  @Nullable
-  private static PsiComment findFunctionComment(ErlangFunction function) {
-    if (function == null) return null;
-
-    for (PsiElement child = function.getPrevSibling(); child != null; child = child.getPrevSibling()) {
-      if (child instanceof PsiComment comment) {
-        if (comment.getTokenType() == ErlangParserDefinition.ERL_FUNCTION_DOC_COMMENT) return comment;
-
-        return null;
-      }
-      if (child instanceof ErlangAttribute) continue;
-      if (child instanceof PsiWhiteSpace) continue;
-
-      return null;
-    }
-
-    return null;
+    return ErlangDocUtil.findFunctionDocComment(function) == null;
   }
 
   @Override

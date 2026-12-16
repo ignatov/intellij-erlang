@@ -341,15 +341,10 @@ final class ErlangMacroDocProvider implements ElementDocProvider {
            StringUtil.countNewLines(whiteSpace.getText()) == 1 &&
            whiteSpace.getPrevSibling() instanceof PsiComment comment &&
            comment.getTokenType() == ErlangParserDefinition.ERL_FUNCTION_DOC_COMMENT &&
-           startsLine(comment)) {
+           ErlangDocUtil.startsLine(comment)) {
       result.add(comment);
       current = comment;
     }
     return ContainerUtil.reverse(result);
-  }
-
-  private static boolean startsLine(@NotNull PsiElement comment) {
-    PsiElement before = comment.getPrevSibling();
-    return before == null || before instanceof PsiWhiteSpace && before.textContains('\n');
   }
 }

@@ -44,7 +44,8 @@ final class ErlangModuleDocProvider implements ElementDocProvider {
   public String getDocText() {
     PsiElement parent = myErlangModule.getParent();
     PsiComment comment = PsiTreeUtil.getPrevSiblingOfType(parent, PsiComment.class);
-    if (comment != null && comment.getTokenType() == ErlangParserDefinition.ERL_MODULE_DOC_COMMENT) {
+    if (comment != null && comment.getTokenType() == ErlangParserDefinition.ERL_MODULE_DOC_COMMENT &&
+        ErlangDocUtil.startsLine(comment)) {
       List<PsiComment> comments = ErlangDocUtil.collectPrevComments(comment);
       String commentsText = ErlangDocUtil.getCommentText(comments, "%%%", ErlangDocUtil.EDOC_MODULE_TAGS);
       return ErlangDocUtil.wrapInPreTag(commentsText);
