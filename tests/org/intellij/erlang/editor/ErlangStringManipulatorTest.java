@@ -237,6 +237,55 @@ public class ErlangStringManipulatorTest extends ErlangLightPlatformCodeInsightF
     assertEquals("f() ->\n  \"\"\"\n  hey\n  there\n  world\n  \"\"\".", myFixture.getEditor().getDocument().getText());
   }
 
+  public void testTripleQuotedSubRangeContentChangePreservesNextLineIndent() {
+    ErlangStringLiteral literal = literalAtCaret("f() ->\n  \"\"\"\n  <caret>x\n  world\n  \"\"\".");
+    String hostText = literal.getText();
+    int xStart = hostText.indexOf("x");
+    TextRange subRange = TextRange.create(xStart, xStart + 2);
+    WriteCommandAction.runWriteCommandAction(getProject(), () -> {
+      ElementManipulators.handleContentChange(literal, subRange, "z\n");
+    });
+    assertEquals("f() ->\n  \"\"\"\n  z\n  world\n  \"\"\".", myFixture.getEditor().getDocument().getText());
+
+    ErlangStringLiteral splitLine = literalAtCaret("f() ->\n  \"\"\"\n  he<caret>llo\n  \"\"\".");
+    String splitHost = splitLine.getText();
+    int heStart = splitHost.indexOf("he");
+    TextRange heRange = TextRange.create(heStart, heStart + 2);
+    WriteCommandAction.runWriteCommandAction(getProject(), () -> {
+      ElementManipulators.handleContentChange(splitLine, heRange, "a\n");
+    });
+    assertEquals("f() ->\n  \"\"\"\n  a\n  llo\n  \"\"\".", myFixture.getEditor().getDocument().getText());
+  }
+
+  public void testTripleQuotedEscaperSubRangeIntersectingIndentPrefix() {
+    ErlangStringLiteral literal = literalAtCaret("f() ->\n  \"\"\"\n  <caret>x\n  world\n  \"\"\".");
+    ErlangStringLiteralEscaper escaper = literal.createLiteralTextEscaper();
+
+    // Range [5, 7) starts inside line 1's 2-space indentation prefix [4, 6)
+    TextRange startsInIndent = TextRange.create(5, 7);
+    StringBuilder decodedStart = new StringBuilder();
+    assertTrue(escaper.decode(startsInIndent, decodedStart));
+    assertEquals("x", decodedStart.toString());
+    assertEquals(6, escaper.getOffsetInHost(0, startsInIndent));
+    assertEquals(7, escaper.getOffsetInHost(1, startsInIndent));
+
+    // Range [6, 9) ends inside line 2's 2-space indentation prefix [8, 10)
+    TextRange endsInIndent = TextRange.create(6, 9);
+    StringBuilder decodedEnd = new StringBuilder();
+    assertTrue(escaper.decode(endsInIndent, decodedEnd));
+    assertEquals("x\n", decodedEnd.toString());
+    assertEquals(6, escaper.getOffsetInHost(0, endsInIndent));
+    assertEquals(7, escaper.getOffsetInHost(1, endsInIndent));
+    assertEquals(9, escaper.getOffsetInHost(2, endsInIndent));
+
+    // Range [4, 5) lies entirely inside line 1's indentation prefix [4, 6)
+    TextRange withinIndent = TextRange.create(4, 5);
+    StringBuilder decodedWithin = new StringBuilder();
+    assertTrue(escaper.decode(withinIndent, decodedWithin));
+    assertEquals("", decodedWithin.toString());
+    assertEquals(5, escaper.getOffsetInHost(0, withinIndent));
+  }
+
   public void testPlainStringAndSigilEscaperUnaffected() {
     ErlangStringLiteral plain = literalAtCaret("f() -> \"  a<caret>bc\".");
     ErlangStringLiteralEscaper plainEscaper = plain.createLiteralTextEscaper();

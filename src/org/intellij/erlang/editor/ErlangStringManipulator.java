@@ -35,7 +35,9 @@ public class ErlangStringManipulator extends AbstractElementManipulator<ErlangSt
         int start = range.getStartOffset();
         int end = range.getEndOffset();
         boolean atLineStart = start > 0 && oldText.charAt(start - 1) == '\n';
-        boolean followedByLineContent = end < info.contentRange().getEndOffset() &&
+        boolean suffixAtLineStart = end > 0 && oldText.charAt(end - 1) == '\n';
+        boolean followedByLineContent = !suffixAtLineStart &&
+                                        end < info.contentRange().getEndOffset() &&
                                         oldText.charAt(end) != '\n' &&
                                         oldText.charAt(end) != '\r';
         replacement = indentLines(newContent, indent, atLineStart, followedByLineContent);

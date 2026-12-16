@@ -82,11 +82,15 @@ public class ErlangStringLiteralEscaper extends LiteralTextEscaper<ErlangStringL
     int[] offsets = new int[end - start + 1];
     int decodedLen = 0;
     int i = start;
+    if (start > 0) {
+      int lineStart = text.lastIndexOf('\n', start - 1) + 1;
+      if (lineStart > 0 && start < lineStart + indentLength && text.regionMatches(lineStart, indent, 0, indentLength)) {
+        i = Math.min(end, lineStart + indentLength);
+      }
+    }
     while (i < end) {
-      if (i > 0 && text.charAt(i - 1) == '\n' &&
-          i + indentLength <= end &&
-          text.regionMatches(i, indent, 0, indentLength)) {
-        i += indentLength;
+      if (i > 0 && text.charAt(i - 1) == '\n' && text.regionMatches(i, indent, 0, indentLength)) {
+        i = Math.min(end, i + indentLength);
         continue;
       }
       offsets[decodedLen++] = i;
