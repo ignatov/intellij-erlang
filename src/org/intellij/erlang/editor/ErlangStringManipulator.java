@@ -26,8 +26,10 @@ public class ErlangStringManipulator extends AbstractElementManipulator<ErlangSt
   @Override
   public ErlangStringLiteral handleContentChange(@NotNull ErlangStringLiteral psi, @NotNull TextRange range, String newContent) throws IncorrectOperationException {
     String oldText = psi.getText();
-    String lineBreak = newContent != null && !newContent.isEmpty() ? emptyTripleQuotedLineBreak(oldText, range) : "";
-    String newText = oldText.substring(0, range.getStartOffset()) + newContent + lineBreak + oldText.substring(range.getEndOffset());
+    String replacement = newContent != null && !newContent.isEmpty()
+                         ? formatEmptyTripleQuotedContent(oldText, range, newContent)
+                         : newContent;
+    String newText = oldText.substring(0, range.getStartOffset()) + replacement + oldText.substring(range.getEndOffset());
     return psi.updateText(newText);
   }
 
@@ -70,24 +72,48 @@ public class ErlangStringManipulator extends AbstractElementManipulator<ErlangSt
     return quotes;
   }
 
-  private static String emptyTripleQuotedLineBreak(String text, TextRange range) {
-    if (!range.isEmpty()) return "";
+  private static String formatEmptyTripleQuotedContent(String text, TextRange range, String newContent) {
+    if (!range.isEmpty()) return newContent;
     int start = prefixEnd(text);
     int quotes = leadingQuotes(text, start);
-    if (quotes < 3) return "";
+    if (quotes < 3) return newContent;
     int contentStart = start + quotes;
     int length = text.length();
-    if (length < contentStart + quotes || !endsWithQuotes(text, quotes)) return "";
+    if (length < contentStart + quotes || !endsWithQuotes(text, quotes)) return newContent;
     int end = length - quotes;
     int lineBreak = contentStart;
     while (lineBreak < end && isBlank(text.charAt(lineBreak))) lineBreak++;
-    if (lineBreak >= end || text.charAt(lineBreak) != '\n') return "";
+    if (lineBreak >= end || text.charAt(lineBreak) != '\n') return newContent;
     int afterLineBreak = lineBreak + 1;
-    if (range.getStartOffset() != afterLineBreak) return "";
+    if (range.getStartOffset() != afterLineBreak) return newContent;
     for (int i = afterLineBreak; i < end; i++) {
-      if (!isBlank(text.charAt(i))) return "";
+      char c = text.charAt(i);
+      if (c != ' ' && c != '\t') return newContent;
     }
-    return lineBreak > contentStart && text.charAt(lineBreak - 1) == '\r' ? "\r\n" : "\n";
+    String indent = text.substring(afterLineBreak, end);
+    String eol = lineBreak > contentStart && text.charAt(lineBreak - 1) == '\r' ? "\r\n" : "\n";
+    return indentLines(newContent, indent) + eol;
+  }
+
+  private static String indentLines(String content, String indent) {
+    if (indent.isEmpty()) return content;
+    StringBuilder result = new StringBuilder(content.length() + indent.length());
+    int lineStart = 0;
+    int length = content.length();
+    while (lineStart < length) {
+      int lineEnd = content.indexOf('\n', lineStart);
+      int nextStart = lineEnd < 0 ? length : lineEnd + 1;
+      int textEnd = lineEnd < 0 ? length : lineEnd;
+      if (textEnd > lineStart && content.charAt(textEnd - 1) == '\r') {
+        textEnd--;
+      }
+      if (textEnd > lineStart && (textEnd - lineStart < indent.length() || !content.regionMatches(lineStart, indent, 0, indent.length()))) {
+        result.append(indent);
+      }
+      result.append(content, lineStart, nextStart);
+      lineStart = nextStart;
+    }
+    return result.toString();
   }
 
   private static boolean endsWithQuotes(String text, int quotes) {
