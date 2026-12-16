@@ -111,6 +111,30 @@ public class ErlangStringManipulatorTest extends ErlangLightPlatformCodeInsightF
     assertEquals("f() -> \"\"\"\n  xyz\n  \"\"\".", myFixture.getEditor().getDocument().getText());
   }
 
+  public void testEmptyTripleQuotedUnindentedContentChange() {
+    ErlangStringLiteral literal = literalAtCaret("f() -> \"\"\"\n  <caret>\"\"\".");
+    WriteCommandAction.runWriteCommandAction(getProject(), () -> {
+      ElementManipulators.handleContentChange(literal, "abc");
+    });
+    assertEquals("f() -> \"\"\"\n  abc\n  \"\"\".", myFixture.getEditor().getDocument().getText());
+  }
+
+  public void testEmptyTripleQuotedMultilineUnindentedContentChange() {
+    ErlangStringLiteral literal = literalAtCaret("f() -> \"\"\"\n  <caret>\"\"\".");
+    WriteCommandAction.runWriteCommandAction(getProject(), () -> {
+      ElementManipulators.handleContentChange(literal, "abc\n\ndef");
+    });
+    assertEquals("f() -> \"\"\"\n  abc\n\n  def\n  \"\"\".", myFixture.getEditor().getDocument().getText());
+  }
+
+  public void testEmptyTripleQuotedTabIndentedContentChange() {
+    ErlangStringLiteral literal = literalAtCaret("f() -> \"\"\"\n\t<caret>\"\"\".");
+    WriteCommandAction.runWriteCommandAction(getProject(), () -> {
+      ElementManipulators.handleContentChange(literal, "abc");
+    });
+    assertEquals("f() -> \"\"\"\n\tabc\n\t\"\"\".", myFixture.getEditor().getDocument().getText());
+  }
+
   public void testEmptyTripleQuotedContentChangeWithEmptyText() {
     ErlangStringLiteral literal = literalAtCaret("f() -> \"\"\"\n  <caret>\"\"\".");
     WriteCommandAction.runWriteCommandAction(getProject(), () -> {
