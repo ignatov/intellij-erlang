@@ -34,13 +34,9 @@ public class ErlangStringManipulator extends AbstractElementManipulator<ErlangSt
       if (!indent.isEmpty()) {
         int start = range.getStartOffset();
         int end = range.getEndOffset();
-        boolean atLineStart = start > 0 && oldText.charAt(start - 1) == '\n';
-        boolean suffixAtLineStart = end > 0 && oldText.charAt(end - 1) == '\n';
-        boolean followedByLineContent = !suffixAtLineStart &&
-                                        end < info.contentRange().getEndOffset() &&
-                                        oldText.charAt(end) != '\n' &&
-                                        oldText.charAt(end) != '\r';
-        replacement = indentLines(newContent, indent, atLineStart, followedByLineContent);
+        int startCol = startIndentColumn(oldText, start, indent);
+        int endNeed = trailingIndentNeed(oldText, end, info.contentRange().getEndOffset(), indent);
+        replacement = indentLines(newContent, indent, startCol, endNeed);
       }
       if (info.emptyWithoutClosingNewline() &&
           range.equals(info.contentRange()) &&
@@ -121,25 +117,49 @@ public class ErlangStringManipulator extends AbstractElementManipulator<ErlangSt
     return new TripleQuotedInfo(TextRange.create(contentStart, Math.max(contentStart, contentEnd)), indent, emptyWithoutClosingNewline);
   }
 
+  private static int indentPrefixOffset(@NotNull String text, int offset, @NotNull String indent) {
+    if (offset <= 0) return -1;
+    int lineStart = text.lastIndexOf('\n', offset - 1) + 1;
+    if (lineStart <= 0) return -1;
+    int rel = offset - lineStart;
+    return rel < indent.length() && text.regionMatches(lineStart, indent, 0, indent.length()) ? rel : -1;
+  }
+
+  private static int startIndentColumn(@NotNull String text, int start, @NotNull String indent) {
+    if (start > 0 && text.charAt(start - 1) == '\n') return 0;
+    int rel = indentPrefixOffset(text, start, indent);
+    return rel >= 0 ? rel : indent.length();
+  }
+
+  private static int trailingIndentNeed(@NotNull String text, int end, int contentEnd, @NotNull String indent) {
+    if (end >= contentEnd || text.charAt(end) == '\n' || text.charAt(end) == '\r') return 0;
+    if (end > 0 && text.charAt(end - 1) == '\n') return 0;
+    int rel = indentPrefixOffset(text, end, indent);
+    return rel >= 0 ? rel : indent.length();
+  }
+
   private static @NotNull String indentLines(@NotNull String content, @NotNull String indent,
-                                             boolean atLineStart, boolean followedByLineContent) {
+                                             int startCol, int endNeed) {
     StringBuilder result = new StringBuilder(content.length() + indent.length() * 4);
     int len = content.length();
     int lineStart = 0;
-    boolean needIndent = atLineStart;
+    int prefixStart = startCol;
     while (lineStart <= len) {
       int newline = content.indexOf('\n', lineStart);
       boolean isLast = newline < 0;
       int lineEnd = isLast ? len : newline;
       int textEnd = lineEnd > lineStart && content.charAt(lineEnd - 1) == '\r' ? lineEnd - 1 : lineEnd;
-      if (needIndent && (textEnd > lineStart || (isLast && followedByLineContent))) {
-        result.append(indent);
+      if (textEnd > lineStart) {
+        if (prefixStart < indent.length()) result.append(indent, prefixStart, indent.length());
+      }
+      else if (isLast && prefixStart < endNeed) {
+        result.append(indent, prefixStart, endNeed);
       }
       result.append(content, lineStart, lineEnd);
       if (isLast) break;
       result.append('\n');
       lineStart = newline + 1;
-      needIndent = true;
+      prefixStart = 0;
     }
     return result.toString();
   }

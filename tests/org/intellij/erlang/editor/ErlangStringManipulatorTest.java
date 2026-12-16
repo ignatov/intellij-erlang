@@ -286,6 +286,41 @@ public class ErlangStringManipulatorTest extends ErlangLightPlatformCodeInsightF
     assertEquals(5, escaper.getOffsetInHost(0, withinIndent));
   }
 
+  public void testTripleQuotedSubRangeRoundTripIntersectingIndentPrefix() {
+    String source = "f() ->\n  \"\"\"\n  <caret>x\n  world\n  \"\"\".";
+    String expected = source.replace("<caret>", "");
+    for (TextRange range : new TextRange[]{
+      TextRange.create(5, 7),
+      TextRange.create(6, 9),
+      TextRange.create(4, 5),
+      TextRange.create(5, 6),
+      TextRange.create(4, 6),
+      TextRange.create(5, 9)
+    }) {
+      ErlangStringLiteral literal = literalAtCaret(source);
+      ErlangStringLiteralEscaper escaper = literal.createLiteralTextEscaper();
+      StringBuilder decoded = new StringBuilder();
+      assertTrue(range.toString(), escaper.decode(range, decoded));
+      WriteCommandAction.runWriteCommandAction(getProject(), () -> {
+        ElementManipulators.handleContentChange(literal, range, decoded.toString());
+      });
+      assertEquals("round-trip failed for " + range, expected, myFixture.getEditor().getDocument().getText());
+    }
+
+    // Non-identity edits on ranges intersecting indentation prefixes
+    ErlangStringLiteral startInIndent = literalAtCaret(source);
+    WriteCommandAction.runWriteCommandAction(getProject(), () -> {
+      ElementManipulators.handleContentChange(startInIndent, TextRange.create(5, 7), "z");
+    });
+    assertEquals("f() ->\n  \"\"\"\n  z\n  world\n  \"\"\".", myFixture.getEditor().getDocument().getText());
+
+    ErlangStringLiteral endInIndent = literalAtCaret(source);
+    WriteCommandAction.runWriteCommandAction(getProject(), () -> {
+      ElementManipulators.handleContentChange(endInIndent, TextRange.create(6, 9), "z\n");
+    });
+    assertEquals("f() ->\n  \"\"\"\n  z\n  world\n  \"\"\".", myFixture.getEditor().getDocument().getText());
+  }
+
   public void testPlainStringAndSigilEscaperUnaffected() {
     ErlangStringLiteral plain = literalAtCaret("f() -> \"  a<caret>bc\".");
     ErlangStringLiteralEscaper plainEscaper = plain.createLiteralTextEscaper();
