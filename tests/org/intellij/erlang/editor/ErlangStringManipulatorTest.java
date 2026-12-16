@@ -23,6 +23,7 @@ import com.intellij.psi.ElementManipulators;
 import com.intellij.testFramework.LightProjectDescriptor;
 import com.intellij.testFramework.fixtures.DefaultLightProjectDescriptor;
 import org.intellij.erlang.psi.ErlangStringLiteral;
+import org.intellij.erlang.psi.impl.ErlangElementFactory;
 import org.intellij.erlang.sdk.ErlangSdkRelease;
 import org.intellij.erlang.sdk.ErlangSdkType;
 import org.intellij.erlang.utils.ErlangLightPlatformCodeInsightFixtureTestCase;
@@ -125,6 +126,15 @@ public class ErlangStringManipulatorTest extends ErlangLightPlatformCodeInsightF
       ElementManipulators.handleContentChange(literal, "abc\n\ndef");
     });
     assertEquals("f() -> \"\"\"\n  abc\n\n  def\n  \"\"\".", myFixture.getEditor().getDocument().getText());
+  }
+
+  public void testEmptyTripleQuotedMultilineCrlfUnindentedContentChange() {
+    ErlangStringLiteral literal = (ErlangStringLiteral)ErlangElementFactory.createExpressionFromText(getProject(), "\"\"\"\r\n  \"\"\"");
+    ErlangStringLiteral updated = WriteCommandAction.writeCommandAction(getProject()).compute(
+      () -> ElementManipulators.handleContentChange(literal, "abc\r\n\r\ndef")
+    );
+    assertNotNull(updated);
+    assertEquals("\"\"\"\r\n  abc\r\n\r\n  def\r\n  \"\"\"", updated.getText());
   }
 
   public void testEmptyTripleQuotedTabIndentedContentChange() {
