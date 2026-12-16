@@ -56,6 +56,7 @@ import org.intellij.erlang.console.ErlangConsoleUtil;
 import org.intellij.erlang.facet.ErlangFacet;
 import org.intellij.erlang.facet.ErlangFacetType;
 import org.intellij.erlang.icons.ErlangIcons;
+import org.intellij.erlang.module.ErlangModuleType;
 import org.intellij.erlang.psi.ErlangBehaviour;
 import org.intellij.erlang.psi.ErlangFile;
 import org.intellij.erlang.psi.impl.ErlangPsiImplUtil;
@@ -73,7 +74,10 @@ import org.jetbrains.jps.model.module.JpsModuleSourceRootType;
 import javax.swing.*;
 import java.io.File;
 import java.io.IOException;
+import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Proxy;
 import java.nio.file.Files;
+import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -604,6 +608,106 @@ public class RebarProjectImportBuilderTest extends ProjectWizardTestCase {
     assertNotNull(appASrc);
     assertSameElements(Arrays.asList(ModuleRootManager.getInstance(a).getContentRoots()), appARoot);
     assertSameElements(Arrays.asList(ModuleRootManager.getInstance(a).getSourceRoots()), appASrc);
+  }
+
+  public void testBuilderCommitLoadsReusedModuleFileOffEdt() throws Exception {
+    assertTrue(ApplicationManager.getApplication().isDispatchThread());
+    VirtualFile projectRoot = copyBuilderFixture("builderApps");
+    createModuleFileWithContentRoot(projectRoot, "apps/a/a.iml");
+
+    RebarProjectImportBuilder builder = new RebarProjectImportBuilder();
+    assertTrue(builder.setProjectRoot(projectRoot));
+    answerModuleFilesFound(Messages.YES);
+    assertTrue(builder.validate(null, getProject()));
+
+    ModifiableModuleModel delegate = ModuleManager.getInstance(getProject()).getModifiableModel();
+    List<Boolean> loadCalledOnEdt = Collections.synchronizedList(new ArrayList<>());
+    ModifiableModuleModel spyingModel = (ModifiableModuleModel) Proxy.newProxyInstance(
+      ModifiableModuleModel.class.getClassLoader(),
+      new Class<?>[]{ModifiableModuleModel.class},
+      (proxy, method, args) -> {
+        if ("loadModule".equals(method.getName())) {
+          loadCalledOnEdt.add(ApplicationManager.getApplication().isDispatchThread());
+        }
+        try {
+          return method.invoke(delegate, args);
+        }
+        catch (InvocationTargetException e) {
+          throw e.getTargetException();
+        }
+      });
+
+    List<Module> modules = builder.commit(getProject(), spyingModel, ModulesProvider.EMPTY_MODULES_PROVIDER);
+    assertEquals(Collections.singletonList(false), loadCalledOnEdt);
+    Module a = ContainerUtil.find(modules, m -> "a".equals(m.getName()));
+    assertNotNull(a);
+    VirtualFile appARoot = projectRoot.findFileByRelativePath("apps/a");
+    assertNotNull(appARoot);
+    assertSameElements(Arrays.asList(ModuleRootManager.getInstance(a).getContentRoots()), appARoot);
+  }
+
+  public void testBuilderCommitWithSymlinkedReusedModuleFileKeepsAppName() throws Exception {
+    if (SystemInfo.isWindows) return;
+    VirtualFile projectRoot = copyBuilderFixture("builderApps");
+    VirtualFile templateIml = createModuleFileWithContentRoot(projectRoot, "shared/template.iml");
+    Path symlinkPath = Paths.get(projectRoot.getPath(), "apps/a/a.iml");
+    Files.createSymbolicLink(symlinkPath, Paths.get(templateIml.getPath()));
+    VfsUtil.markDirtyAndRefresh(false, true, true, projectRoot);
+
+    RebarProjectImportBuilder builder = new RebarProjectImportBuilder();
+    assertTrue(builder.setProjectRoot(projectRoot));
+    answerModuleFilesFound(Messages.YES);
+    assertTrue(builder.validate(null, getProject()));
+
+    List<Module> modules = builder.commit(getProject(), null, ModulesProvider.EMPTY_MODULES_PROVIDER);
+    Module a = ContainerUtil.find(modules, m -> "a".equals(m.getName()));
+    assertNotNull("Expected module named 'a' rather than symlink target name", a);
+    assertNull(ModuleManager.getInstance(getProject()).findModuleByName("template"));
+
+    VirtualFile appARoot = projectRoot.findFileByRelativePath("apps/a");
+    VirtualFile appASrc = projectRoot.findFileByRelativePath("apps/a/src");
+    assertNotNull(appARoot);
+    assertNotNull(appASrc);
+    assertSameElements(Arrays.asList(ModuleRootManager.getInstance(a).getContentRoots()), appARoot);
+    assertSameElements(Arrays.asList(ModuleRootManager.getInstance(a).getSourceRoots()), appASrc);
+  }
+
+  public void testBuilderCommitWithSameNameModuleAtDifferentPathSkipsCollidingApp() throws Exception {
+    VirtualFile projectRoot = copyBuilderFixture("builderApps");
+    createModuleFileWithContentRoot(projectRoot, "apps/a/a.iml");
+
+    File otherAppDir = new File(getProject().getBasePath(), "other/a");
+    assertTrue(otherAppDir.mkdirs());
+    VirtualFile otherAppRoot = LocalFileSystem.getInstance().refreshAndFindFileByIoFile(otherAppDir);
+    assertNotNull(otherAppRoot);
+    Path otherImlPath = new File(otherAppDir, "a.iml").toPath().toAbsolutePath().normalize();
+    ApplicationManager.getApplication().runWriteAction(() -> {
+      ModifiableModuleModel initialModel = ModuleManager.getInstance(getProject()).getModifiableModel();
+      Module existingA = initialModel.newModule(otherImlPath, ErlangModuleType.getInstance().getId());
+      ModifiableRootModel rootModel = ModuleRootManager.getInstance(existingA).getModifiableModel();
+      rootModel.addContentEntry(otherAppRoot);
+      rootModel.commit();
+      initialModel.commit();
+    });
+
+    RebarProjectImportBuilder builder = new RebarProjectImportBuilder();
+    assertTrue(builder.setProjectRoot(projectRoot));
+    answerModuleFilesFound(Messages.YES);
+    assertTrue(builder.validate(null, getProject()));
+
+    List<Module> modules = builder.commit(getProject(), null, ModulesProvider.EMPTY_MODULES_PROVIDER);
+    assertEquals(Collections.singletonList("b"), ContainerUtil.map(modules, Module::getName));
+
+    Module existingA = ModuleManager.getInstance(getProject()).findModuleByName("a");
+    assertNotNull(existingA);
+    assertEquals(otherImlPath, existingA.getModuleNioFile().toAbsolutePath().normalize());
+    assertSameElements(Arrays.asList(ModuleRootManager.getInstance(existingA).getContentRoots()), otherAppRoot);
+
+    Module b = ModuleManager.getInstance(getProject()).findModuleByName("b");
+    assertNotNull(b);
+    VirtualFile appBRoot = projectRoot.findFileByRelativePath("apps/b");
+    assertNotNull(appBRoot);
+    assertSameElements(Arrays.asList(ModuleRootManager.getInstance(b).getContentRoots()), appBRoot);
   }
 
   public void testOpenProcessorQuickImportWithReusedModuleFile() throws Exception {

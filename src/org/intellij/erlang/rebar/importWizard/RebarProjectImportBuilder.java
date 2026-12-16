@@ -258,16 +258,20 @@ public class RebarProjectImportBuilder extends ProjectImportBuilder<ImportedOtpA
     final List<ModifiableRootModel> createdRootModels = new ArrayList<>();
     final ModifiableModuleModel obtainedModuleModel =
       moduleModel != null ? moduleModel : ModuleManager.getInstance(project).getModifiableModel();
+    Map<ImportedOtpApp, Module> loadedModules = loadExistingModules(project, obtainedModuleModel, mySelectedOtpApps);
     for (ImportedOtpApp importedOtpApp : mySelectedOtpApps) {
       VirtualFile ideaModuleDir = importedOtpApp.getRoot();
-      VirtualFile existingModuleFile = importedOtpApp.getIdeaModuleFile();
-      Module module = existingModuleFile != null
-                      ? loadExistingModule(obtainedModuleModel, importedOtpApp, existingModuleFile)
-                      : null;
+      Module module = loadedModules.get(importedOtpApp);
       boolean configureModule = module == null;
       if (module == null) {
         String ideaModuleDirPath = ideaModuleDir.getCanonicalPath();
         String ideaModuleFile = ideaModuleDirPath + File.separator + importedOtpApp.getName() + ".iml";
+        Module existing = obtainedModuleModel.findModuleByName(importedOtpApp.getName());
+        if (existing != null && !isSameModuleFile(existing, ideaModuleFile)) {
+          LOG.warn("Skipping module '" + importedOtpApp.getName() + "' at " + ideaModuleFile +
+                   ": a module with the same name already exists at " + existing.getModuleNioFile());
+          continue;
+        }
         module = obtainedModuleModel.newModule(ideaModuleFile, ErlangModuleType.getInstance().getId());
       }
       createdModules.add(module);
@@ -461,20 +465,37 @@ public class RebarProjectImportBuilder extends ProjectImportBuilder<ImportedOtpA
     }
   }
 
+  @NotNull
+  private static Map<ImportedOtpApp, Module> loadExistingModules(@NotNull Project project,
+                                                                 @NotNull ModifiableModuleModel moduleModel,
+                                                                 @NotNull List<ImportedOtpApp> importedOtpApps) {
+    if (!ContainerUtil.exists(importedOtpApps, app -> app.getIdeaModuleFile() != null)) {
+      return Collections.emptyMap();
+    }
+    return ProgressManager.getInstance().runProcessWithProgressSynchronously(() -> {
+      Map<ImportedOtpApp, Module> loaded = new LinkedHashMap<>();
+      for (ImportedOtpApp importedOtpApp : importedOtpApps) {
+        ProgressManager.checkCanceled();
+        VirtualFile existingModuleFile = importedOtpApp.getIdeaModuleFile();
+        if (existingModuleFile == null) continue;
+        Module module = loadExistingModule(moduleModel, importedOtpApp, existingModuleFile);
+        if (module != null) {
+          loaded.put(importedOtpApp, module);
+        }
+      }
+      return loaded;
+    }, "Loading Existing Modules", false, project);
+  }
+
   @Nullable
   private static Module loadExistingModule(@NotNull ModifiableModuleModel moduleModel,
                                            @NotNull ImportedOtpApp importedOtpApp,
                                            @NotNull VirtualFile existingModuleFile) {
     if (!existingModuleFile.isValid()) return null;
-    String canonicalPath = existingModuleFile.getCanonicalPath();
-    String moduleFilePath = canonicalPath != null ? canonicalPath : existingModuleFile.getPath();
+    String moduleFilePath = existingModuleFile.getPath();
     Module existing = moduleModel.findModuleByName(importedOtpApp.getName());
     if (existing != null) {
-      Path existingPath = existing.getModuleNioFile().toAbsolutePath().normalize();
-      if (existingPath.equals(Path.of(moduleFilePath).toAbsolutePath().normalize())) {
-        return existing;
-      }
-      return null;
+      return isSameModuleFile(existing, moduleFilePath) ? existing : null;
     }
     try {
       return moduleModel.loadModule(moduleFilePath);
@@ -483,6 +504,11 @@ public class RebarProjectImportBuilder extends ProjectImportBuilder<ImportedOtpA
       LOG.warn("Failed to load existing module file " + moduleFilePath, e);
       return null;
     }
+  }
+
+  private static boolean isSameModuleFile(@NotNull Module existing, @NotNull String moduleFilePath) {
+    Path existingPath = existing.getModuleNioFile().toAbsolutePath().normalize();
+    return existingPath.equals(Path.of(moduleFilePath).toAbsolutePath().normalize());
   }
 
   private static boolean findIdeaModuleFiles(@NotNull List<ImportedOtpApp> importedOtpApps) {
