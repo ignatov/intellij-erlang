@@ -485,6 +485,34 @@ public class RebarProjectImportBuilderTest extends ProjectWizardTestCase {
     assertNull(builder.getList().get(1).getIdeaModuleFile());
   }
 
+  public void testBuilderCommitWithReusedModuleFileHasContentRoot() throws Exception {
+    VirtualFile projectRoot = copyBuilderFixture("builderApps");
+    createModuleFileWithContentRoot(projectRoot, "apps/a/a.iml");
+    RebarProjectImportBuilder builder = new RebarProjectImportBuilder();
+    assertTrue(builder.setProjectRoot(projectRoot));
+    answerModuleFilesFound(Messages.YES);
+
+    assertTrue(builder.validate(null, getProject()));
+    ModifiableModuleModel moduleModel = ModuleManager.getInstance(getProject()).getModifiableModel();
+    List<Module> modules = builder.commit(getProject(), moduleModel, ModulesProvider.EMPTY_MODULES_PROVIDER);
+
+    Module a = ContainerUtil.find(modules, m -> "a".equals(m.getName()));
+    Module b = ContainerUtil.find(modules, m -> "b".equals(m.getName()));
+    assertNotNull(a);
+    assertNotNull(b);
+
+    VirtualFile appARoot = projectRoot.findFileByRelativePath("apps/a");
+    VirtualFile appASrc = projectRoot.findFileByRelativePath("apps/a/src");
+    VirtualFile appBRoot = projectRoot.findFileByRelativePath("apps/b");
+    assertNotNull(appARoot);
+    assertNotNull(appASrc);
+    assertNotNull(appBRoot);
+
+    assertSameElements(Arrays.asList(ModuleRootManager.getInstance(b).getContentRoots()), appBRoot);
+    assertSameElements(Arrays.asList(ModuleRootManager.getInstance(a).getContentRoots()), appARoot);
+    assertSameElements(Arrays.asList(ModuleRootManager.getInstance(a).getSourceRoots()), appASrc);
+  }
+
   public void testBuilderValidateFindsEmlFiles() throws Exception {
     VirtualFile projectRoot = copyBuilderFixture("builderApps");
     VirtualFile emlFile = createModuleFile(projectRoot, "apps/b/b.eml");
@@ -668,6 +696,28 @@ public class RebarProjectImportBuilderTest extends ProjectWizardTestCase {
   private static VirtualFile createModuleFile(@NotNull VirtualFile projectRoot, @NotNull String relativePath) throws IOException {
     File moduleFile = new File(projectRoot.getPath(), relativePath);
     FileUtil.writeToFile(moduleFile, "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<module type=\"ERLANG_MODULE\" version=\"4\" />\n");
+    VirtualFile file = LocalFileSystem.getInstance().refreshAndFindFileByIoFile(moduleFile);
+    assertNotNull(file);
+    return file;
+  }
+
+  @NotNull
+  private static VirtualFile createModuleFileWithContentRoot(@NotNull VirtualFile projectRoot, @NotNull String relativePath) throws IOException {
+    File moduleFile = new File(projectRoot.getPath(), relativePath);
+    FileUtil.writeToFile(moduleFile,
+      "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n" +
+      "<module type=\"ERLANG_MODULE\" version=\"4\">\n" +
+      "  <component name=\"NewModuleRootManager\">\n" +
+      "    <output url=\"file://$MODULE_DIR$/ebin\" />\n" +
+      "    <output-test url=\"file://$MODULE_DIR$/.eunit\" />\n" +
+      "    <exclude-output />\n" +
+      "    <content url=\"file://$MODULE_DIR$\">\n" +
+      "      <sourceFolder url=\"file://$MODULE_DIR$/src\" isTestSource=\"false\" />\n" +
+      "    </content>\n" +
+      "    <orderEntry type=\"inheritedJdk\" />\n" +
+      "    <orderEntry type=\"sourceFolder\" forTests=\"false\" />\n" +
+      "  </component>\n" +
+      "</module>\n");
     VirtualFile file = LocalFileSystem.getInstance().refreshAndFindFileByIoFile(moduleFile);
     assertNotNull(file);
     return file;
