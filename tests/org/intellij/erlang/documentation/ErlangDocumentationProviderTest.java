@@ -1864,6 +1864,19 @@ public class ErlangDocumentationProviderTest extends ErlangLightPlatformCodeInsi
                         """);
   }
 
+  public void testFunctionDocIgnoresSectionBannerSeparatedByBlankLine() {
+    doTestGenerateDoc("<pre></pre>",
+                      """
+                        -module(m).
+                        -export([start/0, f/0]).
+
+                        %% ===== API =====
+
+                        start() -> ok.
+                        f() -> sta<caret>rt().
+                        """);
+  }
+
   public void testDocTextFromCustomHttpDocRoot() throws Exception {
     List<String> requestedPaths = Collections.synchronizedList(new ArrayList<>());
     HttpServer server = startDocServer(200, """
