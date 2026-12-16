@@ -29,8 +29,10 @@ import com.intellij.lang.annotation.HighlightSeverity;
 import com.intellij.notification.Notification;
 import com.intellij.notification.NotificationType;
 import com.intellij.openapi.diagnostic.Logger;
+import com.intellij.openapi.editor.Document;
 import com.intellij.openapi.editor.colors.TextAttributesKey;
 import com.intellij.openapi.editor.markup.TextAttributes;
+import com.intellij.openapi.fileEditor.FileDocumentManager;
 import com.intellij.openapi.module.Module;
 import com.intellij.openapi.module.ModuleUtilCore;
 import com.intellij.openapi.project.Project;
@@ -140,8 +142,11 @@ public class ErlangDialyzerExternalAnnotator extends ExternalAnnotator<ErlangDia
     String currentPltPath = DialyzerSettings.getInstance(file.getProject()).getCurrentPltPath();
 
     State state = new State(file.getProject(), dialyzerPath, currentPltPath, canonicalPath, workingDir);
-    state.myText = file.getText();
-    state.myCharset = vFile.getCharset();
+    Document document = FileDocumentManager.getInstance().getCachedDocument(vFile);
+    if (document != null && FileDocumentManager.getInstance().isDocumentUnsaved(document)) {
+      state.myText = file.getText();
+      state.myCharset = vFile.getCharset();
+    }
     return state;
   }
 
@@ -170,16 +175,35 @@ public class ErlangDialyzerExternalAnnotator extends ExternalAnnotator<ErlangDia
     }
   }
 
-  // the copy of the module is in another directory, so its relative includes are looked up in the directory of the module
+  // Dialyzer's default_includes/1 adds "..", "../incl", "../inc", "../include" relative to the analysed file;
+  // when analysing a copy in a temp directory, pass the module's directory and its existing default include dirs via -I
   @NotNull
   static List<String> dialyzerParameters(@NotNull State state) {
     List<String> params = new ArrayList<>();
     if (!StringUtil.isEmptyOrSpaces(state.myCurrentPltPath)) ContainerUtil.addAll(params, "--plt", state.myCurrentPltPath);
     String analyzedPath = state.getAnalyzedPath();
-    String moduleDir = new File(state.myFilePath).getParent();
-    if (!analyzedPath.equals(state.myFilePath) && moduleDir != null) ContainerUtil.addAll(params, "-I", moduleDir);
+    File moduleDir = new File(state.myFilePath).getParentFile();
+    if (!analyzedPath.equals(state.myFilePath) && moduleDir != null) addDefaultIncludeDirs(params, moduleDir);
     params.add(analyzedPath);
     return params;
+  }
+
+  static void addDefaultIncludeDirs(@NotNull List<String> params, @NotNull File moduleDir) {
+    ContainerUtil.addAll(params, "-I", moduleDir.getPath());
+    if (moduleDir.getParentFile() != null) {
+      // Build relative to moduleDir ("..", ".././incl", "../inc", "../include") to match Dialyzer's default_includes/1
+      // precedence even after Dialyzer sorts explicit -I directories with ordsets:from_list/1:
+      // moduleDir < moduleDir/.. < moduleDir/.././incl ('.' < 'i') < moduleDir/../inc < moduleDir/../include.
+      File parentDir = new File(moduleDir, "..");
+      addIncludeDir(params, parentDir);
+      addIncludeDir(params, new File(new File(parentDir, "."), "incl"));
+      addIncludeDir(params, new File(parentDir, "inc"));
+      addIncludeDir(params, new File(parentDir, "include"));
+    }
+  }
+
+  private static void addIncludeDir(@NotNull List<String> params, @NotNull File dir) {
+    if (dir.isDirectory()) ContainerUtil.addAll(params, "-I", dir.getPath());
   }
 
   @Nullable
@@ -207,7 +231,8 @@ public class ErlangDialyzerExternalAnnotator extends ExternalAnnotator<ErlangDia
         LOG.debug(problems.toString());
         state.problems.addAll(problems);
         if (error != -1) {
-          new Notification("Dialyzer-based inspections", lines.get(error), NotificationType.WARNING).notify(state.myProject);
+          String message = StringUtil.join(lines.subList(error, lines.size()), "\n");
+          new Notification("Dialyzer-based inspections", message, NotificationType.WARNING).notify(state.myProject);
         }
       }
     }
