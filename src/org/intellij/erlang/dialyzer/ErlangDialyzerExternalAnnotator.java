@@ -191,11 +191,12 @@ public class ErlangDialyzerExternalAnnotator extends ExternalAnnotator<ErlangDia
   static void addDefaultIncludeDirs(@NotNull List<String> params, @NotNull File moduleDir) {
     ContainerUtil.addAll(params, "-I", moduleDir.getPath());
     if (moduleDir.getParentFile() != null) {
-      // Build relative to moduleDir ("..", "../incl", "../inc", "../include") as Dialyzer's default_includes/1 does,
-      // so moduleDir stays a proper prefix and sorts first in Dialyzer's ordsets-based include_dirs list.
+      // Build relative to moduleDir ("..", ".././incl", "../inc", "../include") to match Dialyzer's default_includes/1
+      // precedence even after Dialyzer sorts explicit -I directories with ordsets:from_list/1:
+      // moduleDir < moduleDir/.. < moduleDir/.././incl ('.' < 'i') < moduleDir/../inc < moduleDir/../include.
       File parentDir = new File(moduleDir, "..");
       addIncludeDir(params, parentDir);
-      addIncludeDir(params, new File(parentDir, "incl"));
+      addIncludeDir(params, new File(new File(parentDir, "."), "incl"));
       addIncludeDir(params, new File(parentDir, "inc"));
       addIncludeDir(params, new File(parentDir, "include"));
     }

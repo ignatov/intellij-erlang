@@ -141,7 +141,7 @@ public class ErlangDialyzerUnsavedDocumentTest extends HeavyPlatformTestCase {
     File parent = new File(src, "..");
     assertEquals(List.of("-I", src.getPath(),
                          "-I", parent.getPath(),
-                         "-I", new File(parent, "incl").getPath(),
+                         "-I", new File(new File(parent, "."), "incl").getPath(),
                          "-I", new File(parent, "inc").getPath(),
                          "-I", new File(parent, "include").getPath(),
                          analyzedPath.get()),

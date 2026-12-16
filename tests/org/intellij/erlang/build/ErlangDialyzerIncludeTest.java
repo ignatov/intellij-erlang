@@ -138,6 +138,47 @@ public class ErlangDialyzerIncludeTest extends ErlangCompilationTestBase {
     assertSpecWarningOnLine4(moduleFile);
   }
 
+  public void testUnsavedInclTakesPrecedenceOverInc() throws Exception {
+    File plt = buildMinimalPlt();
+    DialyzerSettings.getInstance(myProject).setCurrentPltPath(plt.getPath());
+
+    Module app = createModuleInOwnDirectoryWithSourceAndTestRoot("app");
+    VirtualFile inclDir = addIncludeRoot(app, "incl");
+    VirtualFile incDir = addIncludeRoot(app, "inc");
+    addFileToDirectory(inclDir, "m.hrl", "-define(VALUE, 1).\n");
+    addFileToDirectory(incDir, "m.hrl", HEADER);
+    VirtualFile moduleFile = addSourceFile(app, "m.erl", "-module(m).\n-include(\"m.hrl\").\n-export([t/0, u/0]).\n-spec t() -> atom().\nt() -> ?VALUE.\n-spec u() -> atom().\nu() -> ok.\n");
+
+    String edited =
+      "-module(m).\n" +
+      "-include(\"m.hrl\").\n" +
+      "-export([t/0, u/0]).\n" +
+      "-spec t() -> integer().\n" +
+      "t() -> ?VALUE.\n" +
+      "-spec u() -> integer().\n" +
+      "u() -> ok.\n";
+    Document document = FileDocumentManager.getInstance().getDocument(moduleFile);
+    assertNotNull(document);
+    WriteCommandAction.runWriteCommandAction(myProject, () -> document.setText(edited));
+    PsiDocumentManager.getInstance(myProject).commitDocument(document);
+    assertTrue("the edit is not saved", FileDocumentManager.getInstance().isDocumentUnsaved(document));
+
+    PsiFile psiFile = PsiManager.getInstance(myProject).findFile(moduleFile);
+    assertNotNull(psiFile);
+
+    ErlangDialyzerExternalAnnotator annotator = new ErlangDialyzerExternalAnnotator();
+    ErlangDialyzerExternalAnnotator.State state = annotator.collectInformation(psiFile);
+    assertNotNull(state);
+
+    ErlangDialyzerExternalAnnotator.State result = annotator.doAnnotate(state);
+    assertNotNull(result);
+    String problems = result.problems.toString();
+    assertTrue("Expected Dialyzer to run and report u/0 spec warning on line 6, got: " + problems,
+               problems.contains("myLine=6") && problems.contains("Invalid type specification for function m:u/0"));
+    assertFalse("Expected no false warning on t/0 when incl/m.hrl defines integer, got: " + problems,
+                problems.contains("function m:t/0"));
+  }
+
   private void assertSpecWarningOnLine4(@NotNull VirtualFile moduleFile) {
     PsiFile psiFile = PsiManager.getInstance(myProject).findFile(moduleFile);
     assertNotNull(psiFile);
