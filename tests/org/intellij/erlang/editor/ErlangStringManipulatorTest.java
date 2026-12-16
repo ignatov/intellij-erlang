@@ -18,10 +18,12 @@ package org.intellij.erlang.editor;
 
 import com.intellij.openapi.command.WriteCommandAction;
 import com.intellij.openapi.projectRoots.Sdk;
+import com.intellij.openapi.util.TextRange;
 import com.intellij.psi.ElementManipulators;
 import com.intellij.testFramework.LightProjectDescriptor;
 import com.intellij.testFramework.fixtures.DefaultLightProjectDescriptor;
 import org.intellij.erlang.psi.ErlangStringLiteral;
+import org.intellij.erlang.psi.impl.ErlangElementFactory;
 import org.intellij.erlang.sdk.ErlangSdkRelease;
 import org.intellij.erlang.sdk.ErlangSdkType;
 import org.intellij.erlang.utils.ErlangLightPlatformCodeInsightFixtureTestCase;
@@ -100,6 +102,114 @@ public class ErlangStringManipulatorTest extends ErlangLightPlatformCodeInsightF
       ElementManipulators.handleContentChange(literal, "  xyz");
     });
     assertEquals("f() -> ~\"\"\"\n  xyz\n  \"\"\".", myFixture.getEditor().getDocument().getText());
+  }
+
+  public void testEmptyTripleQuotedContentChange() {
+    ErlangStringLiteral literal = literalAtCaret("f() -> \"\"\"\n  <caret>\"\"\".");
+    WriteCommandAction.runWriteCommandAction(getProject(), () -> {
+      ElementManipulators.handleContentChange(literal, "  xyz");
+    });
+    assertEquals("f() -> \"\"\"\n  xyz\n  \"\"\".", myFixture.getEditor().getDocument().getText());
+  }
+
+  public void testEmptyTripleQuotedUnindentedContentChange() {
+    ErlangStringLiteral literal = literalAtCaret("f() -> \"\"\"\n  <caret>\"\"\".");
+    WriteCommandAction.runWriteCommandAction(getProject(), () -> {
+      ElementManipulators.handleContentChange(literal, "abc");
+    });
+    assertEquals("f() -> \"\"\"\n  abc\n  \"\"\".", myFixture.getEditor().getDocument().getText());
+  }
+
+  public void testEmptyTripleQuotedMultilineUnindentedContentChange() {
+    ErlangStringLiteral literal = literalAtCaret("f() -> \"\"\"\n  <caret>\"\"\".");
+    WriteCommandAction.runWriteCommandAction(getProject(), () -> {
+      ElementManipulators.handleContentChange(literal, "abc\n\ndef");
+    });
+    assertEquals("f() -> \"\"\"\n  abc\n\n  def\n  \"\"\".", myFixture.getEditor().getDocument().getText());
+  }
+
+  public void testEmptyTripleQuotedMultilineCrlfUnindentedContentChange() {
+    ErlangStringLiteral literal = (ErlangStringLiteral)ErlangElementFactory.createExpressionFromText(getProject(), "\"\"\"\r\n  \"\"\"");
+    ErlangStringLiteral updated = WriteCommandAction.writeCommandAction(getProject()).compute(
+      () -> ElementManipulators.handleContentChange(literal, "abc\r\n\r\ndef")
+    );
+    assertNotNull(updated);
+    assertEquals("\"\"\"\r\n  abc\r\n\r\n  def\r\n  \"\"\"", updated.getText());
+  }
+
+  public void testEmptyTripleQuotedTabIndentedContentChange() {
+    ErlangStringLiteral literal = literalAtCaret("f() -> \"\"\"\n\t<caret>\"\"\".");
+    WriteCommandAction.runWriteCommandAction(getProject(), () -> {
+      ElementManipulators.handleContentChange(literal, "abc");
+    });
+    assertEquals("f() -> \"\"\"\n\tabc\n\t\"\"\".", myFixture.getEditor().getDocument().getText());
+  }
+
+  public void testEmptyTripleQuotedContentChangeWithEmptyText() {
+    ErlangStringLiteral literal = literalAtCaret("f() -> \"\"\"\n  <caret>\"\"\".");
+    WriteCommandAction.runWriteCommandAction(getProject(), () -> {
+      ElementManipulators.handleContentChange(literal, "");
+    });
+    assertEquals("f() -> \"\"\"\n  \"\"\".", myFixture.getEditor().getDocument().getText());
+  }
+
+  public void testEmptyUnindentedTripleQuotedContentChange() {
+    ErlangStringLiteral literal = literalAtCaret("f() -> \"\"\"\n<caret>\"\"\".");
+    WriteCommandAction.runWriteCommandAction(getProject(), () -> {
+      ElementManipulators.handleContentChange(literal, "xyz");
+    });
+    assertEquals("f() -> \"\"\"\nxyz\n\"\"\".", myFixture.getEditor().getDocument().getText());
+  }
+
+  public void testEmptyTripleQuotedSigilAndFourQuotesContentChange() {
+    for (String[] pair : new String[][]{
+      {"f() -> ~\"\"\"\n  <caret>\"\"\".", "f() -> ~\"\"\"\n  xyz\n  \"\"\"."},
+      {"f() -> ~b\"\"\"\n  <caret>\"\"\".", "f() -> ~b\"\"\"\n  xyz\n  \"\"\"."},
+      {"f() -> \"\"\"\"\n  <caret>\"\"\"\".", "f() -> \"\"\"\"\n  xyz\n  \"\"\"\"."}
+    }) {
+      ErlangStringLiteral literal = literalAtCaret(pair[0]);
+      WriteCommandAction.runWriteCommandAction(getProject(), () -> {
+        ElementManipulators.handleContentChange(literal, "  xyz");
+      });
+      assertEquals(pair[1], myFixture.getEditor().getDocument().getText());
+    }
+  }
+
+  public void testEmptyTripleQuotedWithTrailingSpacesOnOpeningLineContentChange() {
+    ErlangStringLiteral literal = literalAtCaret("f() -> \"\"\"  \n  <caret>\"\"\".");
+    WriteCommandAction.runWriteCommandAction(getProject(), () -> {
+      ElementManipulators.handleContentChange(literal, "  xyz");
+    });
+    assertEquals("f() -> \"\"\"  \n  xyz\n  \"\"\".", myFixture.getEditor().getDocument().getText());
+  }
+
+  public void testSingleEmptyLineTripleQuotedContentChange() {
+    ErlangStringLiteral literal = literalAtCaret("f() -> \"\"\"\n\n  <caret>\"\"\".");
+    WriteCommandAction.runWriteCommandAction(getProject(), () -> {
+      ElementManipulators.handleContentChange(literal, "  xyz");
+    });
+    assertEquals("f() -> \"\"\"\n  xyz\n  \"\"\".", myFixture.getEditor().getDocument().getText());
+  }
+
+  public void testEmptyPlainAndSigilStringContentChange() {
+    for (String[] pair : new String[][]{
+      {"f() -> <caret>\"\".", "f() -> \"xyz\"."},
+      {"f() -> <caret>~\"\".", "f() -> ~\"xyz\"."}
+    }) {
+      ErlangStringLiteral literal = literalAtCaret(pair[0]);
+      WriteCommandAction.runWriteCommandAction(getProject(), () -> {
+        ElementManipulators.handleContentChange(literal, "xyz");
+      });
+      assertEquals(pair[1], myFixture.getEditor().getDocument().getText());
+    }
+  }
+
+  public void testPartialEmptyRangeInsertInNonEmptyTripleQuoted() {
+    ErlangStringLiteral literal = literalAtCaret("f() -> \"\"\"\n  a<caret>bc\n  \"\"\".");
+    WriteCommandAction.runWriteCommandAction(getProject(), () -> {
+      ElementManipulators.handleContentChange(literal, TextRange.create(4, 4), "  ");
+    });
+    assertEquals("f() -> \"\"\"\n    abc\n  \"\"\".", myFixture.getEditor().getDocument().getText());
   }
 
   private ErlangStringLiteral literalAtCaret(String text) {
