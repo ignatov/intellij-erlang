@@ -1877,6 +1877,73 @@ public class ErlangDocumentationProviderTest extends ErlangLightPlatformCodeInsi
                         """);
   }
 
+  public void testFunctionDocIgnoresSectionBannerAboveOwnComment() {
+    doTestGenerateDoc("<pre><b>Comment:</b><br/> Starts it.<br/><br/> Details.</pre>",
+                      """
+                        -module(m).
+                        -export([start/0, f/0]).
+
+                        %% ===== API =====
+
+                        %% Starts it.
+                        %%
+                        %% Details.
+                        start() -> ok.
+                        f() -> sta<caret>rt().
+                        """);
+  }
+
+  public void testFunctionDocIgnoresSectionBannerSeparatedFromSpecByBlankLine() {
+    doTestGenerateDoc("<pre><b>Specification:</b><br/> start() -&gt; ok<br/><br/></pre>",
+                      """
+                        -module(m).
+                        -export([start/0, f/0]).
+
+                        %% ===== API =====
+
+                        -spec start() -> ok.
+                        start() -> ok.
+                        f() -> sta<caret>rt().
+                        """);
+  }
+
+  public void testFunctionDocShowsCommentAboveSpecSeparatedFromFunctionByBlankLine() {
+    doTestGenerateDoc("<pre><b>Specification:</b><br/> start() -&gt; ok<br/><br/><b>Comment:</b><br/> Starts it.</pre>",
+                      """
+                        -module(m).
+                        -export([start/0, f/0]).
+
+                        %% Starts it.
+                        -spec start() -> ok.
+
+                        start() -> ok.
+                        f() -> sta<caret>rt().
+                        """);
+  }
+
+  public void testFunctionDocIgnoresTrailingCommentOfPreviousFunction() {
+    doTestGenerateDoc("<pre></pre>",
+                      """
+                        -module(m).
+                        -export([prev/0, start/0, f/0]).
+                        prev() -> ok. %% about prev
+                        start() -> ok.
+                        f() -> sta<caret>rt().
+                        """);
+  }
+
+  public void testFunctionDocStopsAtNonFunctionDocComment() {
+    doTestGenerateDoc("<pre><b>Comment:</b><br/> Starts it.</pre>",
+                      """
+                        -module(m).
+                        -export([start/0, f/0]).
+                        %%% ===== API =====
+                        %% Starts it.
+                        start() -> ok.
+                        f() -> sta<caret>rt().
+                        """);
+  }
+
   public void testDocTextFromCustomHttpDocRoot() throws Exception {
     List<String> requestedPaths = Collections.synchronizedList(new ArrayList<>());
     HttpServer server = startDocServer(200, """
