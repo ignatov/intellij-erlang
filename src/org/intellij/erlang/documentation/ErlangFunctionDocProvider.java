@@ -22,7 +22,6 @@ import com.intellij.psi.PsiElement;
 import com.intellij.psi.util.PsiTreeUtil;
 import com.intellij.util.ObjectUtils;
 import com.intellij.util.containers.ContainerUtil;
-import org.intellij.erlang.ErlangParserDefinition;
 import org.intellij.erlang.psi.ErlangAtomAttribute;
 import org.intellij.erlang.psi.ErlangAttribute;
 import org.intellij.erlang.psi.ErlangFile;
@@ -54,22 +53,22 @@ final class ErlangFunctionDocProvider implements ElementDocProvider {
   @NotNull
   @Override
   public String getDocText() {
-    ErlangFunction prevFunction = PsiTreeUtil.getPrevSiblingOfType(myErlangFunction, ErlangFunction.class);
     ErlangSpecification spec = findOwnSpecification(myErlangFunction);
-    PsiElement prev = PsiTreeUtil.skipWhitespacesBackward(myErlangFunction);
+    PsiElement anchor = myErlangFunction;
+    PsiElement prev = PsiTreeUtil.skipWhitespacesBackward(anchor);
     while (prev instanceof ErlangAttribute attribute && isFunctionAnnotation(attribute)) {
-      prev = PsiTreeUtil.skipWhitespacesBackward(prev);
+      anchor = prev;
+      prev = PsiTreeUtil.skipWhitespacesBackward(anchor);
     }
-    PsiComment comment = ObjectUtils.tryCast(prev, PsiComment.class);
+    List<PsiComment> comments = ErlangDocUtil.collectLeadingComments(anchor);
 
     String commentText = "";
     if (spec != null) {
       commentText += StringUtil.escapeXmlEntities(spec.getText()).replaceFirst("spec", "<b>Specification:</b><br/>") + "<br/><br/>";
     }
-    if (comment != null && comment.getTokenType() == ErlangParserDefinition.ERL_FUNCTION_DOC_COMMENT &&
-        ErlangPsiImplUtil.notFromPreviousFunction(comment, prevFunction)) {
+    if (!comments.isEmpty()) {
       commentText += "<b>Comment:</b><br/>" + ErlangDocUtil.getCommentText(
-        ErlangDocUtil.collectPrevComments(comment), "%%", ErlangDocUtil.EDOC_FUNCTION_TAGS);
+        comments, "%%", ErlangDocUtil.EDOC_FUNCTION_TAGS);
     }
     return ErlangDocUtil.wrapInPreTag(commentText);
   }

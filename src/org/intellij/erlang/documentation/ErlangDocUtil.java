@@ -20,8 +20,10 @@ import com.intellij.lang.ASTNode;
 import com.intellij.openapi.util.text.StringUtil;
 import com.intellij.psi.PsiComment;
 import com.intellij.psi.PsiElement;
+import com.intellij.psi.PsiWhiteSpace;
 import com.intellij.psi.formatter.FormatterUtil;
 import com.intellij.util.containers.ContainerUtil;
+import org.intellij.erlang.ErlangParserDefinition;
 import org.jetbrains.annotations.NotNull;
 
 import java.util.ArrayList;
@@ -103,5 +105,29 @@ public final class ErlangDocUtil {
       }
     }
     return ContainerUtil.reverse(result);
+  }
+
+  /**
+   * The {@code %%} comments on the lines directly above {@code element}, without blank lines in between.
+   */
+  @NotNull
+  static List<PsiComment> collectLeadingComments(@NotNull PsiElement element) {
+    List<PsiComment> result = new ArrayList<>();
+    PsiElement current = element;
+    while (current.getPrevSibling() instanceof PsiWhiteSpace whiteSpace &&
+           StringUtil.countNewLines(whiteSpace.getText()) == 1 &&
+           whiteSpace.getPrevSibling() instanceof PsiComment comment &&
+           comment.getTokenType() == ErlangParserDefinition.ERL_FUNCTION_DOC_COMMENT &&
+           startsLine(comment)) {
+      result.add(comment);
+      current = comment;
+    }
+    return ContainerUtil.reverse(result);
+  }
+
+  private static boolean startsLine(@NotNull PsiElement comment) {
+    PsiElement before = comment.getPrevSibling();
+    return before == null ||
+           before instanceof PsiWhiteSpace && (before.textContains('\n') || before.getPrevSibling() == null);
   }
 }

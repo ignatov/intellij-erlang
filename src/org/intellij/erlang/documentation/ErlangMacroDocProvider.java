@@ -26,7 +26,6 @@ import com.intellij.psi.tree.IElementType;
 import com.intellij.psi.tree.TokenSet;
 import com.intellij.psi.util.PsiTreeUtil;
 import com.intellij.util.containers.ContainerUtil;
-import org.intellij.erlang.ErlangParserDefinition;
 import org.intellij.erlang.ErlangTypes;
 import org.intellij.erlang.psi.*;
 import org.intellij.erlang.psi.impl.ErlangMacroResolve;
@@ -66,7 +65,7 @@ final class ErlangMacroDocProvider implements ElementDocProvider {
   @NotNull
   private static String getDocText(@NotNull ErlangMacrosDefinition definition) {
     String text = StringUtil.escapeXmlEntities(definition.getText());
-    List<PsiComment> comments = collectLeadingComments(definition);
+    List<PsiComment> comments = ErlangDocUtil.collectLeadingComments(definition);
     if (!comments.isEmpty()) {
       List<String> lines = ContainerUtil.map(comments, c -> StringUtil.escapeXmlEntities(c.getText().replaceFirst("^%+", "")));
       text += "<br/><br/><b>Comment:</b><br/>" + StringUtil.join(lines, "<br/>");
@@ -328,28 +327,5 @@ final class ErlangMacroDocProvider implements ElementDocProvider {
     private static Boolean not(@Nullable Boolean value) {
       return value == null ? null : !value;
     }
-  }
-
-  /**
-   * The {@code %%} comments on the lines directly above the definition, without blank lines in between.
-   */
-  @NotNull
-  private static List<PsiComment> collectLeadingComments(@NotNull PsiElement element) {
-    List<PsiComment> result = new ArrayList<>();
-    PsiElement current = element;
-    while (current.getPrevSibling() instanceof PsiWhiteSpace whiteSpace &&
-           StringUtil.countNewLines(whiteSpace.getText()) == 1 &&
-           whiteSpace.getPrevSibling() instanceof PsiComment comment &&
-           comment.getTokenType() == ErlangParserDefinition.ERL_FUNCTION_DOC_COMMENT &&
-           startsLine(comment)) {
-      result.add(comment);
-      current = comment;
-    }
-    return ContainerUtil.reverse(result);
-  }
-
-  private static boolean startsLine(@NotNull PsiElement comment) {
-    PsiElement before = comment.getPrevSibling();
-    return before == null || before instanceof PsiWhiteSpace && before.textContains('\n');
   }
 }
