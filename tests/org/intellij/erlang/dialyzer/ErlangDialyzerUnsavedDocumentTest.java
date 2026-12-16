@@ -112,7 +112,7 @@ public class ErlangDialyzerUnsavedDocumentTest extends HeavyPlatformTestCase {
     assertFalse("the copy is deleted", new File(analyzedPath.get()).exists());
     File moduleDir = new File(vFile.getCanonicalPath()).getParentFile();
     assertEquals("relative includes are found in the directory of the module and its parent",
-                 List.of("-I", moduleDir.getPath(), "-I", moduleDir.getParent(), analyzedPath.get()), parameters.get());
+                 List.of("-I", moduleDir.getPath(), "-I", new File(moduleDir, "..").getPath(), analyzedPath.get()), parameters.get());
     assertEquals("[Problem{myLine=4, myDescription='Function f/0 has no local return'}]", result.problems.toString());
   }
 
@@ -120,9 +120,9 @@ public class ErlangDialyzerUnsavedDocumentTest extends HeavyPlatformTestCase {
     VirtualFile appRoot = getTempDir().createVirtualDir();
     PsiTestUtil.addContentRoot(getModule(), appRoot);
     VirtualFile srcDir = createChildDirectory(appRoot, "src");
-    VirtualFile inclDir = createChildDirectory(appRoot, "incl");
-    VirtualFile incDir = createChildDirectory(appRoot, "inc");
-    VirtualFile includeDir = createChildDirectory(appRoot, "include");
+    createChildDirectory(appRoot, "incl");
+    createChildDirectory(appRoot, "inc");
+    createChildDirectory(appRoot, "include");
     VirtualFile vFile = createChildData(srcDir, "a.erl");
     setFileText(vFile, SAVED);
     makeUnsavedEdit(vFile);
@@ -137,11 +137,13 @@ public class ErlangDialyzerUnsavedDocumentTest extends HeavyPlatformTestCase {
       return output;
     });
 
-    assertEquals(List.of("-I", srcDir.getCanonicalPath(),
-                         "-I", appRoot.getCanonicalPath(),
-                         "-I", inclDir.getCanonicalPath(),
-                         "-I", incDir.getCanonicalPath(),
-                         "-I", includeDir.getCanonicalPath(),
+    File src = new File(srcDir.getCanonicalPath());
+    File parent = new File(src, "..");
+    assertEquals(List.of("-I", src.getPath(),
+                         "-I", parent.getPath(),
+                         "-I", new File(parent, "incl").getPath(),
+                         "-I", new File(parent, "inc").getPath(),
+                         "-I", new File(parent, "include").getPath(),
                          analyzedPath.get()),
                  parameters.get());
   }
@@ -150,7 +152,7 @@ public class ErlangDialyzerUnsavedDocumentTest extends HeavyPlatformTestCase {
     VirtualFile appRoot = getTempDir().createVirtualDir();
     PsiTestUtil.addContentRoot(getModule(), appRoot);
     VirtualFile srcDir = createChildDirectory(appRoot, "src");
-    VirtualFile includeDir = createChildDirectory(appRoot, "include");
+    createChildDirectory(appRoot, "include");
     VirtualFile vFile = createChildData(srcDir, "a.erl");
     setFileText(vFile, SAVED);
     makeUnsavedEdit(vFile);
@@ -165,9 +167,11 @@ public class ErlangDialyzerUnsavedDocumentTest extends HeavyPlatformTestCase {
       return output;
     });
 
-    assertEquals(List.of("-I", srcDir.getCanonicalPath(),
-                         "-I", appRoot.getCanonicalPath(),
-                         "-I", includeDir.getCanonicalPath(),
+    File src = new File(srcDir.getCanonicalPath());
+    File parent = new File(src, "..");
+    assertEquals(List.of("-I", src.getPath(),
+                         "-I", parent.getPath(),
+                         "-I", new File(parent, "include").getPath(),
                          analyzedPath.get()),
                  parameters.get());
   }

@@ -119,6 +119,25 @@ public class ErlangDialyzerIncludeTest extends ErlangCompilationTestBase {
     assertSpecWarningOnLine4(moduleFile);
   }
 
+  public void testUnsavedLocalHeaderTakesPrecedenceOverSiblingInclude() throws Exception {
+    File plt = buildMinimalPlt();
+    DialyzerSettings.getInstance(myProject).setCurrentPltPath(plt.getPath());
+
+    Module app = createModuleInOwnDirectoryWithSourceAndTestRoot("app");
+    VirtualFile includeDir = addIncludeRoot(app, "include");
+    addFileToDirectory(includeDir, "m.hrl", "-define(VALUE, 1).\n");
+    addSourceFile(app, "m.hrl", HEADER);
+    VirtualFile moduleFile = addSourceFile(app, "m.erl", "-module(m).\n-include(\"m.hrl\").\n-export([t/0]).\n-spec t() -> atom().\nt() -> ?VALUE.\n");
+
+    Document document = FileDocumentManager.getInstance().getDocument(moduleFile);
+    assertNotNull(document);
+    WriteCommandAction.runWriteCommandAction(myProject, () -> document.setText(MODULE));
+    PsiDocumentManager.getInstance(myProject).commitDocument(document);
+    assertTrue("the edit is not saved", FileDocumentManager.getInstance().isDocumentUnsaved(document));
+
+    assertSpecWarningOnLine4(moduleFile);
+  }
+
   private void assertSpecWarningOnLine4(@NotNull VirtualFile moduleFile) {
     PsiFile psiFile = PsiManager.getInstance(myProject).findFile(moduleFile);
     assertNotNull(psiFile);
