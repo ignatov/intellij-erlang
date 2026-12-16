@@ -124,6 +124,40 @@ public class ErlangCompletionTest extends ErlangCompletionTestBase {
 
   public void testVariablesFromCaseHead() { doTestInclude("foo() -> case V = 1 of _ -> <caret> end.", "V"); }
   public void testVariableFromComprehensionFilter() { doTestInclude("foo(L) -> [X<caret> || Xg <- L, Xf = Xg].", "Xg", "Xf"); } // issue 1668
+  public void testNoVariableFromOwnComprehensionGenerator() {
+    doTestVariants("foo(Abc, Abe) -> [ok || Abd <- A<caret>].", CompletionType.BASIC, 1, CheckType.EXCLUDES, "Abd");
+  }
+
+  public void testVariableCompletionInComprehensionGenerators() {
+    // earlier qualifier and outer parameter are offered, own generator pattern is not
+    doTestVariants("foo(Abc, L) -> [ok || Abe <- L, Abd <- A<caret>].", CompletionType.BASIC, 1, CheckType.INCLUDES, "Abc", "Abe");
+    doTestVariants("foo(Abc, L) -> [ok || Abe <- L, Abd <- A<caret>].", CompletionType.BASIC, 1, CheckType.EXCLUDES, "Abd");
+    // outer parameter with the same name as the generator pattern is still in scope
+    doTestVariants("foo(Abd) -> [ok || Abd <- A<caret>].", CompletionType.BASIC, 1, CheckType.INCLUDES, "Abd");
+    // filter sees earlier generator, not later generator
+    doTestVariants("foo(L) -> [ok || Abc <- L, A<caret>, Abd <- L].", CompletionType.BASIC, 1, CheckType.INCLUDES, "Abc");
+    doTestVariants("foo(L) -> [ok || Abc <- L, A<caret>, Abd <- L].", CompletionType.BASIC, 1, CheckType.EXCLUDES, "Abd");
+    // inside the generator's own pattern, earlier pattern variables are still offered
+    doTestVariants("foo(Abc, L) -> [ok || {Abd, A<caret>} <- L].", CompletionType.BASIC, 1, CheckType.INCLUDES, "Abc", "Abd");
+    // binary, map, strict, and nested comprehension generators
+    doTestVariants("foo(Abc) -> <<1 || <<Abd>> <= A<caret>>>.", CompletionType.BASIC, 1, CheckType.EXCLUDES, "Abd");
+    doTestVariants("foo(Abc) -> #{Abd => Abe || Abd := Abe <- A<caret>}.", CompletionType.BASIC, 1, CheckType.EXCLUDES, "Abd", "Abe");
+    doTestVariants("foo(Abc) -> [ok || Abd <:- A<caret>].", CompletionType.BASIC, 1, CheckType.EXCLUDES, "Abd");
+    doTestVariants("foo(Abc) -> <<1 || <<Abd>> <:= A<caret>>>.", CompletionType.BASIC, 1, CheckType.EXCLUDES, "Abd");
+    doTestVariants("foo(Abc, L) -> [ok || Abe <- L, Abd <- [X || X <- A<caret>]].", CompletionType.BASIC, 1, CheckType.INCLUDES, "Abc", "Abe");
+    doTestVariants("foo(Abc, L) -> [ok || Abe <- L, Abd <- [X || X <- A<caret>]].", CompletionType.BASIC, 1, CheckType.EXCLUDES, "Abd");
+  }
+
+  public void testSmartNoVariableFromOwnComprehensionGenerator() {
+    doSmartTest(
+      """
+        -spec g(integer()) -> list().
+        g(A) -> [A].
+        foo() ->
+          Abc = 1,
+          Abe = 2,
+          [ok || (Abd = 1) <- g(A<caret>)].""", CheckType.EQUALS, "Abc", "Abe");
+  }
   public void testNoFunVariablesFromCaseHead() { doTestVariants("foo() -> case (fun(Yy) -> Zz = Yy end)(1) of _ -> <caret> end.", CompletionType.BASIC, 1, CheckType.EXCLUDES, "Yy", "Zz"); }
   public void testFunctions() {
     doTestInclude(
