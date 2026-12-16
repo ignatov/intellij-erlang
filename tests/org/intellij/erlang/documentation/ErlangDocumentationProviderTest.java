@@ -1864,6 +1864,17 @@ public class ErlangDocumentationProviderTest extends ErlangLightPlatformCodeInsi
                         """);
   }
 
+  public void testFunctionDocIgnoresTrailingCommentOfPreviousFunction() {
+    doTestGenerateDoc("<pre></pre>",
+                      """
+                        -module(m).
+                        -export([g/0, h/0, f/0]).
+                        g() -> ok. %% trailing g
+                        h() -> ok.
+                        f() -> <caret>h().
+                        """);
+  }
+
   public void testDocTextFromCustomHttpDocRoot() throws Exception {
     List<String> requestedPaths = Collections.synchronizedList(new ArrayList<>());
     HttpServer server = startDocServer(200, """
