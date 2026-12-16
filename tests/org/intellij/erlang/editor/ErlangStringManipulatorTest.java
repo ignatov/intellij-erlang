@@ -102,6 +102,14 @@ public class ErlangStringManipulatorTest extends ErlangLightPlatformCodeInsightF
     assertEquals("f() -> ~\"\"\"\n  xyz\n  \"\"\".", myFixture.getEditor().getDocument().getText());
   }
 
+  public void testEmptyTripleQuotedContentChange() {
+    ErlangStringLiteral literal = literalAtCaret("f() -> \"\"\"\n  <caret>\"\"\".");
+    WriteCommandAction.runWriteCommandAction(getProject(), () -> {
+      ElementManipulators.handleContentChange(literal, "  xyz");
+    });
+    assertEquals("f() -> \"\"\"\n  xyz\n  \"\"\".", myFixture.getEditor().getDocument().getText());
+  }
+
   private ErlangStringLiteral literalAtCaret(String text) {
     myFixture.configureByText("a.erl", text);
     return getElementAtCaret(ErlangStringLiteral.class);
