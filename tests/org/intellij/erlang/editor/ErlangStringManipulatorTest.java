@@ -18,9 +18,11 @@ package org.intellij.erlang.editor;
 
 import com.intellij.openapi.command.WriteCommandAction;
 import com.intellij.openapi.projectRoots.Sdk;
+import com.intellij.openapi.util.TextRange;
 import com.intellij.psi.ElementManipulators;
 import com.intellij.testFramework.LightProjectDescriptor;
 import com.intellij.testFramework.fixtures.DefaultLightProjectDescriptor;
+import org.intellij.erlang.ErlangStringLiteralEscaper;
 import org.intellij.erlang.psi.ErlangStringLiteral;
 import org.intellij.erlang.sdk.ErlangSdkRelease;
 import org.intellij.erlang.sdk.ErlangSdkType;
@@ -100,6 +102,18 @@ public class ErlangStringManipulatorTest extends ErlangLightPlatformCodeInsightF
       ElementManipulators.handleContentChange(literal, "  xyz");
     });
     assertEquals("f() -> ~\"\"\"\n  xyz\n  \"\"\".", myFixture.getEditor().getDocument().getText());
+  }
+
+  public void testTripleQuotedEscaperStripsClosingLineIndentation() {
+    ErlangStringLiteral literal = literalAtCaret("f() ->\n  \"\"\"\n  he<caret>llo\n    world\n  \"\"\".");
+    ErlangStringLiteralEscaper escaper = literal.createLiteralTextEscaper();
+    TextRange range = ElementManipulators.getValueTextRange(literal);
+    StringBuilder decoded = new StringBuilder();
+    assertTrue(escaper.decode(range, decoded));
+    assertEquals("hello\n  world", decoded.toString());
+    String hostText = literal.getText();
+    assertEquals(hostText.indexOf("hello"), escaper.getOffsetInHost(0, range));
+    assertEquals(hostText.indexOf("world"), escaper.getOffsetInHost("hello\n  ".length(), range));
   }
 
   private ErlangStringLiteral literalAtCaret(String text) {
