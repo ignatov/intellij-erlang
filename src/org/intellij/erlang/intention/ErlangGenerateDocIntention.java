@@ -27,6 +27,7 @@ import com.intellij.psi.PsiFile;
 import com.intellij.psi.PsiWhiteSpace;
 import com.intellij.util.IncorrectOperationException;
 import org.intellij.erlang.ErlangParserDefinition;
+import org.intellij.erlang.documentation.ErlangDocUtil;
 import org.intellij.erlang.psi.*;
 import org.intellij.erlang.statistics.ErlangUsageCounters;
 import org.jetbrains.annotations.NotNull;
@@ -59,6 +60,7 @@ public class ErlangGenerateDocIntention extends ErlangBaseNamedElementIntention 
 
     for (PsiElement child = function.getPrevSibling(); child != null; child = child.getPrevSibling()) {
       if (child instanceof PsiComment comment) {
+        if (!ErlangDocUtil.startsLine(comment)) continue;
         if (comment.getTokenType() == ErlangParserDefinition.ERL_FUNCTION_DOC_COMMENT) return comment;
 
         return null;

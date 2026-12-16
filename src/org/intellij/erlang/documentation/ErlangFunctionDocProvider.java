@@ -57,7 +57,8 @@ final class ErlangFunctionDocProvider implements ElementDocProvider {
     ErlangFunction prevFunction = PsiTreeUtil.getPrevSiblingOfType(myErlangFunction, ErlangFunction.class);
     ErlangSpecification spec = findOwnSpecification(myErlangFunction);
     PsiElement prev = PsiTreeUtil.skipWhitespacesBackward(myErlangFunction);
-    while (prev instanceof ErlangAttribute attribute && isFunctionAnnotation(attribute)) {
+    while (prev instanceof PsiComment && !ErlangDocUtil.startsLine(prev) ||
+           prev instanceof ErlangAttribute attribute && isFunctionAnnotation(attribute)) {
       prev = PsiTreeUtil.skipWhitespacesBackward(prev);
     }
     PsiComment comment = ObjectUtils.tryCast(prev, PsiComment.class);

@@ -1875,6 +1875,60 @@ public class ErlangDocumentationProviderTest extends ErlangLightPlatformCodeInsi
                         """);
   }
 
+  public void testFunctionDocIgnoresTrailingCommentOfPreviousAttribute() {
+    doTestGenerateDoc("<pre></pre>",
+                      """
+                        -module(m).
+                        -export([h/0, f/0]). %% trailing export
+                        h() -> ok.
+                        f() -> <caret>h().
+                        """);
+  }
+
+  public void testFunctionDocDoesNotMergeTrailingCommentIntoOwnComment() {
+    doTestGenerateDoc("<pre><b>Comment:</b><br/> Doc for h.</pre>",
+                      """
+                        -module(m).
+                        -export([g/0, h/0, f/0]).
+                        g() -> ok. %% trailing g
+                        %% Doc for h.
+                        h() -> ok.
+                        f() -> <caret>h().
+                        """);
+  }
+
+  public void testFunctionDocShowsCommentAboveSpecWithTrailingComment() {
+    doTestGenerateDoc("<pre><b>Specification:</b><br/> foo() -&gt; ok<br/><br/><b>Comment:</b><br/> Does foo.</pre>",
+                      """
+                        -module(m).
+                        -export([foo/0, f/0]).
+                        %% Does foo.
+                        -spec foo() -> ok. %% spec note
+                        foo() -> ok.
+                        f() -> fo<caret>o().
+                        """);
+  }
+
+  public void testFunctionDocShowsIndentedCommentOnFirstLine() {
+    doTestGenerateDoc("<pre><b>Comment:</b><br/> First line doc.</pre>",
+                      "  %% First line doc.\n" +
+                      "foo() -> ok.\n" +
+                      "f() -> fo<caret>o().\n");
+  }
+
+  public void testModuleDocIgnoresTrailingComment() {
+    myFixture.configureByText("frame.erl", """
+      -file("frame.erl", 1). %%% trailing
+      -module(frame).
+      """);
+    PsiElement element = myFixture.configureByText("test.erl", """
+      -module(test).
+      demo() -> fra<caret>me:pack(<<>>).
+      """).findReferenceAt(myFixture.getEditor().getCaretModel().getOffset()).resolve();
+    assertInstanceOf(element, ErlangModule.class);
+    assertNull(myErlangDocProvider.generateDoc(element, null));
+  }
+
   public void testDocTextFromCustomHttpDocRoot() throws Exception {
     List<String> requestedPaths = Collections.synchronizedList(new ArrayList<>());
     HttpServer server = startDocServer(200, """

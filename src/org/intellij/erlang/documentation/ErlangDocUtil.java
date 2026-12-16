@@ -20,6 +20,7 @@ import com.intellij.lang.ASTNode;
 import com.intellij.openapi.util.text.StringUtil;
 import com.intellij.psi.PsiComment;
 import com.intellij.psi.PsiElement;
+import com.intellij.psi.PsiWhiteSpace;
 import com.intellij.psi.formatter.FormatterUtil;
 import com.intellij.util.containers.ContainerUtil;
 import org.jetbrains.annotations.NotNull;
@@ -88,11 +89,17 @@ public final class ErlangDocUtil {
     return "<pre>" + text + "</pre>";
   }
 
+  public static boolean startsLine(@NotNull PsiElement comment) {
+    PsiElement before = comment.getPrevSibling();
+    return before == null ||
+           before instanceof PsiWhiteSpace && (before.textContains('\n') || before.getPrevSibling() == null);
+  }
+
   @NotNull
   static List<PsiComment> collectPrevComments(@NotNull PsiComment comment) {
     ArrayList<PsiComment> result = new ArrayList<>();
     PsiElement current = comment;
-    while (current instanceof PsiComment) {
+    while (current instanceof PsiComment && startsLine(current)) {
       result.add((PsiComment) current);
       ASTNode sibling = FormatterUtil.getPreviousNonWhitespaceSibling(current.getNode());
       if (sibling != null) {
