@@ -39,14 +39,13 @@
     <change-notes>
         <![CDATA[
             <ul>
-              <li>Introduce Variable no longer turns a selected variable into a useless X = X match (<a href="https://github.com/ignatov/intellij-erlang/pull/2222">#2222</a>)</li>
-              <li>Find Usages and Rename now work for variables of a fun in a record field default value (<a href="https://github.com/ignatov/intellij-erlang/pull/2233">#2233</a>)</li>
-              <li>Parameter Info for a built-in function without parameters, such as self(), is now shown greyed out (<a href="https://github.com/ignatov/intellij-erlang/pull/2232">#2232</a>)</li>
-              <li>Introduce Variable on an expression in a fun inside a macro or record default shows a hint instead of failing (<a href="https://github.com/ignatov/intellij-erlang/pull/2221">#2221</a>)</li>
-              <li>The Erlang plugin no longer floods the IDE with background checks while a project is being indexed (<a href="https://github.com/ignatov/intellij-erlang/pull/2211">#2211</a>)</li>
-              <li>Rename started on a call that follows a macro such as setup?PAR, now renames the function and its export too (<a href="https://github.com/ignatov/intellij-erlang/pull/2205">#2205</a>)</li>
-              <li>A remote call to a function missing from the project's own copy of a module is now reported as unresolved (<a href="https://github.com/ignatov/intellij-erlang/pull/1759">#1759</a>)</li>
-              <li>and 11 more changes: <a href="https://github.com/ignatov/intellij-erlang/releases/tag/v0.11.1320">full list</a></li>
+              <li>Quick Documentation no longer drops angle-bracket text from function -spec attributes (<a href="https://github.com/ignatov/intellij-erlang/pull/2273">#2273</a>)</li>
+              <li>Importing a Rebar project without a rebar path no longer enables "Compile project with rebar" (<a href="https://github.com/ignatov/intellij-erlang/pull/2272">#2272</a>)</li>
+              <li>Rename now accepts macro names containing single quotes or backslashes and escapes them properly (<a href="https://github.com/ignatov/intellij-erlang/pull/2270">#2270</a>)</li>
+              <li>"Export function" now collapses newlines and tabs in multiline -export popup labels (<a href="https://github.com/ignatov/intellij-erlang/pull/2257">#2257</a>)</li>
+              <li>Report unbound variables in map pattern keys as unbound instead of unused (<a href="https://github.com/ignatov/intellij-erlang/pull/2254">#2254</a>)</li>
+              <li>The Export function quick fix now ignores malformed -export() attributes without a list (<a href="https://github.com/ignatov/intellij-erlang/pull/2258">#2258</a>)</li>
+              <li>Macros inside #{...} that do not expand to a map entry are now flagged as errors (<a href="https://github.com/ignatov/intellij-erlang/pull/2253">#2253</a>)</li>
             </ul>
         ]]>
     </change-notes>
