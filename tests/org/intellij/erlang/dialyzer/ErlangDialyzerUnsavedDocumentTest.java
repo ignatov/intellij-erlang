@@ -41,6 +41,7 @@ import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 
 public class ErlangDialyzerUnsavedDocumentTest extends HeavyPlatformTestCase {
@@ -109,9 +110,92 @@ public class ErlangDialyzerUnsavedDocumentTest extends HeavyPlatformTestCase {
     assertEquals("a.erl", new File(analyzedPath.get()).getName());
     assertFalse("the copy is not the module", FileUtil.pathsEqual(vFile.getPath(), analyzedPath.get()));
     assertFalse("the copy is deleted", new File(analyzedPath.get()).exists());
-    assertEquals("relative includes are found in the directory of the module",
-                 List.of("-I", new File(vFile.getCanonicalPath()).getParent(), analyzedPath.get()), parameters.get());
+    File moduleDir = new File(vFile.getCanonicalPath()).getParentFile();
+    assertEquals("relative includes are found in the directory of the module and its parent",
+                 List.of("-I", moduleDir.getPath(), "-I", moduleDir.getParent(), analyzedPath.get()), parameters.get());
     assertEquals("[Problem{myLine=4, myDescription='Function f/0 has no local return'}]", result.problems.toString());
+  }
+
+  public void testDefaultIncludeDirectoriesAddedInDialyzerOrder() throws Exception {
+    VirtualFile appRoot = getTempDir().createVirtualDir();
+    PsiTestUtil.addContentRoot(getModule(), appRoot);
+    VirtualFile srcDir = createChildDirectory(appRoot, "src");
+    VirtualFile inclDir = createChildDirectory(appRoot, "incl");
+    VirtualFile incDir = createChildDirectory(appRoot, "inc");
+    VirtualFile includeDir = createChildDirectory(appRoot, "include");
+    VirtualFile vFile = createChildData(srcDir, "a.erl");
+    setFileText(vFile, SAVED);
+    makeUnsavedEdit(vFile);
+
+    Ref<String> analyzedPath = Ref.create();
+    Ref<List<String>> parameters = Ref.create();
+    new ErlangDialyzerExternalAnnotator().doAnnotate(collectInformation(vFile), s -> {
+      analyzedPath.set(s.getAnalyzedPath());
+      parameters.set(ErlangDialyzerExternalAnnotator.dialyzerParameters(s));
+      ProcessOutput output = new ProcessOutput();
+      output.setExitCode(0);
+      return output;
+    });
+
+    assertEquals(List.of("-I", srcDir.getCanonicalPath(),
+                         "-I", appRoot.getCanonicalPath(),
+                         "-I", inclDir.getCanonicalPath(),
+                         "-I", incDir.getCanonicalPath(),
+                         "-I", includeDir.getCanonicalPath(),
+                         analyzedPath.get()),
+                 parameters.get());
+  }
+
+  public void testNonExistentDefaultIncludeDirectoriesAreOmitted() throws Exception {
+    VirtualFile appRoot = getTempDir().createVirtualDir();
+    PsiTestUtil.addContentRoot(getModule(), appRoot);
+    VirtualFile srcDir = createChildDirectory(appRoot, "src");
+    VirtualFile includeDir = createChildDirectory(appRoot, "include");
+    VirtualFile vFile = createChildData(srcDir, "a.erl");
+    setFileText(vFile, SAVED);
+    makeUnsavedEdit(vFile);
+
+    Ref<String> analyzedPath = Ref.create();
+    Ref<List<String>> parameters = Ref.create();
+    new ErlangDialyzerExternalAnnotator().doAnnotate(collectInformation(vFile), s -> {
+      analyzedPath.set(s.getAnalyzedPath());
+      parameters.set(ErlangDialyzerExternalAnnotator.dialyzerParameters(s));
+      ProcessOutput output = new ProcessOutput();
+      output.setExitCode(0);
+      return output;
+    });
+
+    assertEquals(List.of("-I", srcDir.getCanonicalPath(),
+                         "-I", appRoot.getCanonicalPath(),
+                         "-I", includeDir.getCanonicalPath(),
+                         analyzedPath.get()),
+                 parameters.get());
+  }
+
+  public void testSavedModuleIsAnalyzedDirectlyWithoutCopy() throws Exception {
+    VirtualFile appRoot = getTempDir().createVirtualDir();
+    PsiTestUtil.addContentRoot(getModule(), appRoot);
+    VirtualFile srcDir = createChildDirectory(appRoot, "src");
+    createChildDirectory(appRoot, "include");
+    VirtualFile vFile = createChildData(srcDir, "a.erl");
+    setFileText(vFile, SAVED);
+
+    Ref<List<String>> parameters = Ref.create();
+    new ErlangDialyzerExternalAnnotator().doAnnotate(collectInformation(vFile), s -> {
+      parameters.set(ErlangDialyzerExternalAnnotator.dialyzerParameters(s));
+      ProcessOutput output = new ProcessOutput();
+      output.setExitCode(0);
+      return output;
+    });
+
+    assertEquals(List.of(vFile.getCanonicalPath()), parameters.get());
+  }
+
+  public void testRootLevelModuleHasNoParentIncludeDir() {
+    File fsRoot = File.listRoots()[0];
+    List<String> params = new ArrayList<>();
+    ErlangDialyzerExternalAnnotator.addDefaultIncludeDirs(params, fsRoot);
+    assertEquals(List.of("-I", fsRoot.getPath()), params);
   }
 
   private VirtualFile createModuleWithUnsavedEdit() throws IOException {
@@ -119,13 +203,16 @@ public class ErlangDialyzerUnsavedDocumentTest extends HeavyPlatformTestCase {
     PsiTestUtil.addContentRoot(getModule(), root);
     VirtualFile vFile = createChildData(root, "a.erl");
     setFileText(vFile, SAVED);
+    makeUnsavedEdit(vFile);
+    return vFile;
+  }
 
+  private void makeUnsavedEdit(VirtualFile vFile) {
     Document document = FileDocumentManager.getInstance().getDocument(vFile);
     assertNotNull(document);
     WriteCommandAction.runWriteCommandAction(getProject(), () -> document.insertString(SAVED.indexOf("f() ->"), "g() -> ok.\n"));
     PsiDocumentManager.getInstance(getProject()).commitDocument(document);
     assertTrue("the edit is not saved", FileDocumentManager.getInstance().isDocumentUnsaved(document));
-    return vFile;
   }
 
   private ErlangDialyzerExternalAnnotator.State collectInformation(VirtualFile vFile) {

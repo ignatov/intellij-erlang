@@ -42,6 +42,21 @@ public class ErlangDialyzerTimeoutTest extends ErlangLightPlatformCodeInsightFix
     ErlangDialyzerExternalAnnotator.State state = annotate(output("dialyzer: Could not find the PLT\n", false));
     assertEmpty(state.problems);
     assertSize(1, myNotifications);
+    assertEquals("dialyzer: Could not find the PLT", myNotifications.get(0).getContent());
+  }
+
+  public void testMultiLineDialyzerErrorIncludesReasonInNotification() {
+    String stdout = "dialyzer: Analysis failed with error:\n" +
+                    "Could not scan the following file(s):\n" +
+                    "/tmp/erlang-dialyzer/a.erl:2:10: can't find include file \"missing.hrl\"\n";
+    ErlangDialyzerExternalAnnotator.State state = annotate(output(stdout, false));
+    assertEmpty(state.problems);
+    assertSize(1, myNotifications);
+    String content = myNotifications.get(0).getContent();
+    assertTrue("Expected header line in notification, got: " + content,
+               content.contains("dialyzer: Analysis failed with error:"));
+    assertTrue("Expected failure reason in notification, got: " + content,
+               content.contains("can't find include file \"missing.hrl\""));
   }
 
   public void testTimeoutIsReportedNotSwallowed() {

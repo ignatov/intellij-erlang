@@ -17,10 +17,14 @@
 package org.intellij.erlang.build;
 
 import com.intellij.execution.process.ProcessOutput;
+import com.intellij.openapi.command.WriteCommandAction;
+import com.intellij.openapi.editor.Document;
+import com.intellij.openapi.fileEditor.FileDocumentManager;
 import com.intellij.openapi.module.Module;
 import com.intellij.openapi.util.SystemInfo;
 import com.intellij.openapi.util.io.FileUtil;
 import com.intellij.openapi.vfs.VirtualFile;
+import com.intellij.psi.PsiDocumentManager;
 import com.intellij.psi.PsiFile;
 import com.intellij.psi.PsiManager;
 import com.intellij.testFramework.InspectionsKt;
@@ -57,6 +61,65 @@ public class ErlangDialyzerIncludeTest extends ErlangCompilationTestBase {
     addFileToDirectory(includeDir, "m.hrl", HEADER);
     VirtualFile moduleFile = addSourceFile(app, "m.erl", MODULE);
 
+    PsiFile psiFile = PsiManager.getInstance(myProject).findFile(moduleFile);
+    assertNotNull(psiFile);
+
+    ErlangDialyzerExternalAnnotator annotator = new ErlangDialyzerExternalAnnotator();
+    ErlangDialyzerExternalAnnotator.State state = annotator.collectInformation(psiFile);
+    assertNotNull(state);
+
+    ErlangDialyzerExternalAnnotator.State result = annotator.doAnnotate(state);
+    assertNotNull(result);
+    String problems = result.problems.toString();
+    assertTrue("Expected Dialyzer spec warning on line 4, got: " + problems,
+               problems.contains("myLine=4") && problems.contains("Invalid type specification for function m:t/0"));
+  }
+
+  public void testHeaderInApplicationRoot() throws Exception {
+    File plt = buildMinimalPlt();
+    DialyzerSettings.getInstance(myProject).setCurrentPltPath(plt.getPath());
+
+    Module app = createModuleInOwnDirectoryWithSourceAndTestRoot("app");
+    VirtualFile moduleFile = addSourceFile(app, "m.erl", MODULE);
+    VirtualFile appRoot = moduleFile.getParent().getParent();
+    assertNotNull(appRoot);
+    addFileToDirectory(appRoot, "m.hrl", HEADER);
+
+    assertSpecWarningOnLine4(moduleFile);
+  }
+
+  public void testLocalHeaderTakesPrecedenceOverSiblingInclude() throws Exception {
+    File plt = buildMinimalPlt();
+    DialyzerSettings.getInstance(myProject).setCurrentPltPath(plt.getPath());
+
+    Module app = createModuleInOwnDirectoryWithSourceAndTestRoot("app");
+    VirtualFile includeDir = addIncludeRoot(app, "include");
+    addFileToDirectory(includeDir, "m.hrl", "-define(VALUE, 1).\n");
+    addSourceFile(app, "m.hrl", HEADER);
+    VirtualFile moduleFile = addSourceFile(app, "m.erl", MODULE);
+
+    assertSpecWarningOnLine4(moduleFile);
+  }
+
+  public void testUnsavedModuleWithHeaderInSiblingIncludeDirectory() throws Exception {
+    File plt = buildMinimalPlt();
+    DialyzerSettings.getInstance(myProject).setCurrentPltPath(plt.getPath());
+
+    Module app = createModuleInOwnDirectoryWithSourceAndTestRoot("app");
+    VirtualFile includeDir = addIncludeRoot(app, "include");
+    addFileToDirectory(includeDir, "m.hrl", HEADER);
+    VirtualFile moduleFile = addSourceFile(app, "m.erl", "-module(m).\n-include(\"m.hrl\").\n-export([t/0]).\n-spec t() -> atom().\nt() -> ?VALUE.\n");
+
+    Document document = FileDocumentManager.getInstance().getDocument(moduleFile);
+    assertNotNull(document);
+    WriteCommandAction.runWriteCommandAction(myProject, () -> document.setText(MODULE));
+    PsiDocumentManager.getInstance(myProject).commitDocument(document);
+    assertTrue("the edit is not saved", FileDocumentManager.getInstance().isDocumentUnsaved(document));
+
+    assertSpecWarningOnLine4(moduleFile);
+  }
+
+  private void assertSpecWarningOnLine4(@NotNull VirtualFile moduleFile) {
     PsiFile psiFile = PsiManager.getInstance(myProject).findFile(moduleFile);
     assertNotNull(psiFile);
 
