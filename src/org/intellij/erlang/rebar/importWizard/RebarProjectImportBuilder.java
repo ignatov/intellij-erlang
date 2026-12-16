@@ -186,15 +186,16 @@ public class RebarProjectImportBuilder extends ProjectImportBuilder<ImportedOtpA
         });
 
         // _build/<profile>/lib holds copies or links of the project's own apps and of dependencies from other profiles;
-        // import an app from _build only when no app with the same name was found outside _build (or in an earlier profile).
+        // import an app from _build only when no app with the same name was found outside _build (or in a shallower/default profile).
         buildProfileOtpApps.sort((o1, o2) -> {
           String rel1 = StringUtil.notNullize(VfsUtilCore.getRelativePath(o1.getRoot(), projectRoot));
           String rel2 = StringUtil.notNullize(VfsUtilCore.getRelativePath(o2.getRoot(), projectRoot));
+          int depthCompare = Integer.compare(StringUtil.countChars(rel1, '/'), StringUtil.countChars(rel2, '/'));
+          if (depthCompare != 0) return depthCompare;
           boolean default1 = rel1.startsWith("_build/default/") || rel1.contains("/_build/default/");
           boolean default2 = rel2.startsWith("_build/default/") || rel2.contains("/_build/default/");
           if (default1 != default2) return default1 ? -1 : 1;
-          int depthCompare = Integer.compare(StringUtil.countChars(rel1, '/'), StringUtil.countChars(rel2, '/'));
-          return depthCompare != 0 ? depthCompare : String.CASE_INSENSITIVE_ORDER.compare(rel1, rel2);
+          return String.CASE_INSENSITIVE_ORDER.compare(rel1, rel2);
         });
 
         Set<String> foundAppNames = new HashSet<>(importedOtpApps.size());

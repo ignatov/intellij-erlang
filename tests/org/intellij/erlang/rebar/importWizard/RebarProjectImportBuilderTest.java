@@ -159,6 +159,28 @@ public class RebarProjectImportBuilderTest extends ProjectWizardTestCase {
     assertSameElements(imported, "a at apps/a", "b at apps/b", "dep1 at _build/default/lib/dep1");
   }
 
+  public void testWizardImportPrefersProjectBuildOverNestedDefaultBuild() throws Exception {
+    String projectPath = getProject().getBasePath();
+    File root = new File(projectPath, "test");
+    FileUtil.writeToFile(new File(root, "rebar.config"), "");
+    FileUtil.writeToFile(new File(root, "src/app.app.src"), "{application, app, []}.\n");
+    FileUtil.writeToFile(new File(root, "_build/prod/lib/d/ebin/d.app"), "{application, d, []}.\n");
+    FileUtil.writeToFile(new File(root, "_build/prod/lib/parent/ebin/parent.app"), "{application, parent, []}.\n");
+    FileUtil.writeToFile(new File(root, "_build/prod/lib/parent/_build/default/lib/d/ebin/d.app"), "{application, d, []}.\n");
+    VirtualFile projectRoot = LocalFileSystem.getInstance().refreshAndFindFileByIoFile(root);
+    assertNotNull(projectRoot);
+
+    Module firstModule = importProjectFrom(projectRoot.getPath(), null, new RebarProjectImportProvider());
+    Module[] modules = ModuleManager.getInstance(firstModule.getProject()).getModules();
+    List<String> imported = new ArrayList<>();
+    for (Module module : modules) {
+      VirtualFile[] contentRoots = ModuleRootManager.getInstance(module).getContentRoots();
+      assertEquals(1, contentRoots.length);
+      imported.add(module.getName() + " at " + VfsUtilCore.getRelativePath(contentRoots[0], projectRoot));
+    }
+    assertSameElements(imported, "app at ", "d at _build/prod/lib/d", "parent at _build/prod/lib/parent");
+  }
+
   public void testWizardImportSkipsBuildReleaseApps() throws Exception {
     VirtualFile projectRoot = copyBuilderFixture("openProcessorQuickImportRelease");
     Module firstModule = importProjectFrom(projectRoot.getPath(), null, new RebarProjectImportProvider());
