@@ -1864,6 +1864,43 @@ public class ErlangDocumentationProviderTest extends ErlangLightPlatformCodeInsi
                         """);
   }
 
+  public void testFunctionDocIgnoresCommentAboveModuleCompileAttribute() {
+    doTestGenerateDoc("<pre></pre>",
+                      """
+                        -module(m).
+                        -export([foo/0, f/0]).
+                        %% Everything is exported for the tests.
+                        -compile([nowarn_export_all]).
+                        foo() -> ok.
+                        f() -> fo<caret>o().
+                        """);
+  }
+
+  public void testFunctionDocIgnoresCommentAboveModuleDialyzerAttribute() {
+    doTestGenerateDoc("<pre></pre>",
+                      """
+                        -module(m).
+                        -export([foo/0, f/0]).
+                        %% Disable dialyzer warning for the module.
+                        -dialyzer(no_return).
+                        foo() -> ok.
+                        f() -> fo<caret>o().
+                        """);
+  }
+
+  public void testFunctionDocIgnoresCommentAboveOtherFunctionSpec() {
+    doTestGenerateDoc("<pre></pre>",
+                      """
+                        -module(m).
+                        -export([foo/0, bar/0, f/0]).
+                        %% Does bar.
+                        -spec bar() -> ok.
+                        foo() -> ok.
+                        bar() -> ok.
+                        f() -> fo<caret>o().
+                        """);
+  }
+
   public void testDocTextFromCustomHttpDocRoot() throws Exception {
     List<String> requestedPaths = Collections.synchronizedList(new ArrayList<>());
     HttpServer server = startDocServer(200, """
