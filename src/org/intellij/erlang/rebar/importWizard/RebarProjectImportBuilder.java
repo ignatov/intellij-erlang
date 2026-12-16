@@ -24,6 +24,7 @@ import com.intellij.openapi.diagnostic.Logger;
 import com.intellij.openapi.module.ModifiableModuleModel;
 import com.intellij.openapi.module.Module;
 import com.intellij.openapi.module.ModuleManager;
+import com.intellij.openapi.module.ModuleWithNameAlreadyExists;
 import com.intellij.openapi.progress.ProgressIndicator;
 import com.intellij.openapi.progress.ProgressManager;
 import com.intellij.openapi.progress.Task;
@@ -56,10 +57,12 @@ import org.intellij.erlang.sdk.ErlangSdkType;
 import org.jetbrains.annotations.NonNls;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
+import org.jetbrains.jps.model.serialization.CannotLoadJpsModelException;
 
 import javax.swing.*;
 import java.io.File;
 import java.io.IOException;
+import java.nio.file.Path;
 import java.util.*;
 import java.util.regex.Pattern;
 
@@ -257,12 +260,19 @@ public class RebarProjectImportBuilder extends ProjectImportBuilder<ImportedOtpA
       moduleModel != null ? moduleModel : ModuleManager.getInstance(project).getModifiableModel();
     for (ImportedOtpApp importedOtpApp : mySelectedOtpApps) {
       VirtualFile ideaModuleDir = importedOtpApp.getRoot();
-      String ideaModuleDirPath = ideaModuleDir.getCanonicalPath();
-      String ideaModuleFile = ideaModuleDirPath + File.separator + importedOtpApp.getName() + ".iml";
-      Module module = obtainedModuleModel.newModule(ideaModuleFile, ErlangModuleType.getInstance().getId());
+      VirtualFile existingModuleFile = importedOtpApp.getIdeaModuleFile();
+      Module module = existingModuleFile != null
+                      ? loadExistingModule(obtainedModuleModel, importedOtpApp, existingModuleFile)
+                      : null;
+      boolean configureModule = module == null;
+      if (module == null) {
+        String ideaModuleDirPath = ideaModuleDir.getCanonicalPath();
+        String ideaModuleFile = ideaModuleDirPath + File.separator + importedOtpApp.getName() + ".iml";
+        module = obtainedModuleModel.newModule(ideaModuleFile, ErlangModuleType.getInstance().getId());
+      }
       createdModules.add(module);
       importedOtpApp.setModule(module);
-      if (importedOtpApp.getIdeaModuleFile() == null) {
+      if (configureModule) {
         ModifiableRootModel rootModel = ModuleRootManager.getInstance(module).getModifiableModel();
         // Make it inherit SDK from the project.
         rootModel.inheritSdk();
@@ -451,22 +461,42 @@ public class RebarProjectImportBuilder extends ProjectImportBuilder<ImportedOtpA
     }
   }
 
+  @Nullable
+  private static Module loadExistingModule(@NotNull ModifiableModuleModel moduleModel,
+                                           @NotNull ImportedOtpApp importedOtpApp,
+                                           @NotNull VirtualFile existingModuleFile) {
+    if (!existingModuleFile.isValid()) return null;
+    String canonicalPath = existingModuleFile.getCanonicalPath();
+    String moduleFilePath = canonicalPath != null ? canonicalPath : existingModuleFile.getPath();
+    Module existing = moduleModel.findModuleByName(importedOtpApp.getName());
+    if (existing != null) {
+      Path existingPath = existing.getModuleNioFile().toAbsolutePath().normalize();
+      if (existingPath.equals(Path.of(moduleFilePath).toAbsolutePath().normalize())) {
+        return existing;
+      }
+      return null;
+    }
+    try {
+      return moduleModel.loadModule(moduleFilePath);
+    }
+    catch (IOException | ModuleWithNameAlreadyExists | CannotLoadJpsModelException e) {
+      LOG.warn("Failed to load existing module file " + moduleFilePath, e);
+      return null;
+    }
+  }
+
   private static boolean findIdeaModuleFiles(@NotNull List<ImportedOtpApp> importedOtpApps) {
     boolean ideaModuleFileExists = false;
     for (ImportedOtpApp importedOtpApp : importedOtpApps) {
       VirtualFile applicationRoot = importedOtpApp.getRoot();
       String ideaModuleName = importedOtpApp.getName();
       VirtualFile imlFile = applicationRoot.findChild(ideaModuleName + ".iml");
-      if (imlFile != null) {
+      if (imlFile != null && !imlFile.isDirectory()) {
         ideaModuleFileExists = true;
         importedOtpApp.setIdeaModuleFile(imlFile);
       }
       else {
-        VirtualFile emlFile = applicationRoot.findChild(ideaModuleName + ".eml");
-        if (emlFile != null) {
-          ideaModuleFileExists = true;
-          importedOtpApp.setIdeaModuleFile(emlFile);
-        }
+        importedOtpApp.setIdeaModuleFile(null);
       }
     }
     return ideaModuleFileExists;

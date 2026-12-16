@@ -513,7 +513,112 @@ public class RebarProjectImportBuilderTest extends ProjectWizardTestCase {
     assertSameElements(Arrays.asList(ModuleRootManager.getInstance(a).getSourceRoots()), appASrc);
   }
 
-  public void testBuilderValidateFindsEmlFiles() throws Exception {
+  public void testBuilderCommitReusedModuleFilePreservesCustomConfigurationAndSaves() throws Exception {
+    VirtualFile projectRoot = copyBuilderFixture("builderApps");
+    File customSrcDir = new File(projectRoot.getPath(), "apps/a/custom_src");
+    assertTrue(customSrcDir.mkdirs());
+    File moduleFile = new File(projectRoot.getPath(), "apps/a/a.iml");
+    FileUtil.writeToFile(moduleFile,
+      "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n" +
+      "<module type=\"ERLANG_MODULE\" version=\"4\">\n" +
+      "  <component name=\"NewModuleRootManager\">\n" +
+      "    <output url=\"file://$MODULE_DIR$/custom_ebin\" />\n" +
+      "    <output-test url=\"file://$MODULE_DIR$/.eunit\" />\n" +
+      "    <exclude-output />\n" +
+      "    <content url=\"file://$MODULE_DIR$\">\n" +
+      "      <sourceFolder url=\"file://$MODULE_DIR$/custom_src\" isTestSource=\"false\" />\n" +
+      "    </content>\n" +
+      "    <orderEntry type=\"inheritedJdk\" />\n" +
+      "    <orderEntry type=\"sourceFolder\" forTests=\"false\" />\n" +
+      "    <orderEntry type=\"module\" module-name=\"b\" />\n" +
+      "  </component>\n" +
+      "</module>\n");
+    VfsUtil.markDirtyAndRefresh(false, true, true, projectRoot);
+
+    RebarProjectImportBuilder builder = new RebarProjectImportBuilder();
+    assertTrue(builder.setProjectRoot(projectRoot));
+    answerModuleFilesFound(Messages.YES);
+
+    assertTrue(builder.validate(null, getProject()));
+    List<Module> modules = builder.commit(getProject(), null, ModulesProvider.EMPTY_MODULES_PROVIDER);
+
+    Module a = ContainerUtil.find(modules, m -> "a".equals(m.getName()));
+    Module b = ContainerUtil.find(modules, m -> "b".equals(m.getName()));
+    assertNotNull(a);
+    assertNotNull(b);
+
+    VirtualFile customSrc = projectRoot.findFileByRelativePath("apps/a/custom_src");
+    assertNotNull(customSrc);
+    ModuleRootManager aRootManager = ModuleRootManager.getInstance(a);
+    assertSameElements(Arrays.asList(aRootManager.getSourceRoots()), customSrc);
+    assertSameElements(Arrays.asList(aRootManager.getDependencies()), b);
+    validateFacet(a);
+
+    PlatformTestUtil.saveProject(getProject(), true);
+    String savedIml = Files.readString(a.getModuleNioFile());
+    assertTrue("Reused custom source folder was lost on save:\n" + savedIml, savedIml.contains("custom_src"));
+    assertTrue("Reused module dependency was lost on save:\n" + savedIml, savedIml.contains("module-name=\"b\""));
+  }
+
+  public void testBuilderCommitWithAlreadyLoadedReusedModule() throws Exception {
+    VirtualFile projectRoot = copyBuilderFixture("builderApps");
+    createModuleFileWithContentRoot(projectRoot, "apps/a/a.iml");
+
+    RebarProjectImportBuilder firstBuilder = new RebarProjectImportBuilder();
+    assertTrue(firstBuilder.setProjectRoot(projectRoot));
+    answerModuleFilesFound(Messages.YES);
+    assertTrue(firstBuilder.validate(null, getProject()));
+    firstBuilder.commit(getProject(), null, ModulesProvider.EMPTY_MODULES_PROVIDER);
+
+    RebarProjectImportBuilder secondBuilder = new RebarProjectImportBuilder();
+    assertTrue(secondBuilder.setProjectRoot(projectRoot));
+    answerModuleFilesFound(Messages.YES);
+    assertTrue(secondBuilder.validate(null, getProject()));
+    List<Module> modules = secondBuilder.commit(getProject(), null, ModulesProvider.EMPTY_MODULES_PROVIDER);
+
+    Module a = ContainerUtil.find(modules, m -> "a".equals(m.getName()));
+    assertNotNull(a);
+    VirtualFile appARoot = projectRoot.findFileByRelativePath("apps/a");
+    assertNotNull(appARoot);
+    assertSameElements(Arrays.asList(ModuleRootManager.getInstance(a).getContentRoots()), appARoot);
+  }
+
+  public void testBuilderCommitWithMalformedReusedModuleFileFallsBackToNewModule() throws Exception {
+    VirtualFile projectRoot = copyBuilderFixture("builderApps");
+    File malformedIml = new File(projectRoot.getPath(), "apps/a/a.iml");
+    FileUtil.writeToFile(malformedIml, "not valid xml <<<");
+    assertNotNull(LocalFileSystem.getInstance().refreshAndFindFileByIoFile(malformedIml));
+
+    RebarProjectImportBuilder builder = new RebarProjectImportBuilder();
+    assertTrue(builder.setProjectRoot(projectRoot));
+    answerModuleFilesFound(Messages.YES);
+
+    assertTrue(builder.validate(null, getProject()));
+    List<Module> modules = builder.commit(getProject(), null, ModulesProvider.EMPTY_MODULES_PROVIDER);
+
+    Module a = ContainerUtil.find(modules, m -> "a".equals(m.getName()));
+    assertNotNull(a);
+    VirtualFile appARoot = projectRoot.findFileByRelativePath("apps/a");
+    VirtualFile appASrc = projectRoot.findFileByRelativePath("apps/a/src");
+    assertNotNull(appARoot);
+    assertNotNull(appASrc);
+    assertSameElements(Arrays.asList(ModuleRootManager.getInstance(a).getContentRoots()), appARoot);
+    assertSameElements(Arrays.asList(ModuleRootManager.getInstance(a).getSourceRoots()), appASrc);
+  }
+
+  public void testOpenProcessorQuickImportWithReusedModuleFile() throws Exception {
+    VirtualFile projectRoot = copyBuilderFixture("openProcessorQuickImport");
+    createModuleFileWithContentRoot(projectRoot, "demo.iml");
+    answerModuleFilesFound(Messages.YES);
+    String rebarPath = createRebarInProjectRoot();
+    assertEquals("modules: [demo at test], rebar path: '" + rebarPath + "', compile with rebar: true",
+                 doQuickImport(new RebarProjectOpenProcessor()));
+    Module demo = ModuleManager.getInstance(getProject()).findModuleByName("demo");
+    assertNotNull(demo);
+    validateFacet(demo);
+  }
+
+  public void testBuilderValidateIgnoresEmlFiles() throws Exception {
     VirtualFile projectRoot = copyBuilderFixture("builderApps");
     VirtualFile emlFile = createModuleFile(projectRoot, "apps/b/b.eml");
     RebarProjectImportBuilder builder = new RebarProjectImportBuilder();
@@ -521,8 +626,16 @@ public class RebarProjectImportBuilderTest extends ProjectWizardTestCase {
     List<String> messages = answerModuleFilesFound(Messages.YES);
 
     assertTrue(builder.validate(null, getProject()));
-    assertEquals(Collections.singletonList(moduleFilesFoundMessage(emlFile)), messages);
-    assertEquals(emlFile, builder.getList().get(1).getIdeaModuleFile());
+    assertEmpty(messages);
+    assertNull(builder.getList().get(1).getIdeaModuleFile());
+
+    List<Module> modules = builder.commit(getProject(), null, ModulesProvider.EMPTY_MODULES_PROVIDER);
+    Module b = ContainerUtil.find(modules, m -> "b".equals(m.getName()));
+    assertNotNull(b);
+    VirtualFile appBRoot = projectRoot.findFileByRelativePath("apps/b");
+    assertNotNull(appBRoot);
+    assertSameElements(Arrays.asList(ModuleRootManager.getInstance(b).getContentRoots()), appBRoot);
+    assertTrue(new File(emlFile.getPath()).exists());
   }
 
   public void testBuilderValidateDeletesModuleFiles() throws Exception {
