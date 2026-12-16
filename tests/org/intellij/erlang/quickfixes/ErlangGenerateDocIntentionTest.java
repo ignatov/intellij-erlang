@@ -74,10 +74,31 @@ public class ErlangGenerateDocIntentionTest extends ErlangQuickFixTestBase {
   public void testNotAvailableIfDocExistsBeforeSpecWithTrailingComment() {
     myFixture.configureByText("a.erl", """
       %% Does h.
-      -spec h() -> ok. %% spec note
+      -spec h() -> ok. % spec note
       <caret>h() -> ok.
       """);
     assertFalse(intention().isAvailable(getProject(), myFixture.getEditor(), myFixture.getFile()));
+  }
+
+  public void testAvailableAfterExportWithTrailingCommentAndCommentAbove() {
+    myFixture.configureByText("a.erl", """
+      -module(m).
+      %% Public API
+      -export([h/0]). % exports
+      <caret>h() -> ok.
+      """);
+    assertTrue(intention().isAvailable(getProject(), myFixture.getEditor(), myFixture.getFile()));
+  }
+
+  public void testAvailableAfterUnrelatedSpecWithTrailingComment() {
+    myFixture.configureByText("a.erl", """
+      -module(m).
+      %% Does g.
+      -spec g() -> ok. % note
+      <caret>h() -> ok.
+      g() -> ok.
+      """);
+    assertTrue(intention().isAvailable(getProject(), myFixture.getEditor(), myFixture.getFile()));
   }
 
   public void testNotAvailableInNonErlangFile() {

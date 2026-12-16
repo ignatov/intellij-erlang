@@ -22,8 +22,16 @@ import com.intellij.psi.PsiComment;
 import com.intellij.psi.PsiElement;
 import com.intellij.psi.PsiWhiteSpace;
 import com.intellij.psi.formatter.FormatterUtil;
+import com.intellij.psi.util.PsiTreeUtil;
+import com.intellij.util.ObjectUtils;
 import com.intellij.util.containers.ContainerUtil;
+import org.intellij.erlang.ErlangParserDefinition;
+import org.intellij.erlang.psi.ErlangAtomAttribute;
+import org.intellij.erlang.psi.ErlangAttribute;
+import org.intellij.erlang.psi.ErlangFunction;
+import org.intellij.erlang.psi.impl.ErlangPsiImplUtil;
 import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -89,10 +97,34 @@ public final class ErlangDocUtil {
     return "<pre>" + text + "</pre>";
   }
 
+  private static final Set<String> FUNCTION_ANNOTATIONS = Set.of("doc", "compile", "dialyzer");
+
   public static boolean startsLine(@NotNull PsiElement comment) {
     PsiElement before = comment.getPrevSibling();
     return before == null ||
            before instanceof PsiWhiteSpace && (before.textContains('\n') || before.getPrevSibling() == null);
+  }
+
+  public static boolean isFunctionAnnotation(@NotNull ErlangAttribute attribute) {
+    if (attribute.getSpecification() != null) return true;
+    ErlangAtomAttribute atomAttribute = attribute.getAtomAttribute();
+    return atomAttribute != null && FUNCTION_ANNOTATIONS.contains(atomAttribute.getName());
+  }
+
+  @Nullable
+  public static PsiComment findFunctionDocComment(@NotNull ErlangFunction function) {
+    boolean lastSpecWasOther = false;
+    PsiElement prev = PsiTreeUtil.skipWhitespacesBackward(function);
+    while (prev instanceof PsiComment && !startsLine(prev) ||
+           prev instanceof ErlangAttribute attribute && isFunctionAnnotation(attribute)) {
+      if (prev instanceof ErlangAttribute attribute && attribute.getSpecification() != null) {
+        lastSpecWasOther = !ErlangPsiImplUtil.isSpecificationOf(attribute.getSpecification(), function);
+      }
+      prev = PsiTreeUtil.skipWhitespacesBackward(prev);
+    }
+    if (lastSpecWasOther) return null;
+    PsiComment comment = ObjectUtils.tryCast(prev, PsiComment.class);
+    return comment != null && comment.getTokenType() == ErlangParserDefinition.ERL_FUNCTION_DOC_COMMENT ? comment : null;
   }
 
   @NotNull

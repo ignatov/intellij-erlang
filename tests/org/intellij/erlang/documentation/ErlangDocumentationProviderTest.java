@@ -1909,6 +1909,19 @@ public class ErlangDocumentationProviderTest extends ErlangLightPlatformCodeInsi
                         """);
   }
 
+  public void testFunctionDocIgnoresCommentAboveUnrelatedSpecWithTrailingComment() {
+    doTestGenerateDoc("<pre></pre>",
+                      """
+                        -module(m).
+                        -export([g/0, h/0, f/0]).
+                        %% Does g.
+                        -spec g() -> ok. % note
+                        h() -> ok.
+                        g() -> ok.
+                        f() -> <caret>h().
+                        """);
+  }
+
   public void testFunctionDocShowsIndentedCommentOnFirstLine() {
     doTestGenerateDoc("<pre><b>Comment:</b><br/> First line doc.</pre>",
                       "  %% First line doc.\n" +
