@@ -27,13 +27,17 @@ import com.intellij.util.ObjectUtils;
 import com.intellij.util.containers.ContainerUtil;
 import org.intellij.erlang.ErlangParserDefinition;
 import org.intellij.erlang.psi.ErlangAtomAttribute;
+import org.intellij.erlang.psi.ErlangAtomWithArityExpression;
 import org.intellij.erlang.psi.ErlangAttribute;
 import org.intellij.erlang.psi.ErlangFunction;
+import org.intellij.erlang.psi.ErlangQAtom;
+import org.intellij.erlang.psi.ErlangSpecification;
 import org.intellij.erlang.psi.impl.ErlangPsiImplUtil;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.List;
 import java.util.Set;
 
@@ -105,10 +109,29 @@ public final class ErlangDocUtil {
            before instanceof PsiWhiteSpace && (before.textContains('\n') || before.getPrevSibling() == null);
   }
 
-  public static boolean isFunctionAnnotation(@NotNull ErlangAttribute attribute) {
+  private static boolean isFunctionAnnotation(@NotNull ErlangAttribute attribute, @NotNull ErlangFunction function) {
     if (attribute.getSpecification() != null) return true;
     ErlangAtomAttribute atomAttribute = attribute.getAtomAttribute();
-    return atomAttribute != null && FUNCTION_ANNOTATIONS.contains(atomAttribute.getName());
+    if (atomAttribute == null || !FUNCTION_ANNOTATIONS.contains(atomAttribute.getName())) return false;
+    Collection<ErlangAtomWithArityExpression> refs =
+      PsiTreeUtil.findChildrenOfType(atomAttribute, ErlangAtomWithArityExpression.class);
+    return refs.isEmpty() || ContainerUtil.exists(refs, ref -> matchesFunction(ref, function));
+  }
+
+  private static boolean matchesFunction(@NotNull ErlangAtomWithArityExpression ref, @NotNull ErlangFunction function) {
+    int arity = ErlangPsiImplUtil.getArity(ref.getInteger());
+    if (arity >= 0 && arity != function.getArity()) return false;
+    ErlangQAtom qAtom = ref.getQAtom();
+    if (qAtom.getMacros() != null || function.getAtomName().getMacros() != null) return true;
+    return function.getName().equals(ErlangPsiImplUtil.getName(qAtom));
+  }
+
+  private static boolean isUnrelatedSpecification(@NotNull ErlangSpecification spec, @NotNull ErlangFunction function) {
+    if (ErlangPsiImplUtil.isSpecificationOf(spec, function)) return false;
+    int specArity = spec.getArity();
+    if (specArity >= 0 && specArity != function.getArity()) return true;
+    String specName = spec.getName();
+    return !specName.isEmpty() && function.getAtomName().getMacros() == null && !specName.equals(function.getName());
   }
 
   @Nullable
@@ -116,9 +139,9 @@ public final class ErlangDocUtil {
     boolean lastSpecWasOther = false;
     PsiElement prev = PsiTreeUtil.skipWhitespacesBackward(function);
     while (prev instanceof PsiComment && !startsLine(prev) ||
-           prev instanceof ErlangAttribute attribute && isFunctionAnnotation(attribute)) {
+           prev instanceof ErlangAttribute attribute && isFunctionAnnotation(attribute, function)) {
       if (prev instanceof ErlangAttribute attribute && attribute.getSpecification() != null) {
-        lastSpecWasOther = !ErlangPsiImplUtil.isSpecificationOf(attribute.getSpecification(), function);
+        lastSpecWasOther = isUnrelatedSpecification(attribute.getSpecification(), function);
       }
       prev = PsiTreeUtil.skipWhitespacesBackward(prev);
     }

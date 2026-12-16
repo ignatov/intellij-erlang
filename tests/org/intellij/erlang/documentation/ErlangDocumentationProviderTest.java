@@ -1922,6 +1922,45 @@ public class ErlangDocumentationProviderTest extends ErlangLightPlatformCodeInsi
                         """);
   }
 
+  public void testFunctionDocShowsCommentAboveMacroNamedSpec() {
+    doTestGenerateDoc("<pre><b>Comment:</b><br/> Does h.</pre>",
+                      """
+                        -module(m).
+                        -define(NAME, h).
+                        -export([h/0, f/0]).
+                        %% Does h.
+                        -spec ?NAME() -> ok.
+                        h() -> ok.
+                        f() -> <caret>h().
+                        """);
+  }
+
+  public void testFunctionDocIgnoresCommentAboveCompileAttributeForOtherFunction() {
+    doTestGenerateDoc("<pre></pre>",
+                      """
+                        -module(m).
+                        -export([g/0, h/0, f/0]).
+                        %% Inline g for speed.
+                        -compile({inline, [g/0]}). % note
+                        h() -> ok.
+                        g() -> ok.
+                        f() -> <caret>h().
+                        """);
+  }
+
+  public void testFunctionDocIgnoresCommentAboveDialyzerAttributeForOtherFunction() {
+    doTestGenerateDoc("<pre></pre>",
+                      """
+                        -module(m).
+                        -export([g/0, h/0, f/0]).
+                        %% Suppress warning for g.
+                        -dialyzer({nowarn_function, g/0}). % note
+                        h() -> ok.
+                        g() -> ok.
+                        f() -> <caret>h().
+                        """);
+  }
+
   public void testFunctionDocShowsIndentedCommentOnFirstLine() {
     doTestGenerateDoc("<pre><b>Comment:</b><br/> First line doc.</pre>",
                       "  %% First line doc.\n" +
