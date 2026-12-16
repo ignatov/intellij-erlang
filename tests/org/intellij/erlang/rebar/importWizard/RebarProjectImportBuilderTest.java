@@ -710,6 +710,96 @@ public class RebarProjectImportBuilderTest extends ProjectWizardTestCase {
     assertSameElements(Arrays.asList(ModuleRootManager.getInstance(b).getContentRoots()), appBRoot);
   }
 
+  public void testBuilderCommitWithCollidingAppDoesNotBindDependentAppToUnrelatedModule() throws Exception {
+    VirtualFile projectRoot = copyBuilderFixture("builderApps");
+    VirtualFile bAppSrc = projectRoot.findFileByRelativePath("apps/b/src/b.app.src");
+    assertNotNull(bAppSrc);
+    ApplicationManager.getApplication().runWriteAction(() -> {
+      try {
+        VfsUtil.saveText(bAppSrc, "{application, b,\n [{vsn, \"0.1.0\"},\n  {applications, [kernel, stdlib, a]},\n  {modules, []}\n ]}.\n");
+      }
+      catch (IOException e) {
+        throw new RuntimeException(e);
+      }
+    });
+    createModuleFileWithContentRoot(projectRoot, "apps/a/a.iml");
+
+    File otherAppDir = new File(getProject().getBasePath(), "other/a");
+    assertTrue(otherAppDir.mkdirs());
+    VirtualFile otherAppRoot = LocalFileSystem.getInstance().refreshAndFindFileByIoFile(otherAppDir);
+    assertNotNull(otherAppRoot);
+    Path otherImlPath = new File(otherAppDir, "a.iml").toPath().toAbsolutePath().normalize();
+    ApplicationManager.getApplication().runWriteAction(() -> {
+      ModifiableModuleModel initialModel = ModuleManager.getInstance(getProject()).getModifiableModel();
+      Module existingA = initialModel.newModule(otherImlPath, ErlangModuleType.getInstance().getId());
+      ModifiableRootModel rootModel = ModuleRootManager.getInstance(existingA).getModifiableModel();
+      rootModel.addContentEntry(otherAppRoot);
+      rootModel.commit();
+      initialModel.commit();
+    });
+
+    RebarProjectImportBuilder builder = new RebarProjectImportBuilder();
+    assertTrue(builder.setProjectRoot(projectRoot));
+    answerModuleFilesFound(Messages.YES);
+    assertTrue(builder.validate(null, getProject()));
+
+    List<Module> modules = builder.commit(getProject(), null, ModulesProvider.EMPTY_MODULES_PROVIDER);
+    assertEquals(Collections.singletonList("b"), ContainerUtil.map(modules, Module::getName));
+
+    Module existingA = ModuleManager.getInstance(getProject()).findModuleByName("a");
+    assertNotNull(existingA);
+    assertEquals(otherImlPath, existingA.getModuleNioFile().toAbsolutePath().normalize());
+
+    Module b = ModuleManager.getInstance(getProject()).findModuleByName("b");
+    assertNotNull(b);
+    ModuleRootManager bRootManager = ModuleRootManager.getInstance(b);
+    assertEmpty("Dependent module 'b' must not be bound to unrelated module 'a'",
+                Arrays.asList(bRootManager.getDependencies()));
+    for (OrderEntry entry : bRootManager.getOrderEntries()) {
+      if (entry instanceof ModuleOrderEntry) {
+        assertFalse("Dependent module 'b' must not reference unrelated module 'a'",
+                    "a".equals(((ModuleOrderEntry) entry).getModuleName()));
+      }
+    }
+  }
+
+  public void testBuilderCommitWithCaseMismatchedReusedModuleFileKeepsAppName() throws Exception {
+    VirtualFile projectRoot = copyBuilderFixture("builderApps");
+    VirtualFile bAppSrc = projectRoot.findFileByRelativePath("apps/b/src/b.app.src");
+    assertNotNull(bAppSrc);
+    ApplicationManager.getApplication().runWriteAction(() -> {
+      try {
+        VfsUtil.saveText(bAppSrc, "{application, b,\n [{vsn, \"0.1.0\"},\n  {applications, [kernel, stdlib, a]},\n  {modules, []}\n ]}.\n");
+      }
+      catch (IOException e) {
+        throw new RuntimeException(e);
+      }
+    });
+    VirtualFile upperCaseIml = createModuleFileWithContentRoot(projectRoot, "apps/a/A.iml");
+
+    RebarProjectImportBuilder builder = new RebarProjectImportBuilder();
+    assertTrue(builder.setProjectRoot(projectRoot));
+    ImportedOtpApp appA = ContainerUtil.find(builder.getList(), app -> "a".equals(app.getName()));
+    assertNotNull(appA);
+    appA.setIdeaModuleFile(upperCaseIml);
+
+    List<Module> modules = builder.commit(getProject(), null, ModulesProvider.EMPTY_MODULES_PROVIDER);
+    Module a = ContainerUtil.find(modules, m -> "a".equals(m.getName()));
+    assertNotNull("Expected module named 'a' rather than case-mismatched 'A'", a);
+    assertNull(ModuleManager.getInstance(getProject()).findModuleByName("A"));
+
+    VirtualFile appARoot = projectRoot.findFileByRelativePath("apps/a");
+    VirtualFile appASrc = projectRoot.findFileByRelativePath("apps/a/src");
+    assertNotNull(appARoot);
+    assertNotNull(appASrc);
+    assertSameElements(Arrays.asList(ModuleRootManager.getInstance(a).getContentRoots()), appARoot);
+    assertSameElements(Arrays.asList(ModuleRootManager.getInstance(a).getSourceRoots()), appASrc);
+
+    Module b = ModuleManager.getInstance(getProject()).findModuleByName("b");
+    assertNotNull(b);
+    assertSameElements(Arrays.asList(ModuleRootManager.getInstance(b).getDependencies()), a);
+  }
+
   public void testOpenProcessorQuickImportWithReusedModuleFile() throws Exception {
     VirtualFile projectRoot = copyBuilderFixture("openProcessorQuickImport");
     createModuleFileWithContentRoot(projectRoot, "demo.iml");
