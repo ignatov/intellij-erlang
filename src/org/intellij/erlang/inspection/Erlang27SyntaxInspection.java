@@ -12,8 +12,8 @@ import org.jetbrains.annotations.NotNull;
 public class Erlang27SyntaxInspection extends ErlangInspectionBase {
   @Override
   protected boolean canRunOn(@NotNull ErlangFile file) {
-    ErlangSdkRelease release = ErlangSdkType.getRelease(file);
-    return release == null || ErlangSdkRelease.V_27_0.isNewerThan(release);
+    ErlangSdkRelease release = ErlangSdkType.getSdkRelease(file);
+    return release != null && ErlangSdkRelease.V_27_0.isNewerThan(release);
   }
 
   @NotNull

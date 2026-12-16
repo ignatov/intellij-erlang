@@ -40,8 +40,8 @@ public class Erlang28SyntaxInspection extends ErlangInspectionBase {
 
   @Override
   protected boolean canRunOn(@NotNull ErlangFile file) {
-    ErlangSdkRelease release = ErlangSdkType.getRelease(file);
-    return release == null || ErlangSdkRelease.V_28_0.isNewerThan(release);
+    ErlangSdkRelease release = ErlangSdkType.getSdkRelease(file);
+    return release != null && ErlangSdkRelease.V_28_0.isNewerThan(release);
   }
 
   @NotNull
