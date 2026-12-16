@@ -99,7 +99,7 @@ public class ErlangStringManipulatorTest extends ErlangLightPlatformCodeInsightF
   public void testTripleQuotedContentChange() {
     ErlangStringLiteral literal = literalAtCaret("f() -> ~\"\"\"\n  a<caret>bc\n  \"\"\".");
     WriteCommandAction.runWriteCommandAction(getProject(), () -> {
-      ElementManipulators.handleContentChange(literal, "  xyz");
+      ElementManipulators.handleContentChange(literal, "xyz");
     });
     assertEquals("f() -> ~\"\"\"\n  xyz\n  \"\"\".", myFixture.getEditor().getDocument().getText());
   }
@@ -114,6 +114,145 @@ public class ErlangStringManipulatorTest extends ErlangLightPlatformCodeInsightF
     String hostText = literal.getText();
     assertEquals(hostText.indexOf("hello"), escaper.getOffsetInHost(0, range));
     assertEquals(hostText.indexOf("world"), escaper.getOffsetInHost("hello\n  ".length(), range));
+  }
+
+  public void testTripleQuotedEscaperEveryOffsetMapping() {
+    ErlangStringLiteral literal = literalAtCaret("f() ->\n  \"\"\"\n  ab<caret>\n\n    cd\n  \"\"\".");
+    ErlangStringLiteralEscaper escaper = literal.createLiteralTextEscaper();
+    TextRange range = ElementManipulators.getValueTextRange(literal);
+    StringBuilder decoded = new StringBuilder();
+    assertTrue(escaper.decode(range, decoded));
+    assertEquals("ab\n\n  cd", decoded.toString());
+    String hostText = literal.getText();
+    for (int i = 0; i < decoded.length(); i++) {
+      int hostOffset = escaper.getOffsetInHost(i, range);
+      assertEquals("mismatch at decoded offset " + i, decoded.charAt(i), hostText.charAt(hostOffset));
+    }
+    assertEquals(range.getEndOffset(), escaper.getOffsetInHost(decoded.length(), range));
+    assertEquals(hostText.indexOf("ab"), escaper.getOffsetInHost(-1, range));
+    assertEquals(range.getEndOffset(), escaper.getOffsetInHost(decoded.length() + 5, range));
+
+    // Also verify getOffsetInHost works without a prior decode call
+    ErlangStringLiteralEscaper freshEscaper = literal.createLiteralTextEscaper();
+    assertEquals(hostText.indexOf("cd"), freshEscaper.getOffsetInHost("ab\n\n  ".length(), range));
+  }
+
+  public void testTripleQuotedEscaperSigilsAndMoreThanThreeQuotes() {
+    for (String prefix : new String[]{"~", "~b", "~B", "~s", "~S"}) {
+      ErlangStringLiteral literal = literalAtCaret("f() ->\n  " + prefix + "\"\"\"\n  he<caret>llo\n    world\n  \"\"\".");
+      ErlangStringLiteralEscaper escaper = literal.createLiteralTextEscaper();
+      TextRange range = ElementManipulators.getValueTextRange(literal);
+      StringBuilder decoded = new StringBuilder();
+      assertTrue(prefix, escaper.decode(range, decoded));
+      assertEquals(prefix, "hello\n  world", decoded.toString());
+    }
+
+    ErlangStringLiteral fourQuotes = literalAtCaret("f() ->\n  \"\"\"\"\n  a \"\"\" <caret>b\n    c\n  \"\"\"\".");
+    ErlangStringLiteralEscaper escaper = fourQuotes.createLiteralTextEscaper();
+    TextRange range = ElementManipulators.getValueTextRange(fourQuotes);
+    StringBuilder decoded = new StringBuilder();
+    assertTrue(escaper.decode(range, decoded));
+    assertEquals("a \"\"\" b\n  c", decoded.toString());
+  }
+
+  public void testTripleQuotedEscaperTabsAndWhitespaceOnlyLines() {
+    ErlangStringLiteral literal = literalAtCaret("f() ->\n\t\"\"\"\n\ta<caret>\n\t  \n\t\tb\n\t\"\"\".");
+    ErlangStringLiteralEscaper escaper = literal.createLiteralTextEscaper();
+    TextRange range = ElementManipulators.getValueTextRange(literal);
+    StringBuilder decoded = new StringBuilder();
+    assertTrue(escaper.decode(range, decoded));
+    assertEquals("a\n  \n\tb", decoded.toString());
+    String hostText = literal.getText();
+    assertEquals(hostText.indexOf("a"), escaper.getOffsetInHost(0, range));
+    assertEquals(hostText.indexOf("\tb"), escaper.getOffsetInHost("a\n  \n".length(), range));
+  }
+
+  public void testTripleQuotedEscaperEmptyAndSubRange() {
+    ErlangStringLiteral empty = literalAtCaret("f() -> \"\"\"\n  <caret>\"\"\".");
+    ErlangStringLiteralEscaper emptyEscaper = empty.createLiteralTextEscaper();
+    TextRange emptyRange = ElementManipulators.getValueTextRange(empty);
+    StringBuilder emptyDecoded = new StringBuilder();
+    assertTrue(emptyEscaper.decode(emptyRange, emptyDecoded));
+    assertEquals("", emptyDecoded.toString());
+    assertEquals(emptyRange.getStartOffset(), emptyEscaper.getOffsetInHost(0, emptyRange));
+
+    ErlangStringLiteral literal = literalAtCaret("f() ->\n  \"\"\"\n  he<caret>llo\n    world\n  \"\"\".");
+    ErlangStringLiteralEscaper escaper = literal.createLiteralTextEscaper();
+    String hostText = literal.getText();
+    int subStart = hostText.indexOf("llo");
+    int subEnd = hostText.indexOf("rld");
+    TextRange subRange = TextRange.create(subStart, subEnd);
+    StringBuilder subDecoded = new StringBuilder();
+    assertTrue(escaper.decode(subRange, subDecoded));
+    assertEquals("llo\n  wo", subDecoded.toString());
+    assertEquals(subStart, escaper.getOffsetInHost(0, subRange));
+    assertEquals(hostText.indexOf("wo"), escaper.getOffsetInHost("llo\n  ".length(), subRange));
+    assertEquals(subEnd, escaper.getOffsetInHost(subDecoded.length(), subRange));
+  }
+
+  public void testTripleQuotedEscaperUnderIndentedAndIncomplete() {
+    ErlangStringLiteral underIndented = literalAtCaret("f() ->\n  \"\"\"\n  he<caret>llo\n world\n  \"\"\".");
+    ErlangStringLiteralEscaper escaper = underIndented.createLiteralTextEscaper();
+    TextRange range = ElementManipulators.getValueTextRange(underIndented);
+    StringBuilder decoded = new StringBuilder();
+    assertTrue(escaper.decode(range, decoded));
+    assertEquals("hello\n world", decoded.toString());
+    assertEquals(underIndented.getText().indexOf(" world"), escaper.getOffsetInHost("hello\n".length(), range));
+
+    assertEquals("", ErlangStringManipulator.getTripleQuotedIndent("\"\"\"\n  hello"));
+    assertEquals("", ErlangStringManipulator.getTripleQuotedIndent("\"\"\"\n  hello\"\"\""));
+    assertEquals("  ", ErlangStringManipulator.getTripleQuotedIndent("\"\"\"\r\n  a\r\n  \"\"\""));
+  }
+
+  public void testTripleQuotedMultilineAndEmptyContentChange() {
+    ErlangStringLiteral literal = literalAtCaret("f() ->\n  \"\"\"\n  a<caret>bc\n  \"\"\".");
+    WriteCommandAction.runWriteCommandAction(getProject(), () -> {
+      ElementManipulators.handleContentChange(literal, "hello\n\n  world");
+    });
+    assertEquals("f() ->\n  \"\"\"\n  hello\n\n    world\n  \"\"\".", myFixture.getEditor().getDocument().getText());
+
+    // Round-trip: decoding the updated literal yields the exact same content
+    ErlangStringLiteral updated = literalAtCaret("f() ->\n  \"\"\"\n  he<caret>llo\n\n    world\n  \"\"\".");
+    ErlangStringLiteralEscaper escaper = updated.createLiteralTextEscaper();
+    StringBuilder decoded = new StringBuilder();
+    assertTrue(escaper.decode(ElementManipulators.getValueTextRange(updated), decoded));
+    assertEquals("hello\n\n  world", decoded.toString());
+
+    // Empty triple-quoted string content change inserts a closing line break
+    ErlangStringLiteral empty = literalAtCaret("f() ->\n  \"\"\"\n  <caret>\"\"\".");
+    WriteCommandAction.runWriteCommandAction(getProject(), () -> {
+      ElementManipulators.handleContentChange(empty, "xyz");
+    });
+    assertEquals("f() ->\n  \"\"\"\n  xyz\n  \"\"\".", myFixture.getEditor().getDocument().getText());
+  }
+
+  public void testTripleQuotedSubRangeContentChange() {
+    ErlangStringLiteral literal = literalAtCaret("f() ->\n  \"\"\"\n  he<caret>llo\n  world\n  \"\"\".");
+    String hostText = literal.getText();
+    int lloStart = hostText.indexOf("llo");
+    TextRange subRange = TextRange.create(lloStart, lloStart + 3);
+    WriteCommandAction.runWriteCommandAction(getProject(), () -> {
+      ElementManipulators.handleContentChange(literal, subRange, "y\nthere");
+    });
+    assertEquals("f() ->\n  \"\"\"\n  hey\n  there\n  world\n  \"\"\".", myFixture.getEditor().getDocument().getText());
+  }
+
+  public void testPlainStringAndSigilEscaperUnaffected() {
+    ErlangStringLiteral plain = literalAtCaret("f() -> \"  a<caret>bc\".");
+    ErlangStringLiteralEscaper plainEscaper = plain.createLiteralTextEscaper();
+    TextRange plainRange = ElementManipulators.getValueTextRange(plain);
+    StringBuilder plainDecoded = new StringBuilder();
+    assertTrue(plainEscaper.decode(plainRange, plainDecoded));
+    assertEquals("  abc", plainDecoded.toString());
+    assertEquals(plainRange.getStartOffset(), plainEscaper.getOffsetInHost(0, plainRange));
+
+    ErlangStringLiteral sigil = literalAtCaret("f() -> ~\"  a<caret>bc\".");
+    ErlangStringLiteralEscaper sigilEscaper = sigil.createLiteralTextEscaper();
+    TextRange sigilRange = ElementManipulators.getValueTextRange(sigil);
+    StringBuilder sigilDecoded = new StringBuilder();
+    assertTrue(sigilEscaper.decode(sigilRange, sigilDecoded));
+    assertEquals("  abc", sigilDecoded.toString());
+    assertEquals(sigilRange.getStartOffset(), sigilEscaper.getOffsetInHost(0, sigilRange));
   }
 
   private ErlangStringLiteral literalAtCaret(String text) {
