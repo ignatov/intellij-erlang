@@ -35,6 +35,7 @@ import org.intellij.erlang.application.ErlangApplicationRunningState;
 import org.jetbrains.annotations.NotNull;
 
 import java.io.File;
+import java.util.HashMap;
 import java.util.Map;
 
 /**
@@ -52,7 +53,7 @@ public class ErlangApplicationRunTest extends ErlangCompilationTestBase {
     compileAndAssertOutput(false);
 
     File workDir = FileUtil.createTempDirectory("erlang-app-run", null, true);
-    String text = runApplication("main main", workDir, EnvironmentVariablesData.DEFAULT);
+    String text = runApplication("main main", workDir, isolatedEnvironment(Map.of()));
     assertTrue("Expected error reason in output:\n" + text, text.contains("not_implemented"));
     File crashDump = new File(workDir, "erl_crash.dump");
     assertFalse("Expected no erl_crash.dump in working directory (size=" + crashDump.length() + "); output:\n" + text,
@@ -69,11 +70,11 @@ public class ErlangApplicationRunTest extends ErlangCompilationTestBase {
     compileAndAssertOutput(false);
 
     File workDir = FileUtil.createTempDirectory("erlang-app-run", null, true);
-    String throwOutput = runApplication("main do_throw", workDir, EnvironmentVariablesData.DEFAULT);
+    String throwOutput = runApplication("main do_throw", workDir, isolatedEnvironment(Map.of()));
     assertTrue("Expected throw reason in output:\n" + throwOutput, throwOutput.contains("oops"));
     assertFalse("Expected no erl_crash.dump after throw", new File(workDir, "erl_crash.dump").exists());
 
-    String exitOutput = runApplication("main do_exit", workDir, EnvironmentVariablesData.DEFAULT);
+    String exitOutput = runApplication("main do_exit", workDir, isolatedEnvironment(Map.of()));
     assertTrue("Expected exit reason in output:\n" + exitOutput, exitOutput.contains("bye"));
     assertFalse("Expected no erl_crash.dump after exit", new File(workDir, "erl_crash.dump").exists());
   }
@@ -88,9 +89,17 @@ public class ErlangApplicationRunTest extends ErlangCompilationTestBase {
 
     File workDir = FileUtil.createTempDirectory("erlang-app-run", null, true);
     File customDump = new File(workDir, "custom.dump");
-    EnvironmentVariablesData envData = EnvironmentVariablesData.create(Map.of("ERL_CRASH_DUMP", customDump.getPath()), true);
+    EnvironmentVariablesData envData = isolatedEnvironment(Map.of("ERL_CRASH_DUMP", customDump.getPath()));
     String text = runApplication("main main", workDir, envData);
     assertTrue("Expected custom crash dump to be written; output:\n" + text, customDump.isFile() && customDump.length() > 0);
+  }
+
+  @NotNull
+  private static EnvironmentVariablesData isolatedEnvironment(@NotNull Map<String, String> extra) {
+    Map<String, String> env = new HashMap<>(System.getenv());
+    env.keySet().removeIf(name -> "ERL_CRASH_DUMP".equalsIgnoreCase(name) || "ERL_CRASH_DUMP_BYTES".equalsIgnoreCase(name));
+    env.putAll(extra);
+    return EnvironmentVariablesData.create(env, false);
   }
 
   @NotNull
