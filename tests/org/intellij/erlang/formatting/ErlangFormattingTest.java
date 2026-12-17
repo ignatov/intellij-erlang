@@ -273,6 +273,10 @@ public class ErlangFormattingTest extends ErlangLightPlatformCodeInsightFixtureT
     doTest();
   }
 
+  public void testBrokenFormKeepsAdjacentDotsApart() throws Exception {
+    doTest();
+  }
+
   public void testLogicalSpacesOffKeepsUnaryMinusAndBinaryApart() throws Exception {
     getCommonSettings().SPACE_AROUND_LOGICAL_OPERATORS = false;
     doTest();
