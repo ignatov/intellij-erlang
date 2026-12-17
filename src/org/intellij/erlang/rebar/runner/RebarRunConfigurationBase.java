@@ -28,9 +28,11 @@ import com.intellij.openapi.project.Project;
 import com.intellij.openapi.util.InvalidDataException;
 import com.intellij.openapi.util.JDOMExternalizerUtil;
 import com.intellij.openapi.util.WriteExternalException;
+import com.intellij.openapi.util.text.StringUtil;
 import org.intellij.erlang.runconfig.ErlangModuleBasedConfiguration;
 import org.jdom.Element;
 import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
 
 import java.util.Arrays;
 import java.util.Collection;
@@ -38,6 +40,8 @@ import java.util.Collection;
 public abstract class RebarRunConfigurationBase extends ModuleBasedConfiguration<ErlangModuleBasedConfiguration, Element> implements RunConfigurationWithSuppressedDefaultRunAction, RunConfigurationWithSuppressedDefaultDebugAction {
   @NotNull
   private String myCommand = "";
+  @NotNull
+  private String myWorkingDirectory = "";
   private boolean mySkipDependencies = false;
   private EnvironmentVariablesData myEnvData = EnvironmentVariablesData.DEFAULT;
 
@@ -71,6 +75,9 @@ public abstract class RebarRunConfigurationBase extends ModuleBasedConfiguration
     super.writeExternal(element);
     JDOMExternalizerUtil.writeField(element, "command", myCommand);
     JDOMExternalizerUtil.writeField(element, "skipDependencies", String.valueOf(mySkipDependencies));
+    if (!myWorkingDirectory.isEmpty()) {
+      JDOMExternalizerUtil.writeField(element, "workingDirectory", myWorkingDirectory);
+    }
     myEnvData.writeExternal(element);
   }
 
@@ -78,6 +85,7 @@ public abstract class RebarRunConfigurationBase extends ModuleBasedConfiguration
     super.readExternal(element);
     myCommand = JDOMExternalizerUtil.readField(element, "command", "");
     mySkipDependencies = Boolean.parseBoolean(JDOMExternalizerUtil.readField(element, "skipDependencies", "false"));
+    myWorkingDirectory = JDOMExternalizerUtil.readField(element, "workingDirectory", "").trim();
     myEnvData = EnvironmentVariablesData.readExternal(element);
   }
 
@@ -88,6 +96,15 @@ public abstract class RebarRunConfigurationBase extends ModuleBasedConfiguration
 
   public void setCommand(@NotNull String command) {
     myCommand = command;
+  }
+
+  @NotNull
+  public String getWorkingDirectory() {
+    return myWorkingDirectory;
+  }
+
+  public void setWorkingDirectory(@Nullable String workingDirectory) {
+    myWorkingDirectory = StringUtil.notNullize(workingDirectory).trim();
   }
 
   public boolean isSkipDependencies() {
