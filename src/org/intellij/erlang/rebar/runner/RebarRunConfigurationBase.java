@@ -85,7 +85,7 @@ public abstract class RebarRunConfigurationBase extends ModuleBasedConfiguration
     super.readExternal(element);
     myCommand = JDOMExternalizerUtil.readField(element, "command", "");
     mySkipDependencies = Boolean.parseBoolean(JDOMExternalizerUtil.readField(element, "skipDependencies", "false"));
-    myWorkingDirectory = JDOMExternalizerUtil.readField(element, "workingDirectory", "").trim();
+    myWorkingDirectory = JDOMExternalizerUtil.readField(element, "workingDirectory", "");
     myEnvData = EnvironmentVariablesData.readExternal(element);
   }
 
@@ -104,7 +104,7 @@ public abstract class RebarRunConfigurationBase extends ModuleBasedConfiguration
   }
 
   public void setWorkingDirectory(@Nullable String workingDirectory) {
-    myWorkingDirectory = StringUtil.notNullize(workingDirectory).trim();
+    myWorkingDirectory = StringUtil.notNullize(workingDirectory);
   }
 
   public boolean isSkipDependencies() {

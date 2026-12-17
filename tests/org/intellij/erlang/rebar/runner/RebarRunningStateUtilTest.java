@@ -88,6 +88,15 @@ public class RebarRunningStateUtilTest extends ErlangLightPlatformCodeInsightFix
     loaded.readExternal(element);
     assertEquals("/repo/services/foo", loaded.getWorkingDirectory());
 
+    RebarEunitRunConfiguration withTrailingSpace = new RebarEunitRunConfiguration(getProject(), "eunit");
+    withTrailingSpace.setWorkingDirectory("/repo/services/foo ");
+    assertEquals("/repo/services/foo ", withTrailingSpace.getWorkingDirectory());
+    Element trailingSpaceElement = new Element("configuration");
+    withTrailingSpace.writeExternal(trailingSpaceElement);
+    RebarEunitRunConfiguration loadedTrailingSpace = new RebarEunitRunConfiguration(getProject(), "eunit");
+    loadedTrailingSpace.readExternal(trailingSpaceElement);
+    assertEquals("/repo/services/foo ", loadedTrailingSpace.getWorkingDirectory());
+
     RebarEunitRunConfiguration withoutWorkDir = new RebarEunitRunConfiguration(getProject(), "eunit");
     Element emptyElement = new Element("configuration");
     withoutWorkDir.writeExternal(emptyElement);
