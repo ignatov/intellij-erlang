@@ -1315,7 +1315,7 @@ public class ErlangPsiImplUtil {
 
   @SuppressWarnings("UnusedParameters")
   public static boolean processDeclarations(@NotNull ErlangListComprehension o, @NotNull PsiScopeProcessor processor, @NotNull ResolveState state, PsiElement lastParent, @NotNull PsiElement place) {
-    if (lastParent == null) return processDeclarationRecursive(o, processor, state);
+    if (lastParent == null) return true;
     // the qualifiers nearest to the place first: a qualifier sees the earlier ones, the template sees all of them, the last one first
     // a filter is a bare expression, not an ErlangLcExpression, so the qualifiers are all the elements after '||'
     List<ErlangCompositeElement> qualifiers = new SmartList<>();
@@ -1330,7 +1330,11 @@ public class ErlangPsiImplUtil {
       if (pattern != null && PsiTreeUtil.isAncestor(pattern, place, false) && !processDeclarationRecursive(pattern, processor, state)) return false;
     }
     for (int i = (index >= 0 ? index : qualifiers.size()) - 1; i >= 0; i--) {
-      if (!processDeclarationRecursive(qualifiers.get(i), processor, state)) return false;
+      ErlangCompositeElement qualifier = qualifiers.get(i);
+      if (qualifier instanceof ErlangLcExpression generator && generator.getArgumentDefinition() != null) {
+        if (!processDeclarationRecursive(generator.getArgumentDefinition(), processor, state)) return false;
+      }
+      else if (!processDeclarationRecursive(qualifier, processor, state)) return false;
     }
     // the earlier part of the template or the qualifier is already walked and its later part comes later than the place, so go on to the outer scopes
     return true;
@@ -1343,6 +1347,10 @@ public class ErlangPsiImplUtil {
 
   @SuppressWarnings("UnusedParameters")
   public static boolean processDeclarations(@NotNull ErlangCaseExpression o, @NotNull PsiScopeProcessor processor, @NotNull ResolveState state, PsiElement lastParent, @NotNull PsiElement place) {
+    return processCaseDeclarations(o, processor, state, lastParent, false);
+  }
+
+  private static boolean processCaseDeclarations(@NotNull ErlangCaseExpression o, @NotNull PsiScopeProcessor processor, @NotNull ResolveState state, PsiElement lastParent, boolean skipFunExpressions) {
     ErlangExpression head = o.getExpression();
     if (head != null && head != lastParent && !processDeclarationRecursive(head, processor, state, true)) return false;
     List<ErlangCrClause> crClauseList = o.getCrClauseList();
@@ -1351,10 +1359,10 @@ public class ErlangPsiImplUtil {
       // the earlier part of the clause that holds the place is already walked; the rest of it comes later than the place
       if (c == lastParent) continue;
       ErlangClauseBody clauseBody = c.getClauseBody();
-      boolean found = clauseBody != null && !processDeclarationRecursive(clauseBody, processor, state);
+      boolean found = clauseBody != null && !processDeclarationRecursive(clauseBody, processor, state, skipFunExpressions);
       // a case met as an earlier sibling also exports the variables bound in its clause patterns
       ErlangArgumentDefinition pattern = c.getArgumentDefinition();
-      if (!found && lastParent == null && pattern != null) found = !processDeclarationRecursive(pattern, processor, state);
+      if (!found && lastParent == null && pattern != null) found = !processDeclarationRecursive(pattern, processor, state, skipFunExpressions);
       result &= !found;
     }
     return result;
@@ -1375,7 +1383,12 @@ public class ErlangPsiImplUtil {
     while (!queue.isEmpty()) {
       ErlangCompositeElement top = queue.remove();
       if (skipFunExpressions && top instanceof ErlangFunExpression) continue;
+      if (top instanceof ErlangListComprehension) continue;
       if (!processor.execute(top, state)) return false;
+      if (top instanceof ErlangCaseExpression caseExpr) {
+        if (!processCaseDeclarations(caseExpr, processor, state, null, skipFunExpressions)) return false;
+        continue;
+      }
       queue.addAll(PsiTreeUtil.getChildrenOfTypeAsList(top, ErlangCompositeElement.class));
     }
     return true;

@@ -89,6 +89,74 @@ public class ErlangRepeatedMatchVariableResolutionTest extends ErlangLightPlatfo
     assertEquals(vars.subList(0, 3), targets);
   }
 
+  // #2250: a case inside a comprehension filter exports the bindings of every clause to later qualifiers and the template
+  public void testCaseInComprehensionFilterResolvesToEveryClauseBinding() {
+    myFixture.configureByText("rep.erl", """
+      -module(rep).
+      -export([f/1]).
+      f(L) ->
+          [X || E <- L, case E of 1 -> X = a; _ -> X = b end =/= c, X =/= d].
+      """);
+    List<ErlangQVar> vars = xVars();
+    assertEquals(4, vars.size());
+    List<Object> templateTargets = new ArrayList<>();
+    for (ResolveResult r : multiResolve(vars.get(0))) templateTargets.add(r.getElement());
+    assertEquals(List.of(vars.get(1), vars.get(2)), templateTargets);
+    List<Object> filterTargets = new ArrayList<>();
+    for (ResolveResult r : multiResolve(vars.get(3))) filterTargets.add(r.getElement());
+    assertEquals(List.of(vars.get(1), vars.get(2)), filterTargets);
+  }
+
+  // #2250: bindings in a generator's right-hand-side expression do not leak into later qualifiers or the template
+  public void testGeneratorRhsCaseBindingsDoNotLeakToLaterQualifiers() {
+    myFixture.configureByText("rep.erl", """
+      -module(rep).
+      -export([f/1]).
+      f(L) ->
+          [{E, X} || E <- case L of [] -> X = [1]; _ -> X = [2] end, X = true].
+      """);
+    List<ErlangQVar> vars = xVars();
+    assertEquals(4, vars.size());
+    assertEmpty(multiResolve(vars.get(3)));
+    ResolveResult[] templateTargets = multiResolve(vars.get(0));
+    assertEquals(1, templateTargets.length);
+    assertEquals(vars.get(3), templateTargets[0].getElement());
+  }
+
+  // #2250: bindings in a comprehension filter's case do not leak outside the comprehension
+  public void testComprehensionCaseBindingsDoNotLeakOutside() {
+    myFixture.configureByText("rep.erl", """
+      -module(rep).
+      -export([f/1]).
+      f(L) ->
+          [E || E <- L, case E of 1 -> X = a; _ -> X = b end =/= c],
+          X = ok,
+          X.
+      """);
+    List<ErlangQVar> vars = xVars();
+    assertEquals(4, vars.size());
+    assertEmpty(multiResolve(vars.get(2)));
+    ResolveResult[] outerTargets = multiResolve(vars.get(3));
+    assertEquals(1, outerTargets.length);
+    assertEquals(vars.get(2), outerTargets[0].getElement());
+  }
+
+  // #2250: a binding in a sibling case clause is not visible inside a nested case in another clause
+  public void testSiblingCaseClauseBindingNotVisibleInNestedCase() {
+    myFixture.configureByText("rep.erl", """
+      -module(rep).
+      -export([f/2]).
+      f(A, B) ->
+          case A of
+              1 -> X = a;
+              _ -> case B of b -> X end
+          end.
+      """);
+    List<ErlangQVar> vars = xVars();
+    assertEquals(2, vars.size());
+    assertEmpty(multiResolve(vars.get(1)));
+  }
+
   // #1650: a variable of a later receive clause resolves within its own clause, not to the pattern of an earlier clause
   public void testReceiveClauseVariableResolvesInOwnClause() {
     myFixture.configureByText("rec.erl", """

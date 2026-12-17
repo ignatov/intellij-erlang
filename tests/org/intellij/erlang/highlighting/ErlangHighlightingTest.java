@@ -222,6 +222,7 @@ public class ErlangHighlightingTest extends ErlangHighlightingTestBase {
   public void testReceiveSharedBinding() { doTest(); } // issue 2300
   public void testOptionalCallbacksTuple() { doTest(); } // issue 1120
   public void testFunArgShadowsOtherCaseClauseVariable() { doTest(); } // issue 1654
+  public void testCaseInComprehensionFilter() { doTest(); } // issue 2250
 
   public void testAttributeAnnotations() {
     String testDataFile = getTestName(false) + ".erl";

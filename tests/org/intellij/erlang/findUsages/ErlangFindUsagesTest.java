@@ -108,6 +108,17 @@ public class ErlangFindUsagesTest extends ErlangLightPlatformCodeInsightFixtureT
     assertEquals(1, myFixture.findUsages(myFixture.getElementAtCaret()).size());
   }
 
+  // issue 2250: usages of a variable bound in the second clause of a case in a comprehension filter
+  public void testCaseInComprehensionFilterSecondClause() {
+    myFixture.configureByText("a.erl", """
+      -module(a).
+      -export([f/1]).
+      f(L) ->
+          [R || X <- L, case X of 1 -> R = a; _ -> <caret>R = b end =/= c, R =/= d].
+      """);
+    assertEquals(4, myFixture.findUsages(myFixture.getElementAtCaret()).size());
+  }
+
 //TODO enable these tests when reference search will make use of custom WordsScanner implementations
 //  public void testEmptyAtomFunctionInSingleFile()    { doTest(2); }
 //  public void testEmptyAtomFunctionInMultipleFiles() { doTest(3, "emptyAtomFunctionInSingleFile.erl"); }
