@@ -47,6 +47,30 @@ public class ErlangFindUsagesTest extends ErlangLightPlatformCodeInsightFixtureT
   public void testFunInRecordFieldDefaultOtherField() { doTest(1); } // issue 2230
   public void testFunInRecordFieldDefaultWithModule() { doTest(2); } // issue 2230
 
+  public void testTryCatchClauseVariable() { // issue 2300
+    myFixture.configureByText("a.erl", "-export([f/0]).\nf() -> try ok catch error:<caret>R -> R; throw:R -> ok end.\n");
+    assertEquals(1, myFixture.findUsages(myFixture.getElementAtCaret()).size());
+  }
+
+  public void testTryCatchClauseVariableInCase() { // issue 2300
+    myFixture.configureByText("a.erl", """
+      -export([f/1]).
+      f(A) ->
+        case A of
+          1 -> try ok catch error:<caret>R -> R; throw:R -> ok end;
+          2 -> try ok catch error:R -> R end
+        end.
+      """);
+    // inside a case, fromTheSameCaseExpression also matches the declaration itself (1) plus its body use (1),
+    // and must not match R in the sibling catch clause or the other case branch
+    var usages = myFixture.findUsages(myFixture.getElementAtCaret());
+    assertEquals(2, usages.size());
+    for (var usage : usages) {
+      int offset = usage.getNavigationOffset();
+      assertTrue("unexpected usage at offset " + offset, offset < myFixture.getFile().getText().indexOf("throw:R"));
+    }
+  }
+
   // issue 1295: a chain of n left-associative operators is a PSI tree n levels deep
   public void testLongOperatorChain() {
     myFixture.configureByText("chain_12000.erl",

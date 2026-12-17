@@ -340,6 +340,44 @@ public class ErlangRenameTest extends ErlangLightPlatformCodeInsightFixtureTestC
   public void testCaseVarUsedInComprehensionOfOtherClause() { doTest("New"); } // issue 1654
   public void testCaseVarUsedInFunOfLaterClause() { doTest("New"); } // issue 1654
   public void testCatchClassVarAssignment()       { doTest("New"); } // issue 1648
+
+  public void testTryCatchClauseVariableIsolated() { // issue 2300
+    myFixture.configureByText("a.erl", "-export([f/0]).\nf() -> try ok catch error:<caret>R -> R; throw:R -> ok end.\n");
+    myFixture.renameElementAtCaret("Reason");
+    myFixture.checkResult("-export([f/0]).\nf() -> try ok catch error:Reason -> Reason; throw:R -> ok end.\n");
+  }
+
+  public void testTryCatchClauseVariableInCaseIsolated() { // issue 2300
+    myFixture.configureByText("a.erl", """
+      -export([f/1]).
+      f(A) ->
+        case A of
+          1 -> try ok catch error:<caret>R -> R; throw:R -> ok end;
+          2 -> try ok catch error:R -> R end
+        end.
+      """);
+    myFixture.renameElementAtCaret("Reason");
+    myFixture.checkResult("""
+      -export([f/1]).
+      f(A) ->
+        case A of
+          1 -> try ok catch error:Reason -> Reason; throw:R -> ok end;
+          2 -> try ok catch error:R -> R end
+        end.
+      """);
+  }
+
+  public void testTryCatchClauseOuterVariable() { // issue 2300
+    myFixture.configureByText("a.erl", "-export([f/1]).\nf(<caret>R) -> try ok catch error:R -> ok; throw:R -> R end.\n");
+    myFixture.renameElementAtCaret("Reason");
+    myFixture.checkResult("-export([f/1]).\nf(Reason) -> try ok catch error:Reason -> ok; throw:Reason -> Reason end.\n");
+  }
+
+  public void testReceiveSharedVariableRename() { // issue 2300
+    myFixture.configureByText("a.erl", "-export([f/0]).\nf() -> receive {a, X} -> ok; {b, X} -> X end, <caret>X.\n");
+    myFixture.renameElementAtCaret("Zz");
+    myFixture.checkResult("-export([f/0]).\nf() -> receive {a, Zz} -> ok; {b, Zz} -> Zz end, Zz.\n");
+  }
   public void testCaseClausePatternTwice()        { doTest("Zz"); } // issue 1650
   public void testMatchLeftSeesEarlierBinding()   { doTest("Zz"); } // issue 1650
   public void testMatchLeftSeesEarlierCasePattern() { doTest("Zz"); } // issue 1650
