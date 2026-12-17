@@ -228,6 +228,7 @@ public class ErlangVarProcessor implements PsiScopeProcessor {
   private boolean hasNarrowerParentScope(PsiElement psiElement) {
     ErlangCompositeElement narrowestParentScopeOwner = PsiTreeUtil.getParentOfType(psiElement,
                                                                                    ErlangCrClause.class,
+                                                                                   ErlangTryClause.class,
                                                                                    ErlangFunClause.class,
                                                                                    ErlangFunctionClause.class,
                                                                                    ErlangListComprehension.class);
