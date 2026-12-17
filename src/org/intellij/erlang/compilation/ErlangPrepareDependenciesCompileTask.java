@@ -423,13 +423,24 @@ public class ErlangPrepareDependenciesCompileTask implements CompileTask {
         }
       });
       // Modules without Erlang PSI have guessed edges to every header, so they may include any of these headers too.
-      for (String path : myModulePathsWithoutPsi) {
-        List<String> dependencies = getOrderingDependencies(path);
+      if (!myModulePathsWithoutPsi.isEmpty()) {
+        Set<String> ownBehaviours = new HashSet<>();
         for (Set<String> behaviours : headersToOwnBehaviours.values()) {
-          for (String behaviour : behaviours) {
-            if (!dependencies.contains(behaviour)) {
+          ownBehaviours.addAll(behaviours);
+        }
+        for (String path : myModulePathsWithoutPsi) {
+          ProgressManager.checkCanceled();
+          List<String> dependencies = getOrderingDependencies(path);
+          Set<String> existingDependencies = new HashSet<>(dependencies);
+          Set<String> guessed = null;
+          for (String behaviour : ownBehaviours) {
+            ProgressManager.checkCanceled();
+            if (existingDependencies.add(behaviour)) {
               dependencies.add(behaviour);
-              myGuessedOrderingDependencies.computeIfAbsent(path, k -> new HashSet<>()).add(behaviour);
+              if (guessed == null) {
+                guessed = myGuessedOrderingDependencies.computeIfAbsent(path, k -> new HashSet<>());
+              }
+              guessed.add(behaviour);
             }
           }
         }
