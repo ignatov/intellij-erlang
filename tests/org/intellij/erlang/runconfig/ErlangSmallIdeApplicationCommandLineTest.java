@@ -145,6 +145,37 @@ public class ErlangSmallIdeApplicationCommandLineTest extends ErlangLightPlatfor
     assertConfigurationError(configuration, "Invalid module name 'nosuch_mod'");
   }
 
+  public void testCheckConfigurationAcceptsCompiledBeamInCodePath() throws RuntimeConfigurationException, IOException {
+    File ebinDir = FileUtil.createTempDirectory("erlang-compiled-only-ebin", null, true);
+    File beamFile = new File(ebinDir, "compiled_only.beam");
+    assertTrue(beamFile.createNewFile());
+
+    ErlangApplicationConfiguration configuration =
+      new ErlangApplicationConfiguration(getProject(), "app", ErlangApplicationRunConfigurationType.getInstance());
+    configuration.setModule(getModule());
+    configuration.setModuleAndFunction("compiled_only f");
+    configuration.setErlFlags("-pa \"" + ebinDir.getPath() + "\"");
+    configuration.checkConfiguration();
+
+    configuration.setErlFlags("-extra -pa \"" + ebinDir.getPath() + "\"");
+    assertConfigurationError(configuration, "Invalid module name 'compiled_only'");
+  }
+
+  public void testCheckConfigurationAcceptsModuleInfo() throws RuntimeConfigurationException {
+    myFixture.addFileToProject("m.erl", "-module(m).\n-export([f/0]).\nf() -> ok.\n");
+    ErlangApplicationConfiguration configuration =
+      new ErlangApplicationConfiguration(getProject(), "app", ErlangApplicationRunConfigurationType.getInstance());
+    configuration.setModule(getModule());
+    configuration.setModuleAndFunction("m module_info");
+    configuration.checkConfiguration();
+
+    configuration.setParams("exports");
+    configuration.checkConfiguration();
+
+    configuration.setParams("a b");
+    assertConfigurationError(configuration, "Module 'm' doesn't contain function 'module_info' with 2 arguments");
+  }
+
   public void testCheckConfigurationReportsMissingExternalToolsSdk() {
     ErlangSdkForSmallIdes.setUpOrUpdateSdk(getProject(), "");
     ErlangApplicationConfiguration configuration =
