@@ -18,6 +18,8 @@ package org.intellij.erlang.runconfig;
 
 import com.intellij.execution.ExecutionException;
 import com.intellij.execution.configurations.GeneralCommandLine;
+import com.intellij.execution.configurations.RuntimeConfigurationError;
+import com.intellij.execution.configurations.RuntimeConfigurationException;
 import com.intellij.openapi.roots.ModuleRootManager;
 import org.intellij.erlang.application.ErlangApplicationConfiguration;
 import org.intellij.erlang.application.ErlangApplicationRunConfigurationType;
@@ -80,6 +82,35 @@ public class ErlangSmallIdeApplicationCommandLineTest extends ErlangLightPlatfor
     }
     catch (ExecutionException e) {
       assertEquals("Erlang SDK path is not set in Settings | Erlang External Tools.", e.getMessage());
+    }
+  }
+
+  public void testCheckConfigurationAcceptsValidApplication() throws RuntimeConfigurationException {
+    assertNull(ModuleRootManager.getInstance(getModule()).getSdk());
+    myFixture.addFileToProject("m.erl", "-module(m).\n-export([f/0]).\nf() -> ok.\n");
+    ErlangApplicationConfiguration configuration =
+      new ErlangApplicationConfiguration(getProject(), "app", ErlangApplicationRunConfigurationType.getInstance());
+    configuration.setModule(getModule());
+    configuration.setModuleAndFunction("m f");
+
+    configuration.checkConfiguration();
+  }
+
+  public void testCheckConfigurationReportsMissingEntryPoint() {
+    assertNull(ModuleRootManager.getInstance(getModule()).getSdk());
+    ErlangApplicationConfiguration configuration =
+      new ErlangApplicationConfiguration(getProject(), "app", ErlangApplicationRunConfigurationType.getInstance());
+    configuration.setModule(getModule());
+    configuration.setModuleAndFunction("");
+    try {
+      configuration.checkConfiguration();
+      fail("RuntimeConfigurationError expected");
+    }
+    catch (RuntimeConfigurationError e) {
+      assertEquals("Module and function aren't specified", e.getMessage());
+    }
+    catch (RuntimeConfigurationException e) {
+      fail("Expected RuntimeConfigurationError, got " + e.getClass().getSimpleName() + ": " + e.getMessage());
     }
   }
 }
