@@ -181,6 +181,17 @@ public class ErlangDependenciesResolutionTest extends JavaModuleTestCase {
     assertEquals(erlangModules.toString(), "n", erlangModules.get(0));
   }
 
+  public void testSelfBehaviourInHeaderIncludedByLargeModule() throws Exception {
+    writeAboveSizeLimit("abig.erl", "-module(abig).\n-include(\"n.hrl\").\n-export([f/0]).\n\nf() -> ok.\n");
+    writeAboveSizeLimit("zbig.erl", "-module(zbig).\n-include(\"n.hrl\").\n-export([f/0]).\n\nf() -> ok.\n");
+    List<ErlangFileDescriptor> moduleBuildOrder = ErlangPrepareDependenciesCompileTask.getBuildOrder(myModule);
+    List<String> erlangModules = ContainerUtil.mapNotNull(getModulePaths(moduleBuildOrder),
+                                                          path -> path.endsWith(".erl") ? FileUtil.getNameWithoutExtension(new File(path)) : null);
+    // abig.erl and zbig.erl sort on both sides of n.erl, so the order holds only through their edges to n.erl.
+    assertSameElements(erlangModules, "abig", "n", "zbig");
+    assertEquals(erlangModules.toString(), "n", erlangModules.get(0));
+  }
+
   public void testTestsDependency() throws Exception {
     List<ErlangFileDescriptor> moduleBuildOrder = ErlangPrepareDependenciesCompileTask.getBuildOrder(myModule);
     assertSameErlangFiles(moduleBuildOrder, "src_parse_transform", "test_parse_transform", "test");
