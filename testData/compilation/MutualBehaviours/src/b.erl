@@ -1,0 +1,3 @@
+-module(b).
+-behaviour(n).
+-callback f() -> ok.

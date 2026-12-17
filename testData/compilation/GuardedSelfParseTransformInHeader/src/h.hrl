@@ -1,0 +1,4 @@
+-behaviour(pt).
+-ifndef(IS_PT).
+-compile({parse_transform, pt}).
+-endif.
