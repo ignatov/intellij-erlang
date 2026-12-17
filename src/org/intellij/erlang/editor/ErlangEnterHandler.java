@@ -124,14 +124,38 @@ public class ErlangEnterHandler extends EnterHandlerDelegateAdapter {
     IElementType nextType = next.getNode().getElementType();
     boolean continuesConstruct = PsiTreeUtil.isAncestor(construct, next, false) &&
                                  !TOKENS_AFTER_CONSTRUCT.contains(nextType) &&
-                                 !belongsToEnclosingConstruct(construct, nextType);
+                                 !belongsToEnclosingConstruct(construct, next);
     return continuesConstruct ? -1 : keywordEndOffset;
   }
 
-  private static boolean belongsToEnclosingConstruct(@NotNull PsiElement construct, @NotNull IElementType keyword) {
+  private static boolean belongsToEnclosingConstruct(@NotNull PsiElement construct, @NotNull PsiElement next) {
+    IElementType keyword = next.getNode().getElementType();
     Class<? extends PsiElement>[] owners = getOwnersOf(keyword);
     if (owners.length == 0 || PsiTreeUtil.instanceOf(construct, owners)) return false;
-    return PsiTreeUtil.getParentOfType(construct, owners) != null;
+    if (PsiTreeUtil.getParentOfType(construct, owners) == null) return false;
+    return keyword != ErlangTypes.ERL_CATCH || !isUnaryCatchExpression(construct, next);
+  }
+
+  private static boolean isUnaryCatchExpression(@NotNull PsiElement construct, @NotNull PsiElement catchToken) {
+    if (!(catchToken.getParent() instanceof ErlangCatchExpression catchExpr)) return false;
+    ErlangExpression expr = catchExpr.getExpression();
+    if (expr == null) return false;
+    PsiElement parent = catchExpr.getParent();
+    if (parent == null || parent.getParent() != construct) return false;
+    if (!(parent instanceof ErlangBeginEndBody || parent instanceof ErlangMaybeMatchExprs)) return false;
+    PsiElement nextLeaf = nextCodeLeaf(expr);
+    if (nextLeaf == null) return true;
+    IElementType nextType = nextLeaf.getNode().getElementType();
+    return nextType != ErlangTypes.ERL_ARROW && nextType != ErlangTypes.ERL_WHEN;
+  }
+
+  @Nullable
+  private static PsiElement nextCodeLeaf(@NotNull PsiElement element) {
+    PsiElement leaf = PsiTreeUtil.nextLeaf(element);
+    while (leaf instanceof PsiWhiteSpace || leaf instanceof PsiComment || (leaf != null && leaf.getTextLength() == 0)) {
+      leaf = PsiTreeUtil.nextLeaf(leaf);
+    }
+    return leaf;
   }
 
   @SuppressWarnings("unchecked")
