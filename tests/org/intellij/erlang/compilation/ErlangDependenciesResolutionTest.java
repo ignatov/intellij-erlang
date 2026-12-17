@@ -181,6 +181,14 @@ public class ErlangDependenciesResolutionTest extends JavaModuleTestCase {
     assertEquals(erlangModules.toString(), "n", erlangModules.get(0));
   }
 
+  // erlc compiles both modules when a shared header declares both as behaviours (#2304).
+  public void testTwoSelfBehavioursInSharedHeader() throws Exception {
+    List<ErlangFileDescriptor> moduleBuildOrder = ErlangPrepareDependenciesCompileTask.getBuildOrder(myModule);
+    List<String> erlangModules = ContainerUtil.mapNotNull(getModulePaths(moduleBuildOrder),
+                                                          path -> path.endsWith(".erl") ? FileUtil.getNameWithoutExtension(new File(path)) : null);
+    assertSameElements(erlangModules, "b", "n");
+  }
+
   public void testTestsDependency() throws Exception {
     List<ErlangFileDescriptor> moduleBuildOrder = ErlangPrepareDependenciesCompileTask.getBuildOrder(myModule);
     assertSameErlangFiles(moduleBuildOrder, "src_parse_transform", "test_parse_transform", "test");
