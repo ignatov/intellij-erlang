@@ -172,6 +172,28 @@ public class ErlangRunConfigurationArgumentsTest extends ErlangLightPlatformCode
     assertFalse(file.isContentsLoaded());
   }
 
+  public void testEntryPointInSdkModule() throws Exception {
+    ErlangApplicationConfiguration configuration =
+      new ErlangApplicationConfiguration(getProject(), "app", ErlangApplicationRunConfigurationType.getInstance());
+    configuration.setModule(getModule());
+    configuration.setModuleAndFunction("lists seq");
+    configuration.setParams("1 3");
+    configuration.checkConfiguration();
+  }
+
+  public void testProjectModuleShadowsSdkModule() throws Exception {
+    myFixture.addFileToProject("lists.erl", """
+      -module(lists).
+      -export([custom/0]).
+      custom() -> ok.
+      """);
+    ErlangApplicationConfiguration configuration =
+      new ErlangApplicationConfiguration(getProject(), "app", ErlangApplicationRunConfigurationType.getInstance());
+    configuration.setModule(getModule());
+    configuration.setModuleAndFunction("lists custom");
+    configuration.checkConfiguration();
+  }
+
   public void testConfigurationNameKeepsEscapes() {
     myFixture.configureByText("m.erl", """
       -module(m).

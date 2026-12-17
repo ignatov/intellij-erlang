@@ -39,7 +39,7 @@ import java.io.File;
 import java.io.IOException;
 
 public class ErlangSmallIdeApplicationCommandLineTest extends ErlangLightPlatformCodeInsightFixtureTestCase {
-  private static final String SDK_HOME = "testData/mockSdk-R15B02/";
+  private static final String SDK_HOME = new File("testData/mockSdk-R15B02").getAbsolutePath();
 
   public ErlangSmallIdeApplicationCommandLineTest() {
     super(true);
@@ -128,6 +128,21 @@ public class ErlangSmallIdeApplicationCommandLineTest extends ErlangLightPlatfor
     configuration.setModule(getModule());
     configuration.setModuleAndFunction("m nosuch");
     assertConfigurationError(configuration, "Module 'm' doesn't contain function 'nosuch' with 0 arguments");
+  }
+
+  public void testCheckConfigurationAcceptsSdkModuleEntryPoint() throws RuntimeConfigurationException {
+    assertNull(ModuleRootManager.getInstance(getModule()).getSdk());
+    ErlangApplicationConfiguration configuration =
+      new ErlangApplicationConfiguration(getProject(), "app", ErlangApplicationRunConfigurationType.getInstance());
+    configuration.setModule(getModule());
+    configuration.setModuleAndFunction("lists seq");
+    configuration.setParams("1 3");
+
+    configuration.checkConfiguration();
+
+    configuration.setModuleAndFunction("nosuch_mod f");
+    configuration.setParams("");
+    assertConfigurationError(configuration, "Invalid module name 'nosuch_mod'");
   }
 
   public void testCheckConfigurationReportsMissingExternalToolsSdk() {

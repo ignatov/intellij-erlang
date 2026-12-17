@@ -117,6 +117,9 @@ public class ErlangApplicationConfiguration extends ErlangRunConfigurationBase<E
 
     ErlangModule erlangModule = ErlangModulesUtil.getErlangModule(getProject(), entryPoint.getModuleName(), GlobalSearchScope.moduleScope(module));
     if (erlangModule == null) {
+      erlangModule = ErlangModulesUtil.getErlangModule(getProject(), entryPoint.getModuleName(), GlobalSearchScope.moduleWithDependenciesAndLibrariesScope(module));
+    }
+    if (erlangModule == null) {
       throw new RuntimeConfigurationError("Invalid module name '" + entryPoint.getModuleName() + "'");
     }
 
