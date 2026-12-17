@@ -372,6 +372,12 @@ public class ErlangRenameTest extends ErlangLightPlatformCodeInsightFixtureTestC
     myFixture.renameElementAtCaret("Reason");
     myFixture.checkResult("-export([f/1]).\nf(Reason) -> try ok catch error:Reason -> ok; throw:Reason -> Reason end.\n");
   }
+
+  public void testReceiveSharedVariableRename() { // issue 2300
+    myFixture.configureByText("a.erl", "-export([f/0]).\nf() -> receive {a, X} -> ok; {b, X} -> X end, <caret>X.\n");
+    myFixture.renameElementAtCaret("Zz");
+    myFixture.checkResult("-export([f/0]).\nf() -> receive {a, Zz} -> ok; {b, Zz} -> Zz end, Zz.\n");
+  }
   public void testCaseClausePatternTwice()        { doTest("Zz"); } // issue 1650
   public void testMatchLeftSeesEarlierBinding()   { doTest("Zz"); } // issue 1650
   public void testMatchLeftSeesEarlierCasePattern() { doTest("Zz"); } // issue 1650

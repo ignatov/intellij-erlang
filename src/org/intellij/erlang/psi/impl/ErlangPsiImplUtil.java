@@ -2388,7 +2388,7 @@ public class ErlangPsiImplUtil {
       if (cr1 != null && cr2 != null) {
         ErlangCaseExpression ce1 = PsiTreeUtil.getParentOfType(element, ErlangCaseExpression.class);
         ErlangCaseExpression ce2 = PsiTreeUtil.getParentOfType(origin, ErlangCaseExpression.class);
-        if (ce1 != null && Comparing.equal(ce1, ce2) && Comparing.equal(bindingScope(element), bindingScope(origin))) return true;
+        if (Comparing.equal(ce1, ce2) && Comparing.equal(bindingScope(element), bindingScope(origin))) return true;
       }
     }
     return false;
@@ -2401,14 +2401,15 @@ public class ErlangPsiImplUtil {
     PsiReference reference = variable.getReference();
     PsiElement binding = reference != null ? reference.resolve() : null;
     PsiElement target = binding instanceof ErlangQVar ? binding : variable;
-    PsiElement scope = PsiTreeUtil.getParentOfType(target, ErlangCaseExpression.class, ErlangFunClause.class, ErlangTryClause.class, ErlangListComprehension.class);
-    if (scope instanceof ErlangCaseExpression) {
-      ErlangCrClause tryOfClause = PsiTreeUtil.getParentOfType(target, ErlangCrClause.class);
-      if (tryOfClause != null && tryOfClause.getParent() instanceof ErlangTryExpression && PsiTreeUtil.isAncestor(scope, tryOfClause, true)) {
-        return tryOfClause;
+    for (PsiElement e = target.getParent(); e != null; e = e.getParent()) {
+      if (e instanceof ErlangCaseExpression || e instanceof ErlangFunClause || e instanceof ErlangTryClause || e instanceof ErlangListComprehension) {
+        return e;
+      }
+      if (e instanceof ErlangCrClause && e.getParent() instanceof ErlangTryExpression) {
+        return e;
       }
     }
-    return scope;
+    return null;
   }
 
   public static class ErlangFunctionCallArgumentBase<T extends PsiElement> extends PatternCondition<T> {
