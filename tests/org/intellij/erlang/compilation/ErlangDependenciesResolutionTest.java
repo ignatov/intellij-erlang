@@ -220,6 +220,14 @@ public class ErlangDependenciesResolutionTest extends JavaModuleTestCase {
     }
   }
 
+  public void testGuardedSelfParseTransformInHeader() throws Exception {
+    List<ErlangFileDescriptor> moduleBuildOrder = ErlangPrepareDependenciesCompileTask.getBuildOrder(myModule);
+    List<String> erlangModules = ContainerUtil.mapNotNull(getModulePaths(moduleBuildOrder),
+                                                          path -> path.endsWith(".erl") ? FileUtil.getNameWithoutExtension(new File(path)) : null);
+    assertSameElements(erlangModules, "a", "pt", "z");
+    assertEquals(erlangModules.toString(), "pt", erlangModules.get(0));
+  }
+
   public void testMutualBehavioursWithParseTransform() throws Exception {
     List<ErlangFileDescriptor> moduleBuildOrder = ErlangPrepareDependenciesCompileTask.getBuildOrder(myModule);
     List<String> erlangModules = ContainerUtil.mapNotNull(getModulePaths(moduleBuildOrder),

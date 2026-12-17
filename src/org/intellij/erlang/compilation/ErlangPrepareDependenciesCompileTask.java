@@ -28,11 +28,15 @@ import com.intellij.openapi.progress.ProgressManager;
 import com.intellij.openapi.project.Project;
 import com.intellij.openapi.util.Computable;
 import com.intellij.openapi.util.JDOMUtil;
+import com.intellij.openapi.util.text.StringUtil;
 import com.intellij.openapi.vfs.VfsUtilCore;
 import com.intellij.openapi.vfs.VirtualFile;
+import com.intellij.psi.PsiElement;
 import com.intellij.psi.PsiFile;
 import com.intellij.psi.PsiManager;
 import com.intellij.psi.search.GlobalSearchScope;
+import com.intellij.psi.util.PsiTreeUtil;
+import com.intellij.psi.util.PsiUtilCore;
 import com.intellij.util.ObjectUtils;
 import com.intellij.util.containers.ContainerUtil;
 import com.intellij.util.containers.MultiMap;
@@ -47,7 +51,8 @@ import org.intellij.erlang.index.ErlangModuleIndex;
 import org.intellij.erlang.jps.builder.ErlangBuilderUtil;
 import org.intellij.erlang.jps.builder.ErlangFileDescriptor;
 import org.intellij.erlang.jps.builder.ErlangProjectBuildOrder;
-import org.intellij.erlang.psi.ErlangFile;
+import org.intellij.erlang.parser.ErlangParserUtil;
+import org.intellij.erlang.psi.*;
 import org.intellij.erlang.psi.impl.ErlangPsiImplUtil;
 import org.jdom.Document;
 import org.jetbrains.annotations.NotNull;
@@ -202,7 +207,7 @@ public class ErlangPrepareDependenciesCompileTask implements CompileTask {
   }
 
   // Headers are not compiled, guarded headers may include each other, and erlc only warns for undefined behaviours,
-  // so only cycles containing a parse_transform dependency are errors.
+  // so only cycles containing an active parse_transform dependency are errors.
   // The guessed edges of a module without Erlang PSI can't prove a cycle, so the check leaves them out.
   private static void checkNoParseTransformCycles(@NotNull ErlangFilesDependencyGraph semiGraph) throws CyclicDependencyFoundException {
     InboundSemiGraph<String> knownGraph = new InboundSemiGraph<>() {
@@ -222,14 +227,29 @@ public class ErlangPrepareDependenciesCompileTask implements CompileTask {
     for (Collection<String> component : builder.getComponents()) {
       ProgressManager.checkCanceled();
       Set<String> members = new HashSet<>(component);
+      if (!hasParseTransformInComponent(semiGraph, component, members)) continue;
       for (String filePath : component) {
-        for (String parseTransform : semiGraph.getParseTransformDependencies(filePath)) {
+        if (semiGraph.isHeader(filePath)) continue;
+        for (String parseTransform : semiGraph.getActiveParseTransformDependencies(filePath)) {
           if (members.contains(parseTransform)) {
             throw new CyclicDependencyFoundException(Map.entry(filePath, parseTransform));
           }
         }
       }
     }
+  }
+
+  private static boolean hasParseTransformInComponent(@NotNull ErlangFilesDependencyGraph semiGraph,
+                                                      @NotNull Collection<String> component,
+                                                      @NotNull Set<String> members) {
+    for (String filePath : component) {
+      for (String parseTransform : semiGraph.getParseTransformDependencies(filePath)) {
+        if (members.contains(parseTransform)) {
+          return true;
+        }
+      }
+    }
+    return false;
   }
 
   @NotNull
@@ -251,6 +271,9 @@ public class ErlangPrepareDependenciesCompileTask implements CompileTask {
     // into and out of headers without Erlang PSI, which could close a cycle through a parse transform or behaviour.
     private final Map<String, List<String>> myPathsToOrderingDependenciesMap = new HashMap<>();
     private final Map<String, List<String>> myPathsToParseTransformDependenciesMap = new HashMap<>();
+    private final Map<String, VirtualFile> myPathsToVirtualFiles = new HashMap<>();
+    private final Map<String, Module> myPathsToModules = new HashMap<>();
+    private final Map<String, List<String>> myPathsToGlobalParseTransformDependenciesMap = new HashMap<>();
 
     private ErlangFilesDependencyGraph(@NotNull Module[] modulesToCompile) {
       assert modulesToCompile.length > 0;
@@ -321,9 +344,192 @@ public class ErlangPrepareDependenciesCompileTask implements CompileTask {
       return ContainerUtil.filter(dependencies, dependency -> !myHeaders.contains(dependency));
     }
 
+    public boolean isHeader(@NotNull String filePath) {
+      return myHeaders.contains(filePath);
+    }
+
     @NotNull
     public List<String> getParseTransformDependencies(@NotNull String filePath) {
       return Objects.requireNonNull(myPathsToParseTransformDependenciesMap.get(filePath));
+    }
+
+    @NotNull
+    public Set<String> getActiveParseTransformDependencies(@NotNull String modulePath) {
+      Set<String> activeParseTransforms = new HashSet<>(myPathsToGlobalParseTransformDependenciesMap.getOrDefault(modulePath, Collections.emptyList()));
+      VirtualFile file = myPathsToVirtualFiles.get(modulePath);
+      Module module = myPathsToModules.get(modulePath);
+      ErlangFile erlangFile = file != null ? getErlangFile(file) : null;
+      if (erlangFile == null || module == null) return activeParseTransforms;
+
+      Set<String> activeNames = new HashSet<>();
+      collectActiveParseTransformNames(erlangFile, new HashSet<>(), activeNames, new HashSet<>(), true, 0);
+      activeParseTransforms.addAll(resolvePathsFromNames(activeNames, module));
+      return activeParseTransforms;
+    }
+
+    private void collectActiveParseTransformNames(@NotNull ErlangFile file,
+                                                  @NotNull Set<String> definedMacros,
+                                                  @NotNull Set<String> activeParseTransforms,
+                                                  @NotNull Set<ErlangFile> activeIncludeStack,
+                                                  boolean parentDefinitelyActive,
+                                                  int depth) {
+      if (depth >= 64 || !activeIncludeStack.add(file)) return;
+      try {
+        Deque<ConditionalBranch> branches = new ArrayDeque<>();
+        collectActiveParseTransformNamesInContainer(file, file, definedMacros, activeParseTransforms,
+                                                    activeIncludeStack, branches, parentDefinitelyActive, depth);
+      }
+      finally {
+        activeIncludeStack.remove(file);
+      }
+    }
+
+    private void collectActiveParseTransformNamesInContainer(@NotNull PsiElement container,
+                                                             @NotNull ErlangFile currentFile,
+                                                             @NotNull Set<String> definedMacros,
+                                                             @NotNull Set<String> activeParseTransforms,
+                                                             @NotNull Set<ErlangFile> activeIncludeStack,
+                                                             @NotNull Deque<ConditionalBranch> branches,
+                                                             boolean parentDefinitelyActive,
+                                                             int depth) {
+      for (PsiElement child = container.getFirstChild(); child != null; child = child.getNextSibling()) {
+        ProgressManager.checkCanceled();
+        if (PsiUtilCore.getElementType(child) == ErlangParserUtil.DUMMY_BLOCK) {
+          collectActiveParseTransformNamesInContainer(child, currentFile, definedMacros, activeParseTransforms,
+                                                      activeIncludeStack, branches, parentDefinitelyActive, depth);
+          continue;
+        }
+        boolean active = isBranchActive(branches);
+        boolean definitelyActive = parentDefinitelyActive && isBranchDefinitelyActive(branches);
+        if (child instanceof ErlangMacrosDefinition macrosDefinition) {
+          if (definitelyActive) {
+            String name = StringUtil.unquoteString(macrosDefinition.getName(), '\'');
+            if (!name.isEmpty()) definedMacros.add(name);
+          }
+        }
+        else if (child instanceof ErlangInclude include) {
+          if (active) {
+            for (ErlangFile included : ErlangPsiImplUtil.getDirectlyIncludedFiles(include, currentFile)) {
+              collectActiveParseTransformNames(included, definedMacros, activeParseTransforms,
+                                               activeIncludeStack, definitelyActive, depth + 1);
+            }
+          }
+        }
+        else if (child instanceof ErlangIncludeLib includeLib) {
+          if (active) {
+            for (ErlangFile included : ErlangPsiImplUtil.getDirectlyIncludedFiles(includeLib, currentFile)) {
+              collectActiveParseTransformNames(included, definedMacros, activeParseTransforms,
+                                               activeIncludeStack, definitelyActive, depth + 1);
+            }
+          }
+        }
+        else if (child instanceof ErlangAttribute attribute) {
+          if (attribute.getElseAtomAttribute() != null) {
+            ConditionalBranch top = branches.peek();
+            if (top != null) {
+              if (top.anyTrue) {
+                top.state = BranchState.FALSE;
+              }
+              else if (top.allFalse) {
+                top.state = BranchState.TRUE;
+                top.anyTrue = true;
+                top.allFalse = false;
+              }
+              else {
+                top.state = BranchState.UNKNOWN;
+              }
+            }
+          }
+          else if (attribute.getIfAtomAttribute() != null) {
+            branches.push(new ConditionalBranch(BranchState.UNKNOWN, false, false));
+          }
+          else if (attribute.getAtomAttribute() != null) {
+            ErlangAtomAttribute atomAttribute = attribute.getAtomAttribute();
+            switch (atomAttribute.getName()) {
+              case "ifdef" -> {
+                String macroName = getMacroName(atomAttribute);
+                boolean defined = macroName != null && definedMacros.contains(macroName);
+                branches.push(new ConditionalBranch(defined ? BranchState.TRUE : BranchState.UNKNOWN, defined, false));
+              }
+              case "ifndef" -> {
+                String macroName = getMacroName(atomAttribute);
+                boolean defined = macroName != null && definedMacros.contains(macroName);
+                branches.push(new ConditionalBranch(defined ? BranchState.FALSE : BranchState.TRUE, !defined, defined));
+              }
+              case "elif" -> {
+                ConditionalBranch top = branches.peek();
+                if (top != null) {
+                  top.state = top.anyTrue ? BranchState.FALSE : BranchState.UNKNOWN;
+                  if (top.state != BranchState.FALSE) top.allFalse = false;
+                }
+              }
+              case "endif" -> branches.poll();
+              case "undef" -> {
+                if (definitelyActive) {
+                  String macroName = getMacroName(atomAttribute);
+                  if (macroName != null) definedMacros.remove(macroName);
+                }
+              }
+              case "compile" -> {
+                if (active) {
+                  extractParseTransforms(atomAttribute, activeParseTransforms);
+                }
+              }
+              default -> {
+              }
+            }
+          }
+        }
+      }
+    }
+
+    private static boolean isBranchActive(@NotNull Deque<ConditionalBranch> branches) {
+      for (ConditionalBranch branch : branches) {
+        if (branch.state == BranchState.FALSE) return false;
+      }
+      return true;
+    }
+
+    private static boolean isBranchDefinitelyActive(@NotNull Deque<ConditionalBranch> branches) {
+      for (ConditionalBranch branch : branches) {
+        if (branch.state != BranchState.TRUE) return false;
+      }
+      return true;
+    }
+
+    @Nullable
+    private static String getMacroName(@NotNull ErlangAtomAttribute attribute) {
+      ErlangMacrosName macrosName = PsiTreeUtil.getChildOfType(attribute, ErlangMacrosName.class);
+      return macrosName != null ? StringUtil.unquoteString(macrosName.getText(), '\'') : null;
+    }
+
+    private static void extractParseTransforms(@NotNull ErlangAtomAttribute compileAttribute, @NotNull Set<String> parseTransforms) {
+      ErlangAttrVal attrVal = compileAttribute.getAttrVal();
+      if (attrVal == null) return;
+      for (ErlangExpression expression : attrVal.getExpressionList()) {
+        if (expression instanceof ErlangListExpression) {
+          ErlangPsiImplUtil.extractParseTransforms((ErlangListExpression) expression, parseTransforms);
+        }
+        if (expression instanceof ErlangTupleExpression) {
+          ErlangPsiImplUtil.extractParseTransforms((ErlangTupleExpression) expression, parseTransforms);
+        }
+      }
+    }
+
+    private enum BranchState {
+      TRUE, FALSE, UNKNOWN
+    }
+
+    private static final class ConditionalBranch {
+      private BranchState state;
+      private boolean anyTrue;
+      private boolean allFalse;
+
+      private ConditionalBranch(@NotNull BranchState state, boolean anyTrue, boolean allFalse) {
+        this.state = state;
+        this.anyTrue = anyTrue;
+        this.allFalse = allFalse;
+      }
     }
 
     @NotNull
@@ -367,6 +573,9 @@ public class ErlangPrepareDependenciesCompileTask implements CompileTask {
           guessedDependencies.addAll(myHeadersWithoutPsi);
         }
         dependencies.addAll(globalParseTransforms);
+        myPathsToVirtualFiles.put(path, file);
+        myPathsToModules.put(path, module);
+        myPathsToGlobalParseTransformDependenciesMap.put(path, globalParseTransforms);
         myPathsToOrderingDependenciesMap.put(path, new ArrayList<>(dependencies));
         myPathsToParseTransformDependenciesMap.put(path, new ArrayList<>(parseTransforms));
         guessedDependencies.addAll(dependencies);
