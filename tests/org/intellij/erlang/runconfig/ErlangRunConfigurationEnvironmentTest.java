@@ -179,8 +179,26 @@ public class ErlangRunConfigurationEnvironmentTest extends ErlangLightPlatformCo
     configuration.setModuleAndFunction("sample start");
 
     GeneralCommandLine commandLine = getCommand(new ErlangApplicationRunningState(null, getModule(), configuration));
-    assertEmpty(commandLine.getEnvironment().keySet());
+    assertEquals(Map.of("ERL_CRASH_DUMP_BYTES", "0"), commandLine.getEnvironment());
     assertEquals(GeneralCommandLine.ParentEnvironmentType.CONSOLE, commandLine.getParentEnvironmentType());
+  }
+
+  public void testUserCrashDumpPathIsPreserved() throws ExecutionException {
+    ErlangApplicationConfiguration configuration = createApplicationConfiguration();
+    configuration.setModuleAndFunction("sample start");
+    configuration.setEnvData(EnvironmentVariablesData.create(Map.of("ERL_CRASH_DUMP", "/tmp/custom.dump"), false));
+
+    GeneralCommandLine commandLine = getCommand(new ErlangApplicationRunningState(null, getModule(), configuration));
+    assertEquals(Map.of("ERL_CRASH_DUMP", "/tmp/custom.dump"), commandLine.getEnvironment());
+  }
+
+  public void testUserCrashDumpBytesIsPreserved() throws ExecutionException {
+    ErlangApplicationConfiguration configuration = createApplicationConfiguration();
+    configuration.setModuleAndFunction("sample start");
+    configuration.setEnvData(EnvironmentVariablesData.create(Map.of("ERL_CRASH_DUMP_BYTES", "1024"), false));
+
+    GeneralCommandLine commandLine = getCommand(new ErlangApplicationRunningState(null, getModule(), configuration));
+    assertEquals(Map.of("ERL_CRASH_DUMP_BYTES", "1024"), commandLine.getEnvironment());
   }
 
   public void testValidModulesAreTheModulesOfTheProject() {
@@ -294,7 +312,7 @@ public class ErlangRunConfigurationEnvironmentTest extends ErlangLightPlatformCo
   }
 
   private static void assertEnvironment(GeneralCommandLine commandLine) {
-    assertEquals(Map.of("ERL_LIBS", "/opt/erlang/libs"), commandLine.getEnvironment());
+    assertEquals(Map.of("ERL_LIBS", "/opt/erlang/libs", "ERL_CRASH_DUMP_BYTES", "0"), commandLine.getEnvironment());
     assertEquals(GeneralCommandLine.ParentEnvironmentType.NONE, commandLine.getParentEnvironmentType());
   }
 

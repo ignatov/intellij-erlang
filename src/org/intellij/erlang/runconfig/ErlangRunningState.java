@@ -48,6 +48,7 @@ import org.jetbrains.annotations.VisibleForTesting;
 
 import java.io.File;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.regex.Pattern;
 
@@ -160,8 +161,15 @@ public abstract class ErlangRunningState extends CommandLineState {
     commandLine.withWorkDirectory(StringUtil.isEmpty(workDirectory) ? ObjectUtils.notNull(myModule.getProject().getBasePath(), "") : workDirectory);
   }
 
+  private static final String ERL_CRASH_DUMP = "ERL_CRASH_DUMP";
+  private static final String ERL_CRASH_DUMP_BYTES = "ERL_CRASH_DUMP_BYTES";
+
   public final void setEnvironment(GeneralCommandLine commandLine) {
     getEnvData().configureCommandLine(commandLine, true);
+    Map<String, String> environment = commandLine.getEffectiveEnvironment();
+    if (!environment.containsKey(ERL_CRASH_DUMP) && !environment.containsKey(ERL_CRASH_DUMP_BYTES)) {
+      commandLine.withEnvironment(ERL_CRASH_DUMP_BYTES, "0");
+    }
   }
 
   public final void setStopErlang(GeneralCommandLine commandLine) {
