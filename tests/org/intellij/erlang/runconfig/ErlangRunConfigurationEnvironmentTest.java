@@ -45,6 +45,7 @@ import org.intellij.erlang.sdk.ErlangSdkRelease;
 import org.intellij.erlang.sdk.ErlangSdkType;
 import org.intellij.erlang.utils.ErlangLightPlatformCodeInsightFixtureTestCase;
 import org.jdom.Element;
+import org.jetbrains.annotations.NotNull;
 
 import java.io.File;
 import java.io.IOException;
@@ -174,13 +175,64 @@ public class ErlangRunConfigurationEnvironmentTest extends ErlangLightPlatformCo
     assertEnvironment(getCommand(new ErlangUnitRunningState(null, getModule(), configuration)));
   }
 
-  public void testDefaultCommandLineEnvironment() throws ExecutionException {
+  public void testDefaultCommandLineEnvironment() {
     ErlangApplicationConfiguration configuration = createApplicationConfiguration();
     configuration.setModuleAndFunction("sample start");
 
-    GeneralCommandLine commandLine = getCommand(new ErlangApplicationRunningState(null, getModule(), configuration));
-    assertEmpty(commandLine.getEnvironment().keySet());
+    GeneralCommandLine commandLine = commandLineWithParentEnvironment(Map.of());
+    new ErlangApplicationRunningState(null, getModule(), configuration).setEnvironment(commandLine);
+    assertEquals(Map.of("ERL_CRASH_DUMP_BYTES", "0"), commandLine.getEnvironment());
     assertEquals(GeneralCommandLine.ParentEnvironmentType.CONSOLE, commandLine.getParentEnvironmentType());
+  }
+
+  public void testInheritedCrashDumpPathIsPreserved() {
+    ErlangApplicationConfiguration configuration = createApplicationConfiguration();
+    configuration.setModuleAndFunction("sample start");
+
+    GeneralCommandLine commandLine = commandLineWithParentEnvironment(Map.of("ERL_CRASH_DUMP", "/tmp/inherited.dump"));
+    new ErlangApplicationRunningState(null, getModule(), configuration).setEnvironment(commandLine);
+    assertEmpty(commandLine.getEnvironment().keySet());
+    assertEquals("/tmp/inherited.dump", commandLine.getEffectiveEnvironment().get("ERL_CRASH_DUMP"));
+    assertNull(commandLine.getEffectiveEnvironment().get("ERL_CRASH_DUMP_BYTES"));
+  }
+
+  public void testInheritedCrashDumpBytesIsPreserved() {
+    ErlangApplicationConfiguration configuration = createApplicationConfiguration();
+    configuration.setModuleAndFunction("sample start");
+
+    GeneralCommandLine commandLine = commandLineWithParentEnvironment(Map.of("ERL_CRASH_DUMP_BYTES", "1024"));
+    new ErlangApplicationRunningState(null, getModule(), configuration).setEnvironment(commandLine);
+    assertEmpty(commandLine.getEnvironment().keySet());
+    assertEquals("1024", commandLine.getEffectiveEnvironment().get("ERL_CRASH_DUMP_BYTES"));
+  }
+
+  public void testInheritedCrashDumpIsIgnoredWhenParentEnvironmentDisabled() {
+    ErlangApplicationConfiguration configuration = createApplicationConfiguration();
+    configuration.setModuleAndFunction("sample start");
+    configuration.setEnvData(EnvironmentVariablesData.create(Map.of(), false));
+
+    GeneralCommandLine commandLine = commandLineWithParentEnvironment(Map.of("ERL_CRASH_DUMP_BYTES", "1024"));
+    new ErlangApplicationRunningState(null, getModule(), configuration).setEnvironment(commandLine);
+    assertEquals(Map.of("ERL_CRASH_DUMP_BYTES", "0"), commandLine.getEnvironment());
+    assertEquals("0", commandLine.getEffectiveEnvironment().get("ERL_CRASH_DUMP_BYTES"));
+  }
+
+  public void testUserCrashDumpPathIsPreserved() throws ExecutionException {
+    ErlangApplicationConfiguration configuration = createApplicationConfiguration();
+    configuration.setModuleAndFunction("sample start");
+    configuration.setEnvData(EnvironmentVariablesData.create(Map.of("ERL_CRASH_DUMP", "/tmp/custom.dump"), false));
+
+    GeneralCommandLine commandLine = getCommand(new ErlangApplicationRunningState(null, getModule(), configuration));
+    assertEquals(Map.of("ERL_CRASH_DUMP", "/tmp/custom.dump"), commandLine.getEnvironment());
+  }
+
+  public void testUserCrashDumpBytesIsPreserved() throws ExecutionException {
+    ErlangApplicationConfiguration configuration = createApplicationConfiguration();
+    configuration.setModuleAndFunction("sample start");
+    configuration.setEnvData(EnvironmentVariablesData.create(Map.of("ERL_CRASH_DUMP_BYTES", "1024"), false));
+
+    GeneralCommandLine commandLine = getCommand(new ErlangApplicationRunningState(null, getModule(), configuration));
+    assertEquals(Map.of("ERL_CRASH_DUMP_BYTES", "1024"), commandLine.getEnvironment());
   }
 
   public void testValidModulesAreTheModulesOfTheProject() {
@@ -294,7 +346,7 @@ public class ErlangRunConfigurationEnvironmentTest extends ErlangLightPlatformCo
   }
 
   private static void assertEnvironment(GeneralCommandLine commandLine) {
-    assertEquals(Map.of("ERL_LIBS", "/opt/erlang/libs"), commandLine.getEnvironment());
+    assertEquals(Map.of("ERL_LIBS", "/opt/erlang/libs", "ERL_CRASH_DUMP_BYTES", "0"), commandLine.getEnvironment());
     assertEquals(GeneralCommandLine.ParentEnvironmentType.NONE, commandLine.getParentEnvironmentType());
   }
 
@@ -307,6 +359,15 @@ public class ErlangRunConfigurationEnvironmentTest extends ErlangLightPlatformCo
     finally {
       Disposer.dispose(editor);
     }
+  }
+
+  private static GeneralCommandLine commandLineWithParentEnvironment(Map<String, String> parentEnvironment) {
+    return new GeneralCommandLine() {
+      @Override
+      public @NotNull Map<String, String> getParentEnvironment() {
+        return parentEnvironment;
+      }
+    };
   }
 
   private static GeneralCommandLine getCommand(ErlangRunningState state) throws ExecutionException {
