@@ -146,13 +146,15 @@ public class ErlangEnterHandler extends EnterHandlerDelegateAdapter {
     PsiElement parent = catchExpr.getParent();
     if (parent == null || parent.getParent() != construct) return false;
     if (!(parent instanceof ErlangBeginEndBody || parent instanceof ErlangMaybeMatchExprs)) return false;
-    if (owner instanceof ErlangTryExpression tryExpr && tryExpr.getCatch() == null && mayExpandToCatchClause(expr)) {
+    boolean missingOuterCatch = owner instanceof ErlangTryExpression tryExpr && tryExpr.getCatch() == null;
+    if (missingOuterCatch && mayExpandToCatchClause(expr)) {
       return false;
     }
     PsiElement nextLeaf = nextCodeLeaf(expr);
     if (nextLeaf == null) return true;
     IElementType nextType = nextLeaf.getNode().getElementType();
-    return nextType != ErlangTypes.ERL_ARROW && nextType != ErlangTypes.ERL_WHEN;
+    if (nextType == ErlangTypes.ERL_ARROW || nextType == ErlangTypes.ERL_WHEN) return false;
+    return !(missingOuterCatch && nextType == ErlangTypes.ERL_QMARK);
   }
 
   private static boolean mayExpandToCatchClause(@NotNull ErlangExpression expr) {
