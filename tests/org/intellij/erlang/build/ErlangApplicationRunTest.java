@@ -36,6 +36,7 @@ import org.jetbrains.annotations.NotNull;
 
 import java.io.File;
 import java.util.HashMap;
+import java.util.Locale;
 import java.util.Map;
 
 /**
@@ -97,7 +98,7 @@ public class ErlangApplicationRunTest extends ErlangCompilationTestBase {
   @NotNull
   private static EnvironmentVariablesData isolatedEnvironment(@NotNull Map<String, String> extra) {
     Map<String, String> env = new HashMap<>(System.getenv());
-    env.keySet().removeIf(name -> "ERL_CRASH_DUMP".equalsIgnoreCase(name) || "ERL_CRASH_DUMP_BYTES".equalsIgnoreCase(name));
+    env.keySet().removeIf(name -> name.toUpperCase(Locale.ROOT).startsWith("ERL_CRASH_DUMP"));
     env.putAll(extra);
     return EnvironmentVariablesData.create(env, false);
   }
