@@ -53,6 +53,18 @@ public class ErlangEnterHandlerTest extends ErlangLightPlatformCodeInsightFixtur
   public void testBeginBeforeOuterOf()                   { doTest(); }
   public void testBeginBeforeOrelse()                    { doTest(); }
   public void testCaseOfBeforeOuterCatch()               { doTest(); }
+  public void testBeginBeforeUnaryCatchInTry()           { doTest(); }
+  public void testBeginBeforeUnaryCatchInTryAfter()      { doTest(); }
+  public void testBeginBeforeUnaryCatchWithFunInTry()    { doTest(); }
+  public void testBeginBeforeOuterCatchInTry()           { doTest(); }
+  public void testBeginBeforeOuterCatchWhenInTry()       { doTest(); }
+  public void testBeginBeforeOuterCatchMacroInTry()      { doTest(); }
+  public void testBeginBeforeOuterCatchMacroCallInTry()  { doTest(); }
+  public void testBeginBeforeOuterCatchQualifiedMacroCallInTry() { doTest(); }
+  public void testBeginBeforeOuterCatchMacroBodyInTry()  { doTest(); }
+  public void testBeginBeforeUnaryCatchMacroInTry()      { doTest(); }
+  public void testBeginBeforeOuterAfterInTry()           { doTest(); }
+  public void testMaybeBeforeUnaryCatchInTry()           { doTest(); }
   public void testReceiveBeforeOwnAfter()                { doTest(); }
   public void testIfWithCodeAfterCaretInUnfinishedCase() { doTest(); }
 
