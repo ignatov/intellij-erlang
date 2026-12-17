@@ -759,6 +759,31 @@ public class ErlangCompletionTest extends ErlangCompletionTestBase {
     // means "bar/1", "bar/0", "foo/1", "foo/0", "module_info/0", "module_info/1"
   }
 
+  public void testTryCatchClauseVariableCompletion() { // issue 2300
+    String inSecondCatch = """
+      f(Outer) ->
+        try ok
+        catch
+          error:FirstReason -> FirstReason;
+          throw:SecondReason -> <caret>
+        end.
+      """;
+    doTestVariants(inSecondCatch, CompletionType.BASIC, 1, CheckType.INCLUDES, "Outer", "SecondReason");
+    doTestVariants(inSecondCatch, CompletionType.BASIC, 1, CheckType.EXCLUDES, "FirstReason");
+
+    String afterTry = """
+      f(Outer) ->
+        try ok
+        catch
+          error:FirstReason -> FirstReason;
+          throw:SecondReason -> SecondReason
+        end,
+        <caret>
+      """;
+    doTestVariants(afterTry, CompletionType.BASIC, 1, CheckType.INCLUDES, "Outer");
+    doTestVariants(afterTry, CompletionType.BASIC, 1, CheckType.EXCLUDES, "FirstReason", "SecondReason");
+  }
+
   public void testBifImport() {
     doTestInclude("-import(math, [<caret>]).", "sin", "sqrt");
   }

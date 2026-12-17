@@ -2394,14 +2394,22 @@ public class ErlangPsiImplUtil {
     return false;
   }
 
-  // a fun clause or a comprehension below the case starts a new scope; a variable that resolves
-  // is in the scope of the variable it resolves to
+  // a fun clause, a try clause, a try-of clause or a comprehension below the case starts a new scope;
+  // a variable that resolves is in the scope of the variable it resolves to
   @Nullable
   private static PsiElement bindingScope(@NotNull PsiElement variable) {
     PsiReference reference = variable.getReference();
     PsiElement binding = reference != null ? reference.resolve() : null;
     PsiElement target = binding instanceof ErlangQVar ? binding : variable;
-    return PsiTreeUtil.getParentOfType(target, ErlangCaseExpression.class, ErlangFunClause.class, ErlangListComprehension.class);
+    for (PsiElement e = target.getParent(); e != null; e = e.getParent()) {
+      if (e instanceof ErlangCaseExpression || e instanceof ErlangFunClause || e instanceof ErlangTryClause || e instanceof ErlangListComprehension) {
+        return e;
+      }
+      if (e instanceof ErlangCrClause && e.getParent() instanceof ErlangTryExpression) {
+        return e;
+      }
+    }
+    return null;
   }
 
   public static class ErlangFunctionCallArgumentBase<T extends PsiElement> extends PatternCondition<T> {
