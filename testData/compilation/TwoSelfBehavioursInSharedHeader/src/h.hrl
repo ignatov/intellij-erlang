@@ -1,0 +1,2 @@
+-behaviour(b).
+-behaviour(n).
