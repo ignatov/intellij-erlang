@@ -1,0 +1,4 @@
+-module(b).
+-include("h.hrl").
+-compile({parse_transform, pt}).
+-callback f() -> ok.

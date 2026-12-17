@@ -156,7 +156,7 @@ public class ErlangPrepareDependenciesCompileTask implements CompileTask {
     DFSTBuilder<String> builder = new DFSTBuilder<>(GraphGenerator.generate(semiGraph));
     List<String> sortedNodes = builder.getSortedNodes();
     if (!builder.isAcyclic()) {
-      checkOnlyHeadersAreInCycles(semiGraph);
+      checkNoParseTransformCycles(semiGraph);
       sortedNodes = orderCyclesByKnownEdges(builder, semiGraph);
     }
     return ContainerUtil.map(sortedNodes, filePath -> new ErlangFileDescriptor(filePath, semiGraph.getDependencies(filePath)));
@@ -201,9 +201,10 @@ public class ErlangPrepareDependenciesCompileTask implements CompileTask {
     return sortedNodes;
   }
 
-  // Headers are not compiled, and guarded headers may include each other, so only cycles through modules are errors.
+  // Headers are not compiled, guarded headers may include each other, and erlc only warns for undefined behaviours,
+  // so only cycles containing a parse_transform dependency are errors.
   // The guessed edges of a module without Erlang PSI can't prove a cycle, so the check leaves them out.
-  private static void checkOnlyHeadersAreInCycles(@NotNull ErlangFilesDependencyGraph semiGraph) throws CyclicDependencyFoundException {
+  private static void checkNoParseTransformCycles(@NotNull ErlangFilesDependencyGraph semiGraph) throws CyclicDependencyFoundException {
     InboundSemiGraph<String> knownGraph = new InboundSemiGraph<>() {
       @NotNull
       @Override
@@ -219,11 +220,12 @@ public class ErlangPrepareDependenciesCompileTask implements CompileTask {
     };
     DFSTBuilder<String> builder = new DFSTBuilder<>(GraphGenerator.generate(knownGraph));
     for (Collection<String> component : builder.getComponents()) {
+      ProgressManager.checkCanceled();
+      Set<String> members = new HashSet<>(component);
       for (String filePath : component) {
-        if (semiGraph.isHeader(filePath)) continue;
-        for (String dependency : semiGraph.getKnownOrderingDependencies(filePath)) {
-          if (component.contains(dependency)) {
-            throw new CyclicDependencyFoundException(Map.entry(filePath, dependency));
+        for (String parseTransform : semiGraph.getParseTransformDependencies(filePath)) {
+          if (members.contains(parseTransform)) {
+            throw new CyclicDependencyFoundException(Map.entry(filePath, parseTransform));
           }
         }
       }
@@ -248,7 +250,7 @@ public class ErlangPrepareDependenciesCompileTask implements CompileTask {
     // The dependencies that order the build and are checked for cycles: myPathsToDependenciesMap without the guessed edges
     // into and out of headers without Erlang PSI, which could close a cycle through a parse transform or behaviour.
     private final Map<String, List<String>> myPathsToOrderingDependenciesMap = new HashMap<>();
-    private final Map<String, List<String>> myHeaderPathsToBehaviourPathsMap = new HashMap<>();
+    private final Map<String, List<String>> myPathsToParseTransformDependenciesMap = new HashMap<>();
 
     private ErlangFilesDependencyGraph(@NotNull Module[] modulesToCompile) {
       assert modulesToCompile.length > 0;
@@ -259,7 +261,6 @@ public class ErlangPrepareDependenciesCompileTask implements CompileTask {
       for (Module module : modulesToCompile) {
         buildDependenciesMap(module);
       }
-      dropOwnBehavioursFromIncludedHeaders();
     }
 
     @NotNull
@@ -320,8 +321,9 @@ public class ErlangPrepareDependenciesCompileTask implements CompileTask {
       return ContainerUtil.filter(dependencies, dependency -> !myHeaders.contains(dependency));
     }
 
-    public boolean isHeader(@NotNull String filePath) {
-      return myHeaders.contains(filePath);
+    @NotNull
+    public List<String> getParseTransformDependencies(@NotNull String filePath) {
+      return Objects.requireNonNull(myPathsToParseTransformDependenciesMap.get(filePath));
     }
 
     @NotNull
@@ -342,12 +344,13 @@ public class ErlangPrepareDependenciesCompileTask implements CompileTask {
                                       @NotNull List<String> globalParseTransforms) {
       for (VirtualFile file : erlangFiles) {
         Set<String> dependencies = new HashSet<>();
+        Set<String> parseTransforms = new HashSet<>(globalParseTransforms);
         Set<String> guessedDependencies = new HashSet<>();
         String path = getPath(file);
         boolean isHeader = myHeaders.contains(path);
         ErlangFile psi = getErlangFile(file);
         if (psi != null) {
-          addDeclaredDependencies(module, psi, path, isHeader, dependencies);
+          addDeclaredDependencies(module, psi, path, dependencies, parseTransforms);
         }
         else if (isHeader) {
           // The includes of a file without Erlang PSI (e.g. above the size limit) are unknown: depend on every header that has PSI.
@@ -365,6 +368,7 @@ public class ErlangPrepareDependenciesCompileTask implements CompileTask {
         }
         dependencies.addAll(globalParseTransforms);
         myPathsToOrderingDependenciesMap.put(path, new ArrayList<>(dependencies));
+        myPathsToParseTransformDependenciesMap.put(path, new ArrayList<>(parseTransforms));
         guessedDependencies.addAll(dependencies);
         myPathsToDependenciesMap.put(path, new ArrayList<>(guessedDependencies));
       }
@@ -379,61 +383,16 @@ public class ErlangPrepareDependenciesCompileTask implements CompileTask {
     private void addDeclaredDependencies(@NotNull Module module,
                                          @NotNull ErlangFile erlangModule,
                                          @NotNull String path,
-                                         boolean isHeader,
-                                         @NotNull Set<String> dependencies) {
-      List<String> behaviours = getDeclaredBehaviourPaths(module, erlangModule);
-      if (isHeader) {
-        myHeaderPathsToBehaviourPathsMap.put(path, behaviours);
-      }
-      for (String behaviour : behaviours) {
+                                         @NotNull Set<String> dependencies,
+                                         @NotNull Set<String> parseTransforms) {
+      for (String behaviour : getDeclaredBehaviourPaths(module, erlangModule)) {
         // erlc only warns about a module that names itself as its behaviour.
         if (!behaviour.equals(path)) dependencies.add(behaviour);
       }
-      dependencies.addAll(getDeclaredParseTransformPaths(module, erlangModule));
+      List<String> declaredParseTransforms = getDeclaredParseTransformPaths(module, erlangModule);
+      parseTransforms.addAll(declaredParseTransforms);
+      dependencies.addAll(declaredParseTransforms);
       dependencies.addAll(getDeclaredIncludePaths(erlangModule));
-    }
-
-    // erlc only warns about a behaviour that names the module itself, also when an included header declares it. Such an edge
-    // from a header to a module that includes it is dropped, and the other modules that include the header depend on that module.
-    private void dropOwnBehavioursFromIncludedHeaders() {
-      Map<String, Set<String>> modulesToIncludedHeaders = new HashMap<>();
-      Map<String, Set<String>> headersToOwnBehaviours = new HashMap<>();
-      for (String path : myPathsToOrderingDependenciesMap.keySet()) {
-        if (isHeader(path)) continue;
-        ProgressManager.checkCanceled();
-        Set<String> includedHeaders = getIncludedHeaders(path);
-        modulesToIncludedHeaders.put(path, includedHeaders);
-        for (String header : includedHeaders) {
-          List<String> behaviours = myHeaderPathsToBehaviourPathsMap.get(header);
-          if (behaviours != null && behaviours.contains(path)) {
-            headersToOwnBehaviours.computeIfAbsent(header, k -> new HashSet<>()).add(path);
-          }
-        }
-      }
-      if (headersToOwnBehaviours.isEmpty()) return;
-      headersToOwnBehaviours.forEach((header, modules) -> myPathsToOrderingDependenciesMap.get(header).removeAll(modules));
-      modulesToIncludedHeaders.forEach((path, includedHeaders) -> {
-        List<String> dependencies = myPathsToOrderingDependenciesMap.get(path);
-        for (String header : includedHeaders) {
-          for (String behaviour : headersToOwnBehaviours.getOrDefault(header, Collections.emptySet())) {
-            if (!behaviour.equals(path) && !dependencies.contains(behaviour)) dependencies.add(behaviour);
-          }
-        }
-      });
-    }
-
-    @NotNull
-    private Set<String> getIncludedHeaders(@NotNull String modulePath) {
-      Set<String> includedHeaders = new HashSet<>();
-      // The guessed edges of a module without Erlang PSI to every header are no includes.
-      Deque<String> toVisit = new ArrayDeque<>(getKnownOrderingDependencies(modulePath));
-      while (!toVisit.isEmpty()) {
-        String dependency = toVisit.pop();
-        if (isHeader(dependency) && includedHeaders.add(dependency)) {
-          toVisit.addAll(myPathsToOrderingDependenciesMap.getOrDefault(dependency, Collections.emptyList()));
-        }
-      }
-      return includedHeaders;
     }
 
     @NotNull

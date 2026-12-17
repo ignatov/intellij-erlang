@@ -1,0 +1,2 @@
+-behaviour(pt).
+-compile({parse_transform, pt}).

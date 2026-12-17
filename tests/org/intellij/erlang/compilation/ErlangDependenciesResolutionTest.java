@@ -189,6 +189,45 @@ public class ErlangDependenciesResolutionTest extends JavaModuleTestCase {
     assertSameElements(erlangModules, "b", "n");
   }
 
+  public void testTwoSelfBehavioursInSharedHeaderIncludedByOtherModules() throws Exception {
+    List<ErlangFileDescriptor> moduleBuildOrder = ErlangPrepareDependenciesCompileTask.getBuildOrder(myModule);
+    List<String> erlangModules = ContainerUtil.mapNotNull(getModulePaths(moduleBuildOrder),
+                                                          path -> path.endsWith(".erl") ? FileUtil.getNameWithoutExtension(new File(path)) : null);
+    assertSameElements(erlangModules, "a", "b", "n", "z");
+    assertSameElements(erlangModules.subList(0, 2), "b", "n");
+    Map<String, List<String>> dependencies = getDependencies(moduleBuildOrder);
+    assertSameElements(dependencies.get("h.hrl"), "b.erl", "n.erl");
+    assertSameElements(dependencies.get("a.erl"), "h.hrl");
+    assertSameElements(dependencies.get("b.erl"), "h.hrl");
+    assertSameElements(dependencies.get("n.erl"), "h.hrl");
+    assertSameElements(dependencies.get("z.erl"), "h.hrl");
+  }
+
+  public void testMutualBehaviours() throws Exception {
+    List<ErlangFileDescriptor> moduleBuildOrder = ErlangPrepareDependenciesCompileTask.getBuildOrder(myModule);
+    List<String> erlangModules = ContainerUtil.mapNotNull(getModulePaths(moduleBuildOrder),
+                                                          path -> path.endsWith(".erl") ? FileUtil.getNameWithoutExtension(new File(path)) : null);
+    assertSameElements(erlangModules, "a", "b", "n", "z");
+    assertSameElements(erlangModules.subList(0, 2), "b", "n");
+  }
+
+  public void testSelfBehaviourAndParseTransformInHeader() {
+    try {
+      ErlangPrepareDependenciesCompileTask.getBuildOrder(myModule);
+      fail("Expected a cyclic dependency exception to be thrown.");
+    }
+    catch (ErlangPrepareDependenciesCompileTask.CyclicDependencyFoundException ignored) {
+    }
+  }
+
+  public void testMutualBehavioursWithParseTransform() throws Exception {
+    List<ErlangFileDescriptor> moduleBuildOrder = ErlangPrepareDependenciesCompileTask.getBuildOrder(myModule);
+    List<String> erlangModules = ContainerUtil.mapNotNull(getModulePaths(moduleBuildOrder),
+                                                          path -> path.endsWith(".erl") ? FileUtil.getNameWithoutExtension(new File(path)) : null);
+    assertSameElements(erlangModules, "pt", "b", "n");
+    assertEquals(erlangModules.toString(), "pt", erlangModules.get(0));
+  }
+
   public void testTestsDependency() throws Exception {
     List<ErlangFileDescriptor> moduleBuildOrder = ErlangPrepareDependenciesCompileTask.getBuildOrder(myModule);
     assertSameErlangFiles(moduleBuildOrder, "src_parse_transform", "test_parse_transform", "test");
