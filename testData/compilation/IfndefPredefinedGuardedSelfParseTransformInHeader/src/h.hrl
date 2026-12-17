@@ -1,0 +1,4 @@
+-behaviour(pt).
+-ifndef(OTP_RELEASE).
+-compile({parse_transform, pt}).
+-endif.

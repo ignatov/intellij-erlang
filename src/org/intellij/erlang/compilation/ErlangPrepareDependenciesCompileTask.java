@@ -46,6 +46,7 @@ import com.intellij.util.graph.InboundSemiGraph;
 import com.intellij.util.xmlb.SkipDefaultValuesSerializationFilters;
 import com.intellij.util.xmlb.XmlSerializationException;
 import com.intellij.util.xmlb.XmlSerializer;
+import org.intellij.erlang.configuration.ErlangCompilerSettings;
 import org.intellij.erlang.facet.ErlangFacet;
 import org.intellij.erlang.index.ErlangModuleIndex;
 import org.intellij.erlang.jps.builder.ErlangBuilderUtil;
@@ -269,11 +270,15 @@ public class ErlangPrepareDependenciesCompileTask implements CompileTask {
     private final Map<String, List<String>> myPathsToDependenciesMap = new HashMap<>();
     // The dependencies that order the build and are checked for cycles: myPathsToDependenciesMap without the guessed edges
     // into and out of headers without Erlang PSI, which could close a cycle through a parse transform or behaviour.
+    private static final Set<String> PREDEFINED_MACROS = Set.of(
+      "FILE", "LINE", "MACHINE", "BEAM", "OTP_RELEASE", "FEATURE_AVAILABLE", "FEATURE_ENABLED");
+
     private final Map<String, List<String>> myPathsToOrderingDependenciesMap = new HashMap<>();
     private final Map<String, List<String>> myPathsToParseTransformDependenciesMap = new HashMap<>();
     private final Map<String, VirtualFile> myPathsToVirtualFiles = new HashMap<>();
     private final Map<String, Module> myPathsToModules = new HashMap<>();
     private final Map<String, List<String>> myPathsToGlobalParseTransformDependenciesMap = new HashMap<>();
+    private final Set<String> myTestPaths = new HashSet<>();
 
     private ErlangFilesDependencyGraph(@NotNull Module[] modulesToCompile) {
       assert modulesToCompile.length > 0;
@@ -362,13 +367,32 @@ public class ErlangPrepareDependenciesCompileTask implements CompileTask {
       if (erlangFile == null || module == null) return activeParseTransforms;
 
       Set<String> activeNames = new HashSet<>();
-      collectActiveParseTransformNames(erlangFile, new HashSet<>(), activeNames, new HashSet<>(), true, 0);
+      collectActiveParseTransformNames(erlangFile, createInitialMacroStates(module, modulePath), activeNames, new HashSet<>(), true, 0);
       activeParseTransforms.addAll(resolvePathsFromNames(activeNames, module));
       return activeParseTransforms;
     }
 
+    @NotNull
+    private Map<String, MacroState> createInitialMacroStates(@NotNull Module module, @NotNull String modulePath) {
+      Map<String, MacroState> macroStates = new HashMap<>();
+      for (String predefined : PREDEFINED_MACROS) {
+        macroStates.put(predefined, MacroState.DEFINED);
+      }
+      if (myTestPaths.contains(modulePath)) {
+        macroStates.put("TEST", MacroState.DEFINED);
+      }
+      for (String arg : ErlangCompilerSettings.getInstance(module.getProject()).getAdditionalErlcArguments()) {
+        if (arg.startsWith("-D") && arg.length() > 2) {
+          int eq = arg.indexOf('=', 2);
+          String name = eq >= 0 ? arg.substring(2, eq) : arg.substring(2);
+          if (!name.isEmpty()) macroStates.put(name, MacroState.DEFINED);
+        }
+      }
+      return macroStates;
+    }
+
     private void collectActiveParseTransformNames(@NotNull ErlangFile file,
-                                                  @NotNull Set<String> definedMacros,
+                                                  @NotNull Map<String, MacroState> macroStates,
                                                   @NotNull Set<String> activeParseTransforms,
                                                   @NotNull Set<ErlangFile> activeIncludeStack,
                                                   boolean parentDefinitelyActive,
@@ -376,7 +400,7 @@ public class ErlangPrepareDependenciesCompileTask implements CompileTask {
       if (depth >= 64 || !activeIncludeStack.add(file)) return;
       try {
         Deque<ConditionalBranch> branches = new ArrayDeque<>();
-        collectActiveParseTransformNamesInContainer(file, file, definedMacros, activeParseTransforms,
+        collectActiveParseTransformNamesInContainer(file, file, macroStates, activeParseTransforms,
                                                     activeIncludeStack, branches, parentDefinitelyActive, depth);
       }
       finally {
@@ -386,7 +410,7 @@ public class ErlangPrepareDependenciesCompileTask implements CompileTask {
 
     private void collectActiveParseTransformNamesInContainer(@NotNull PsiElement container,
                                                              @NotNull ErlangFile currentFile,
-                                                             @NotNull Set<String> definedMacros,
+                                                             @NotNull Map<String, MacroState> macroStates,
                                                              @NotNull Set<String> activeParseTransforms,
                                                              @NotNull Set<ErlangFile> activeIncludeStack,
                                                              @NotNull Deque<ConditionalBranch> branches,
@@ -395,22 +419,24 @@ public class ErlangPrepareDependenciesCompileTask implements CompileTask {
       for (PsiElement child = container.getFirstChild(); child != null; child = child.getNextSibling()) {
         ProgressManager.checkCanceled();
         if (PsiUtilCore.getElementType(child) == ErlangParserUtil.DUMMY_BLOCK) {
-          collectActiveParseTransformNamesInContainer(child, currentFile, definedMacros, activeParseTransforms,
+          collectActiveParseTransformNamesInContainer(child, currentFile, macroStates, activeParseTransforms,
                                                       activeIncludeStack, branches, parentDefinitelyActive, depth);
           continue;
         }
         boolean active = isBranchActive(branches);
         boolean definitelyActive = parentDefinitelyActive && isBranchDefinitelyActive(branches);
         if (child instanceof ErlangMacrosDefinition macrosDefinition) {
-          if (definitelyActive) {
+          if (active) {
             String name = StringUtil.unquoteString(macrosDefinition.getName(), '\'');
-            if (!name.isEmpty()) definedMacros.add(name);
+            if (!name.isEmpty()) {
+              defineMacro(macroStates, name, definitelyActive);
+            }
           }
         }
         else if (child instanceof ErlangInclude include) {
           if (active) {
             for (ErlangFile included : ErlangPsiImplUtil.getDirectlyIncludedFiles(include, currentFile)) {
-              collectActiveParseTransformNames(included, definedMacros, activeParseTransforms,
+              collectActiveParseTransformNames(included, macroStates, activeParseTransforms,
                                                activeIncludeStack, definitelyActive, depth + 1);
             }
           }
@@ -418,13 +444,19 @@ public class ErlangPrepareDependenciesCompileTask implements CompileTask {
         else if (child instanceof ErlangIncludeLib includeLib) {
           if (active) {
             for (ErlangFile included : ErlangPsiImplUtil.getDirectlyIncludedFiles(includeLib, currentFile)) {
-              collectActiveParseTransformNames(included, definedMacros, activeParseTransforms,
+              collectActiveParseTransformNames(included, macroStates, activeParseTransforms,
                                                activeIncludeStack, definitelyActive, depth + 1);
             }
           }
         }
         else if (child instanceof ErlangAttribute attribute) {
-          if (attribute.getElseAtomAttribute() != null) {
+          if (attribute.getModule() != null) {
+            if (active) {
+              defineMacro(macroStates, "MODULE", definitelyActive);
+              defineMacro(macroStates, "MODULE_STRING", definitelyActive);
+            }
+          }
+          else if (attribute.getElseAtomAttribute() != null) {
             ConditionalBranch top = branches.peek();
             if (top != null) {
               if (top.anyTrue) {
@@ -441,33 +473,54 @@ public class ErlangPrepareDependenciesCompileTask implements CompileTask {
             }
           }
           else if (attribute.getIfAtomAttribute() != null) {
-            branches.push(new ConditionalBranch(BranchState.UNKNOWN, false, false));
+            BranchState state = evaluateCondition(attribute.getIfAtomAttribute().getExpression(), macroStates);
+            branches.push(ConditionalBranch.fromState(state));
           }
           else if (attribute.getAtomAttribute() != null) {
             ErlangAtomAttribute atomAttribute = attribute.getAtomAttribute();
             switch (atomAttribute.getName()) {
               case "ifdef" -> {
-                String macroName = getMacroName(atomAttribute);
-                boolean defined = macroName != null && definedMacros.contains(macroName);
-                branches.push(new ConditionalBranch(defined ? BranchState.TRUE : BranchState.UNKNOWN, defined, false));
+                BranchState state = lookupMacroState(macroStates, getMacroName(atomAttribute));
+                branches.push(ConditionalBranch.fromState(state));
               }
               case "ifndef" -> {
-                String macroName = getMacroName(atomAttribute);
-                boolean defined = macroName != null && definedMacros.contains(macroName);
-                branches.push(new ConditionalBranch(defined ? BranchState.FALSE : BranchState.TRUE, !defined, defined));
+                BranchState state = negate(lookupMacroState(macroStates, getMacroName(atomAttribute)));
+                branches.push(ConditionalBranch.fromState(state));
               }
               case "elif" -> {
                 ConditionalBranch top = branches.peek();
                 if (top != null) {
-                  top.state = top.anyTrue ? BranchState.FALSE : BranchState.UNKNOWN;
-                  if (top.state != BranchState.FALSE) top.allFalse = false;
+                  if (top.anyTrue) {
+                    top.state = BranchState.FALSE;
+                  }
+                  else {
+                    ErlangAttrVal attrVal = atomAttribute.getAttrVal();
+                    ErlangExpression expr = attrVal != null && attrVal.getExpressionList().size() == 1
+                                            ? attrVal.getExpressionList().get(0) : null;
+                    BranchState state = evaluateCondition(expr, macroStates);
+                    top.state = state;
+                    if (state == BranchState.TRUE) {
+                      top.anyTrue = true;
+                      top.allFalse = false;
+                    }
+                    else if (state == BranchState.UNKNOWN) {
+                      top.allFalse = false;
+                    }
+                  }
                 }
               }
               case "endif" -> branches.poll();
               case "undef" -> {
-                if (definitelyActive) {
+                if (active) {
                   String macroName = getMacroName(atomAttribute);
-                  if (macroName != null) definedMacros.remove(macroName);
+                  if (macroName != null) {
+                    if (definitelyActive) {
+                      macroStates.remove(macroName);
+                    }
+                    else if (macroStates.get(macroName) == MacroState.DEFINED) {
+                      macroStates.put(macroName, MacroState.MAYBE_DEFINED);
+                    }
+                  }
                 }
               }
               case "compile" -> {
@@ -481,6 +534,108 @@ public class ErlangPrepareDependenciesCompileTask implements CompileTask {
           }
         }
       }
+    }
+
+    private static void defineMacro(@NotNull Map<String, MacroState> macroStates,
+                                    @NotNull String name,
+                                    boolean definitelyActive) {
+      if (definitelyActive) {
+        macroStates.put(name, MacroState.DEFINED);
+      }
+      else {
+        macroStates.putIfAbsent(name, MacroState.MAYBE_DEFINED);
+      }
+    }
+
+    @NotNull
+    private static BranchState lookupMacroState(@NotNull Map<String, MacroState> macroStates, @Nullable String macroName) {
+      if (macroName == null) return BranchState.UNKNOWN;
+      MacroState state = macroStates.get(macroName);
+      if (state == MacroState.DEFINED) return BranchState.TRUE;
+      if (state == MacroState.MAYBE_DEFINED) return BranchState.UNKNOWN;
+      return BranchState.FALSE;
+    }
+
+    @NotNull
+    private static BranchState evaluateCondition(@Nullable ErlangExpression expression,
+                                                 @NotNull Map<String, MacroState> macroStates) {
+      if (expression == null) return BranchState.UNKNOWN;
+      if (expression instanceof ErlangParenthesizedExpression parenthesized) {
+        return evaluateCondition(parenthesized.getExpression(), macroStates);
+      }
+      if (expression instanceof ErlangMaxExpression max) {
+        ErlangQAtom qAtom = max.getQAtom();
+        if (qAtom != null) {
+          String text = qAtom.getText();
+          if ("true".equals(text)) return BranchState.TRUE;
+          if ("false".equals(text)) return BranchState.FALSE;
+        }
+        return BranchState.UNKNOWN;
+      }
+      if (expression instanceof ErlangPrefixExpression prefix) {
+        if (prefix.getNot() != null) {
+          return negate(evaluateCondition(prefix.getExpression(), macroStates));
+        }
+        return BranchState.UNKNOWN;
+      }
+      if (expression instanceof ErlangAndalsoExpression andalso) {
+        return and(evaluateCondition(andalso.getLeft(), macroStates), evaluateCondition(andalso.getRight(), macroStates));
+      }
+      if (expression instanceof ErlangOrelseExpression orelse) {
+        return or(evaluateCondition(orelse.getLeft(), macroStates), evaluateCondition(orelse.getRight(), macroStates));
+      }
+      if (expression instanceof ErlangMultiplicativeExpression mult) {
+        if (mult.getAnd() != null) {
+          return and(evaluateCondition(mult.getLeft(), macroStates), evaluateCondition(mult.getRight(), macroStates));
+        }
+        return BranchState.UNKNOWN;
+      }
+      if (expression instanceof ErlangAdditiveExpression add) {
+        if (add.getOr() != null) {
+          return or(evaluateCondition(add.getLeft(), macroStates), evaluateCondition(add.getRight(), macroStates));
+        }
+        if (add.getXor() != null) {
+          return xor(evaluateCondition(add.getLeft(), macroStates), evaluateCondition(add.getRight(), macroStates));
+        }
+        return BranchState.UNKNOWN;
+      }
+      if (expression instanceof ErlangFunctionCallExpression call && "defined".equals(call.getName())) {
+        List<ErlangExpression> args = call.getArgumentList().getExpressionList();
+        if (args.size() == 1) {
+          String macroName = StringUtil.unquoteString(args.get(0).getText().trim(), '\'');
+          if (!macroName.isEmpty()) return lookupMacroState(macroStates, macroName);
+        }
+      }
+      return BranchState.UNKNOWN;
+    }
+
+    @NotNull
+    private static BranchState negate(@NotNull BranchState state) {
+      return switch (state) {
+        case TRUE -> BranchState.FALSE;
+        case FALSE -> BranchState.TRUE;
+        case UNKNOWN -> BranchState.UNKNOWN;
+      };
+    }
+
+    @NotNull
+    private static BranchState and(@NotNull BranchState left, @NotNull BranchState right) {
+      if (left == BranchState.FALSE || right == BranchState.FALSE) return BranchState.FALSE;
+      if (left == BranchState.TRUE && right == BranchState.TRUE) return BranchState.TRUE;
+      return BranchState.UNKNOWN;
+    }
+
+    @NotNull
+    private static BranchState or(@NotNull BranchState left, @NotNull BranchState right) {
+      if (left == BranchState.TRUE || right == BranchState.TRUE) return BranchState.TRUE;
+      if (left == BranchState.FALSE && right == BranchState.FALSE) return BranchState.FALSE;
+      return BranchState.UNKNOWN;
+    }
+
+    @NotNull
+    private static BranchState xor(@NotNull BranchState left, @NotNull BranchState right) {
+      if (left == BranchState.UNKNOWN || right == BranchState.UNKNOWN) return BranchState.UNKNOWN;
+      return left != right ? BranchState.TRUE : BranchState.FALSE;
     }
 
     private static boolean isBranchActive(@NotNull Deque<ConditionalBranch> branches) {
@@ -516,6 +671,10 @@ public class ErlangPrepareDependenciesCompileTask implements CompileTask {
       }
     }
 
+    private enum MacroState {
+      DEFINED, MAYBE_DEFINED
+    }
+
     private enum BranchState {
       TRUE, FALSE, UNKNOWN
     }
@@ -530,6 +689,15 @@ public class ErlangPrepareDependenciesCompileTask implements CompileTask {
         this.anyTrue = anyTrue;
         this.allFalse = allFalse;
       }
+
+      @NotNull
+      private static ConditionalBranch fromState(@NotNull BranchState state) {
+        return switch (state) {
+          case TRUE -> new ConditionalBranch(BranchState.TRUE, true, false);
+          case FALSE -> new ConditionalBranch(BranchState.FALSE, false, true);
+          case UNKNOWN -> new ConditionalBranch(BranchState.UNKNOWN, false, false);
+        };
+      }
     }
 
     @NotNull
@@ -539,20 +707,22 @@ public class ErlangPrepareDependenciesCompileTask implements CompileTask {
 
     private void buildDependenciesMap(@NotNull Module module) {
       List<String> globalParseTransform = resolvePathsFromNames(getGlobalParseTransforms(module), module);
-      buildDependenciesMap(module, getErlangHeaderFiles(module, false), ContainerUtil.emptyList());
-      buildDependenciesMap(module, getErlangHeaderFiles(module, true), ContainerUtil.emptyList());
-      buildDependenciesMap(module, getErlangModuleFiles(module, false), globalParseTransform);
-      buildDependenciesMap(module, getErlangModuleFiles(module, true), globalParseTransform);
+      buildDependenciesMap(module, getErlangHeaderFiles(module, false), ContainerUtil.emptyList(), false);
+      buildDependenciesMap(module, getErlangHeaderFiles(module, true), ContainerUtil.emptyList(), true);
+      buildDependenciesMap(module, getErlangModuleFiles(module, false), globalParseTransform, false);
+      buildDependenciesMap(module, getErlangModuleFiles(module, true), globalParseTransform, true);
     }
 
     private void buildDependenciesMap(@NotNull Module module,
                                       @NotNull Collection<VirtualFile> erlangFiles,
-                                      @NotNull List<String> globalParseTransforms) {
+                                      @NotNull List<String> globalParseTransforms,
+                                      boolean isTest) {
       for (VirtualFile file : erlangFiles) {
         Set<String> dependencies = new HashSet<>();
         Set<String> parseTransforms = new HashSet<>(globalParseTransforms);
         Set<String> guessedDependencies = new HashSet<>();
         String path = getPath(file);
+        if (isTest) myTestPaths.add(path);
         boolean isHeader = myHeaders.contains(path);
         ErlangFile psi = getErlangFile(file);
         if (psi != null) {

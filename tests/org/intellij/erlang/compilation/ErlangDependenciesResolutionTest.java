@@ -228,6 +228,39 @@ public class ErlangDependenciesResolutionTest extends JavaModuleTestCase {
     assertEquals(erlangModules.toString(), "pt", erlangModules.get(0));
   }
 
+  public void testIfFalseGuardedSelfParseTransformInHeader() throws Exception {
+    List<ErlangFileDescriptor> moduleBuildOrder = ErlangPrepareDependenciesCompileTask.getBuildOrder(myModule);
+    List<String> erlangModules = ContainerUtil.mapNotNull(getModulePaths(moduleBuildOrder),
+                                                          path -> path.endsWith(".erl") ? FileUtil.getNameWithoutExtension(new File(path)) : null);
+    assertSameElements(erlangModules, "a", "pt", "z");
+    assertEquals(erlangModules.toString(), "pt", erlangModules.get(0));
+  }
+
+  public void testIfdefUndefinedGuardedSelfParseTransformInHeader() throws Exception {
+    List<ErlangFileDescriptor> moduleBuildOrder = ErlangPrepareDependenciesCompileTask.getBuildOrder(myModule);
+    List<String> erlangModules = ContainerUtil.mapNotNull(getModulePaths(moduleBuildOrder),
+                                                          path -> path.endsWith(".erl") ? FileUtil.getNameWithoutExtension(new File(path)) : null);
+    assertSameElements(erlangModules, "a", "pt", "z");
+    assertEquals(erlangModules.toString(), "pt", erlangModules.get(0));
+  }
+
+  public void testIfndefPredefinedGuardedSelfParseTransformInHeader() throws Exception {
+    List<ErlangFileDescriptor> moduleBuildOrder = ErlangPrepareDependenciesCompileTask.getBuildOrder(myModule);
+    List<String> erlangModules = ContainerUtil.mapNotNull(getModulePaths(moduleBuildOrder),
+                                                          path -> path.endsWith(".erl") ? FileUtil.getNameWithoutExtension(new File(path)) : null);
+    assertSameElements(erlangModules, "a", "pt", "z");
+    assertEquals(erlangModules.toString(), "pt", erlangModules.get(0));
+  }
+
+  public void testIfndefPredefinedElseSelfParseTransform() {
+    try {
+      ErlangPrepareDependenciesCompileTask.getBuildOrder(myModule);
+      fail("Expected a cyclic dependency exception to be thrown.");
+    }
+    catch (ErlangPrepareDependenciesCompileTask.CyclicDependencyFoundException ignored) {
+    }
+  }
+
   public void testMutualBehavioursWithParseTransform() throws Exception {
     List<ErlangFileDescriptor> moduleBuildOrder = ErlangPrepareDependenciesCompileTask.getBuildOrder(myModule);
     List<String> erlangModules = ContainerUtil.mapNotNull(getModulePaths(moduleBuildOrder),
