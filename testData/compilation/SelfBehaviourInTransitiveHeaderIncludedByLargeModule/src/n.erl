@@ -1,0 +1,3 @@
+-module(n).
+-include("h2.hrl").
+-callback f() -> ok.

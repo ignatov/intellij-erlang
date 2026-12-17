@@ -192,6 +192,35 @@ public class ErlangDependenciesResolutionTest extends JavaModuleTestCase {
     assertEquals(erlangModules.toString(), "n", erlangModules.get(0));
   }
 
+  public void testSelfBehaviourInHeaderWithLargeParseTransformAndLargeModules() throws Exception {
+    writeAboveSizeLimit("lpt.erl", "-module(lpt).\n-export([parse_transform/2]).\n\nparse_transform(Forms, _Options) -> Forms.\n");
+    List<String> largeModules = List.of("abig.erl", "zbig.erl", "mbig.erl", "big1.erl");
+    for (String largeModule : largeModules) {
+      writeAboveSizeLimit(largeModule, "-module(" + FileUtil.getNameWithoutExtension(largeModule) + ").\n-include(\"n.hrl\").\n");
+    }
+    List<ErlangFileDescriptor> buildOrder = ErlangPrepareDependenciesCompileTask.getBuildOrder(myModule);
+    List<String> files = ContainerUtil.map(getModulePaths(buildOrder), path -> new File(path).getName());
+    assertTrue(files.toString(), files.indexOf("lpt.erl") < files.indexOf("n.erl"));
+    for (String largeModule : largeModules) {
+      assertTrue(files.toString(), files.indexOf("n.erl") < files.indexOf(largeModule));
+    }
+    Map<String, List<String>> dependencies = getDependencies(buildOrder);
+    assertSameElements(dependencies.get("n.hrl"), "n.erl");
+    assertSameElements(dependencies.get("abig.erl"), "n.hrl");
+  }
+
+  public void testSelfBehaviourInTransitiveHeaderIncludedByLargeModule() throws Exception {
+    List<String> largeModules = List.of("abig.erl", "zbig.erl", "mbig.erl", "big1.erl");
+    for (String largeModule : largeModules) {
+      writeAboveSizeLimit(largeModule, "-module(" + FileUtil.getNameWithoutExtension(largeModule) + ").\n-include(\"h2.hrl\").\n");
+    }
+    List<ErlangFileDescriptor> buildOrder = ErlangPrepareDependenciesCompileTask.getBuildOrder(myModule);
+    List<String> files = ContainerUtil.map(getModulePaths(buildOrder), path -> new File(path).getName());
+    for (String largeModule : largeModules) {
+      assertTrue(files.toString(), files.indexOf("n.erl") < files.indexOf(largeModule));
+    }
+  }
+
   public void testTestsDependency() throws Exception {
     List<ErlangFileDescriptor> moduleBuildOrder = ErlangPrepareDependenciesCompileTask.getBuildOrder(myModule);
     assertSameErlangFiles(moduleBuildOrder, "src_parse_transform", "test_parse_transform", "test");
