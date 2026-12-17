@@ -58,6 +58,9 @@ public class ErlangEnterHandlerTest extends ErlangLightPlatformCodeInsightFixtur
   public void testBeginBeforeUnaryCatchWithFunInTry()    { doTest(); }
   public void testBeginBeforeOuterCatchInTry()           { doTest(); }
   public void testBeginBeforeOuterCatchWhenInTry()       { doTest(); }
+  public void testBeginBeforeOuterCatchMacroInTry()      { doTest(); }
+  public void testBeginBeforeOuterCatchMacroCallInTry()  { doTest(); }
+  public void testBeginBeforeUnaryCatchMacroInTry()      { doTest(); }
   public void testBeginBeforeOuterAfterInTry()           { doTest(); }
   public void testMaybeBeforeUnaryCatchInTry()           { doTest(); }
   public void testReceiveBeforeOwnAfter()                { doTest(); }

@@ -132,21 +132,38 @@ public class ErlangEnterHandler extends EnterHandlerDelegateAdapter {
     IElementType keyword = next.getNode().getElementType();
     Class<? extends PsiElement>[] owners = getOwnersOf(keyword);
     if (owners.length == 0 || PsiTreeUtil.instanceOf(construct, owners)) return false;
-    if (PsiTreeUtil.getParentOfType(construct, owners) == null) return false;
-    return keyword != ErlangTypes.ERL_CATCH || !isUnaryCatchExpression(construct, next);
+    PsiElement owner = PsiTreeUtil.getParentOfType(construct, owners);
+    if (owner == null) return false;
+    return keyword != ErlangTypes.ERL_CATCH || !isUnaryCatchExpression(construct, next, owner);
   }
 
-  private static boolean isUnaryCatchExpression(@NotNull PsiElement construct, @NotNull PsiElement catchToken) {
+  private static boolean isUnaryCatchExpression(@NotNull PsiElement construct,
+                                                @NotNull PsiElement catchToken,
+                                                @NotNull PsiElement owner) {
     if (!(catchToken.getParent() instanceof ErlangCatchExpression catchExpr)) return false;
     ErlangExpression expr = catchExpr.getExpression();
     if (expr == null) return false;
     PsiElement parent = catchExpr.getParent();
     if (parent == null || parent.getParent() != construct) return false;
     if (!(parent instanceof ErlangBeginEndBody || parent instanceof ErlangMaybeMatchExprs)) return false;
+    if (owner instanceof ErlangTryExpression tryExpr && tryExpr.getCatch() == null && mayExpandToCatchClause(expr)) {
+      return false;
+    }
     PsiElement nextLeaf = nextCodeLeaf(expr);
     if (nextLeaf == null) return true;
     IElementType nextType = nextLeaf.getNode().getElementType();
     return nextType != ErlangTypes.ERL_ARROW && nextType != ErlangTypes.ERL_WHEN;
+  }
+
+  private static boolean mayExpandToCatchClause(@NotNull ErlangExpression expr) {
+    if (expr instanceof ErlangGlobalFunctionCallExpression globalCall) {
+      expr = globalCall.getFunctionCallExpression();
+    }
+    if (expr instanceof ErlangFunctionCallExpression call) {
+      return call.getQAtom().getMacros() != null;
+    }
+    PsiElement lastLeaf = PsiTreeUtil.getDeepestLast(expr);
+    return PsiTreeUtil.getParentOfType(lastLeaf, ErlangMacros.class, false) != null;
   }
 
   @Nullable
