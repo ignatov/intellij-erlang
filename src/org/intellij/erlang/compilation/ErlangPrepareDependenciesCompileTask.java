@@ -248,6 +248,7 @@ public class ErlangPrepareDependenciesCompileTask implements CompileTask {
     // The dependencies that order the build and are checked for cycles: myPathsToDependenciesMap without the guessed edges
     // into and out of headers without Erlang PSI, which could close a cycle through a parse transform or behaviour.
     private final Map<String, List<String>> myPathsToOrderingDependenciesMap = new HashMap<>();
+    private final Map<String, Set<String>> myGuessedOrderingDependencies = new HashMap<>();
     private final Map<String, List<String>> myHeaderPathsToBehaviourPathsMap = new HashMap<>();
 
     private ErlangFilesDependencyGraph(@NotNull Module[] modulesToCompile) {
@@ -312,12 +313,13 @@ public class ErlangPrepareDependenciesCompileTask implements CompileTask {
       return Objects.requireNonNull(myPathsToOrderingDependenciesMap.get(filePath));
     }
 
-    // The ordering dependencies without the guessed edges from a module without Erlang PSI to every header.
+    // The ordering dependencies without the guessed edges of a module without Erlang PSI.
     @NotNull
     public List<String> getKnownOrderingDependencies(@NotNull String filePath) {
       List<String> dependencies = getOrderingDependencies(filePath);
       if (!myModulePathsWithoutPsi.contains(filePath)) return dependencies;
-      return ContainerUtil.filter(dependencies, dependency -> !myHeaders.contains(dependency));
+      Set<String> guessed = myGuessedOrderingDependencies.getOrDefault(filePath, Collections.emptySet());
+      return ContainerUtil.filter(dependencies, dependency -> !myHeaders.contains(dependency) && !guessed.contains(dependency));
     }
 
     public boolean isHeader(@NotNull String filePath) {
@@ -420,6 +422,29 @@ public class ErlangPrepareDependenciesCompileTask implements CompileTask {
           }
         }
       });
+      // Modules without Erlang PSI have guessed edges to every header, so they may include any of these headers too.
+      if (!myModulePathsWithoutPsi.isEmpty()) {
+        Set<String> ownBehaviours = new HashSet<>();
+        for (Set<String> behaviours : headersToOwnBehaviours.values()) {
+          ownBehaviours.addAll(behaviours);
+        }
+        for (String path : myModulePathsWithoutPsi) {
+          ProgressManager.checkCanceled();
+          List<String> dependencies = getOrderingDependencies(path);
+          Set<String> existingDependencies = new HashSet<>(dependencies);
+          Set<String> guessed = null;
+          for (String behaviour : ownBehaviours) {
+            ProgressManager.checkCanceled();
+            if (existingDependencies.add(behaviour)) {
+              dependencies.add(behaviour);
+              if (guessed == null) {
+                guessed = myGuessedOrderingDependencies.computeIfAbsent(path, k -> new HashSet<>());
+              }
+              guessed.add(behaviour);
+            }
+          }
+        }
+      }
     }
 
     @NotNull

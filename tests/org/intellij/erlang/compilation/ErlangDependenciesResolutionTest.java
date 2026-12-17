@@ -24,6 +24,11 @@ import com.intellij.openapi.compiler.CompileScope;
 import com.intellij.openapi.compiler.CompilerMessageCategory;
 import com.intellij.openapi.module.Module;
 import com.intellij.openapi.module.ModuleType;
+import com.intellij.openapi.progress.EmptyProgressIndicator;
+import com.intellij.openapi.progress.ProcessCanceledException;
+import com.intellij.openapi.progress.ProgressIndicator;
+import com.intellij.openapi.progress.ProgressManager;
+import com.intellij.openapi.progress.util.AbstractProgressIndicatorBase;
 import com.intellij.openapi.roots.ModuleRootManager;
 import com.intellij.openapi.util.JDOMUtil;
 import com.intellij.openapi.util.ThrowableComputable;
@@ -49,6 +54,8 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -179,6 +186,102 @@ public class ErlangDependenciesResolutionTest extends JavaModuleTestCase {
     // a.erl and z.erl sort on both sides of n.erl, so the order holds only through their edges to n.erl.
     assertSameElements(erlangModules, "a", "n", "z");
     assertEquals(erlangModules.toString(), "n", erlangModules.get(0));
+  }
+
+  public void testSelfBehaviourInHeaderIncludedByLargeModule() throws Exception {
+    writeAboveSizeLimit("abig.erl", "-module(abig).\n-include(\"n.hrl\").\n-export([f/0]).\n\nf() -> ok.\n");
+    writeAboveSizeLimit("zbig.erl", "-module(zbig).\n-include(\"n.hrl\").\n-export([f/0]).\n\nf() -> ok.\n");
+    List<ErlangFileDescriptor> moduleBuildOrder = ErlangPrepareDependenciesCompileTask.getBuildOrder(myModule);
+    List<String> erlangModules = ContainerUtil.mapNotNull(getModulePaths(moduleBuildOrder),
+                                                          path -> path.endsWith(".erl") ? FileUtil.getNameWithoutExtension(new File(path)) : null);
+    // abig.erl and zbig.erl sort on both sides of n.erl, so the order holds only through their edges to n.erl.
+    assertSameElements(erlangModules, "abig", "n", "zbig");
+    assertEquals(erlangModules.toString(), "n", erlangModules.get(0));
+  }
+
+  public void testSelfBehaviourInHeaderWithLargeParseTransformAndLargeModules() throws Exception {
+    writeAboveSizeLimit("lpt.erl", "-module(lpt).\n-export([parse_transform/2]).\n\nparse_transform(Forms, _Options) -> Forms.\n");
+    List<String> largeModules = List.of("abig.erl", "zbig.erl", "mbig.erl", "big1.erl");
+    for (String largeModule : largeModules) {
+      writeAboveSizeLimit(largeModule, "-module(" + FileUtil.getNameWithoutExtension(largeModule) + ").\n-include(\"n.hrl\").\n");
+    }
+    List<ErlangFileDescriptor> buildOrder = ErlangPrepareDependenciesCompileTask.getBuildOrder(myModule);
+    List<String> files = ContainerUtil.map(getModulePaths(buildOrder), path -> new File(path).getName());
+    assertTrue(files.toString(), files.indexOf("lpt.erl") < files.indexOf("n.erl"));
+    for (String largeModule : largeModules) {
+      assertTrue(files.toString(), files.indexOf("n.erl") < files.indexOf(largeModule));
+    }
+    Map<String, List<String>> dependencies = getDependencies(buildOrder);
+    assertSameElements(dependencies.get("n.hrl"), "n.erl");
+    assertSameElements(dependencies.get("abig.erl"), "n.hrl");
+  }
+
+  public void testSelfBehaviourInTransitiveHeaderIncludedByLargeModule() throws Exception {
+    List<String> largeModules = List.of("abig.erl", "zbig.erl", "mbig.erl", "big1.erl");
+    for (String largeModule : largeModules) {
+      writeAboveSizeLimit(largeModule, "-module(" + FileUtil.getNameWithoutExtension(largeModule) + ").\n-include(\"h2.hrl\").\n");
+    }
+    List<ErlangFileDescriptor> buildOrder = ErlangPrepareDependenciesCompileTask.getBuildOrder(myModule);
+    List<String> files = ContainerUtil.map(getModulePaths(buildOrder), path -> new File(path).getName());
+    for (String largeModule : largeModules) {
+      assertTrue(files.toString(), files.indexOf("n.erl") < files.indexOf(largeModule));
+    }
+  }
+
+  public void testSelfBehaviourInHeaderIncludedByLargeModuleChecksCanceled() throws Exception {
+    writeAboveSizeLimit("abig.erl", "-module(abig).\n-include(\"n.hrl\").\n");
+    writeAboveSizeLimit("zbig.erl", "-module(zbig).\n-include(\"n.hrl\").\n");
+    int[] dropLoopChecks = {0};
+    ProgressIndicator indicator = new AbstractProgressIndicatorBase() {
+      @Override
+      public void checkCanceled() {
+        for (StackTraceElement frame : Thread.currentThread().getStackTrace()) {
+          if ("dropOwnBehavioursFromIncludedHeaders".equals(frame.getMethodName())) {
+            // Let the first loop visit all three modules (n, abig, zbig); cancel on the first check in the large-module transfer loop.
+            if (++dropLoopChecks[0] > 3) cancel();
+            super.checkCanceled();
+            return;
+          }
+        }
+      }
+    };
+    // Another thread running under a canceled indicator keeps CoreProgressManager's indicator check path active
+    // while our test thread's indicator remains uncanceled until the large-module transfer loop.
+    CountDownLatch entered = new CountDownLatch(1);
+    CountDownLatch release = new CountDownLatch(1);
+    Thread canceledThread = new Thread(() -> {
+      EmptyProgressIndicator canceled = new EmptyProgressIndicator();
+      canceled.cancel();
+      ProgressManager.getInstance().runProcess(() -> {
+        entered.countDown();
+        try {
+          release.await(30, TimeUnit.SECONDS);
+        }
+        catch (InterruptedException ignored) {
+          Thread.currentThread().interrupt();
+        }
+      }, canceled);
+    }, "canceled-indicator-holder");
+    canceledThread.start();
+    assertTrue(entered.await(10, TimeUnit.SECONDS));
+    try {
+      ProgressManager.getInstance().runProcess(() -> {
+        try {
+          ErlangPrepareDependenciesCompileTask.getBuildOrder(myModule);
+        }
+        catch (ErlangPrepareDependenciesCompileTask.CyclicDependencyFoundException e) {
+          throw new RuntimeException(e);
+        }
+      }, indicator);
+      fail("Expected ProcessCanceledException in large-module behaviour transfer loop");
+    }
+    catch (ProcessCanceledException ignored) {
+    }
+    finally {
+      release.countDown();
+      canceledThread.join(10_000);
+    }
+    assertEquals(4, dropLoopChecks[0]);
   }
 
   public void testTestsDependency() throws Exception {
