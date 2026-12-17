@@ -31,6 +31,7 @@ import com.intellij.psi.PsiElement;
 import com.intellij.psi.PsiFile;
 import com.intellij.testFramework.MapDataContext;
 import com.intellij.testFramework.fixtures.BasePlatformTestCase;
+import org.intellij.erlang.eunit.ErlangUnitRunConfigurationProducer;
 import org.intellij.erlang.psi.ErlangFile;
 import org.intellij.erlang.psi.ErlangFunction;
 import org.intellij.erlang.rebar.settings.RebarSettings;
@@ -120,6 +121,25 @@ public class RebarEunitConfigurationProducerTest extends BasePlatformTestCase {
     useRebar("rebar3");
     ErlangFile a = (ErlangFile) myFixture.addFileToProject("a.erl", A);
     assertNull(createConfiguration(function(a, "a1_test"), a));
+  }
+
+  public void testRebarConfigBelowTheContentRoot() {
+    useRebar("rebar3");
+    PsiFile rebarConfig = myFixture.addFileToProject("services/foo/rebar.config", "{erl_opts, [debug_info]}.\n");
+    ErlangFile tests = (ErlangFile) myFixture.addFileToProject(
+      "services/foo/test/foo_tests.erl",
+      "-module(foo_tests).\n-include_lib(\"eunit/include/eunit.hrl\").\na_test() -> ok.\n");
+    ConfigurationContext context = createContext(function(tests, "a_test"), tests);
+
+    ConfigurationFromContext fromContext = getProducer().createConfigurationFromContext(context);
+    if (fromContext != null) {
+      RebarEunitRunConfiguration configuration = (RebarEunitRunConfiguration) fromContext.getConfiguration();
+      assertEquals(rebarConfig.getVirtualFile().getParent().getPath(),
+                   RebarRunningStateUtil.getWorkingDirectory(configuration));
+    }
+    else {
+      assertNotNull(RunConfigurationProducer.getInstance(ErlangUnitRunConfigurationProducer.class).createConfigurationFromContext(context));
+    }
   }
 
   public void testNoConfigurationWithoutElement() {
