@@ -361,6 +361,17 @@ public class ErlangParserTest extends ErlangParserTestBase {
     assertEmpty("Parsed with a syntax error", rejected);
   }
 
+  // #2324: erlc compiles a function clause and a -spec whose head comes from a macro.
+  public void testFunctionAndSpecHeadFromMacro() {
+    PsiFile file = parseText("-module(m).\n" +
+                             "-export([f/0]).\n" +
+                             "-define(F, () -> ok).\n" +
+                             "-define(SIG, () -> ok).\n" +
+                             "-spec f?SIG.\n" +
+                             "f?F.\n");
+    assertFalse(toParseTreeText(file, skipSpaces(), includeRanges()), PsiTreeUtil.hasErrorElements(file));
+  }
+
   // #2042: erlc accepts a macro with arguments as the module of a remote type.
   public void testArgumentMacroQualifiedType() {
     String[] types = {"?M(1):t()", "?M(1):t(integer())", "?Z():t()"};
