@@ -177,10 +177,8 @@ public class ErlangApplicationIndex extends ScalarIndexExtension<String> {
       if (outputDir == null || !outputDir.isDirectory() || !"ebin".equals(outputDir.getName())) continue;
 
       if (appName != null) {
-        VirtualFile appFile = outputDir.findChild(appName + DOT_APP);
-        if (appFile != null && !appFile.isDirectory()) {
-          appFiles.add(appFile);
-        }
+        addIfApplicationFile(appFiles, outputDir.findChild(appName + DOT_APP), appName);
+        addIfApplicationFile(appFiles, outputDir.findChild(appName + DOT_APP_SRC), appName);
         continue;
       }
 
@@ -191,6 +189,12 @@ public class ErlangApplicationIndex extends ScalarIndexExtension<String> {
       }
     }
     return appFiles;
+  }
+
+  private static void addIfApplicationFile(@NotNull List<VirtualFile> appFiles, @Nullable VirtualFile appFile, @NotNull String appName) {
+    if (appFile != null && !appFile.isDirectory() && appName.equals(getApplicationName(appFile))) {
+      appFiles.add(appFile);
+    }
   }
 
   @Nullable

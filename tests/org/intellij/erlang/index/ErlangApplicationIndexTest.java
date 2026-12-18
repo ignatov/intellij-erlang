@@ -24,12 +24,18 @@ import com.intellij.openapi.roots.ModuleRootManager;
 import com.intellij.openapi.roots.ModuleRootManagerEx;
 import com.intellij.openapi.roots.ModuleRootModificationUtil;
 import com.intellij.openapi.util.Disposer;
+import com.intellij.openapi.vfs.DeprecatedVirtualFileSystem;
 import com.intellij.openapi.vfs.VfsUtil;
 import com.intellij.openapi.vfs.VirtualFile;
+import com.intellij.openapi.vfs.VirtualFileSystem;
 import com.intellij.psi.search.GlobalSearchScope;
 import com.intellij.testFramework.ExtensionTestUtil;
+import com.intellij.testFramework.LightVirtualFile;
+import com.intellij.util.KeyedLazyInstance;
 import com.intellij.util.ThrowableRunnable;
 import org.intellij.erlang.utils.ErlangLightPlatformCodeInsightFixtureTestCase;
+import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
 
 import java.io.IOException;
 import java.util.List;
@@ -179,6 +185,133 @@ public class ErlangApplicationIndexTest extends ErlangLightPlatformCodeInsightFi
       List<VirtualFile> dirs = ErlangApplicationIndex.getAllApplicationDirectories(getProject(), GlobalSearchScope.allScope(getProject()));
       assertDoesntContain(dirs, ebin.getParent());
     });
+  }
+
+  public void testAllApplicationDirectoriesAndLookupAgreeOnAppSrcInModuleEbinOutputDirectory() throws Exception {
+    doWithOutputDirectory("lib/onlyebin_appsrc/ebin", ebin -> {
+      createFile(ebin, "onlyebin_appsrc.app.src");
+      GlobalSearchScope scope = GlobalSearchScope.allScope(getProject());
+      assertContainsElements(ErlangApplicationIndex.getAllApplicationDirectories(getProject(), scope), ebin.getParent());
+      assertEquals(ebin.getParent(), ErlangApplicationIndex.getApplicationDirectoryByName("onlyebin_appsrc", scope));
+    });
+  }
+
+  public void testLookupByNameInCaseInsensitiveModuleEbinOutputDirectoryMatchesCaseExactly() {
+    String protocol = "erlang-cifs-test";
+    String ebinPath = "/lib/onlyebin_case/ebin";
+    VirtualFile[] ebinHolder = new VirtualFile[1];
+    VirtualFileSystem caseInsensitiveFs = new DeprecatedVirtualFileSystem() {
+      @Override
+      public @NotNull String getProtocol() {
+        return protocol;
+      }
+
+      @Override
+      public boolean isCaseSensitive() {
+        return false;
+      }
+
+      @Override
+      public @Nullable VirtualFile findFileByPath(@NotNull String path) {
+        return ebinPath.equals(path) ? ebinHolder[0] : null;
+      }
+
+      @Override
+      public void refresh(boolean asynchronous) {
+      }
+
+      @Override
+      public @Nullable VirtualFile refreshAndFindFileByPath(@NotNull String path) {
+        return findFileByPath(path);
+      }
+    };
+    LightVirtualFile appDir = new LightVirtualFile("onlyebin_case") {
+      @Override
+      public boolean isDirectory() {
+        return true;
+      }
+
+      @Override
+      public @NotNull VirtualFileSystem getFileSystem() {
+        return caseInsensitiveFs;
+      }
+    };
+    LightVirtualFile[] appFileHolder = new LightVirtualFile[1];
+    LightVirtualFile ebinDir = new LightVirtualFile("ebin") {
+      @Override
+      public boolean isDirectory() {
+        return true;
+      }
+
+      @Override
+      public VirtualFile getParent() {
+        return appDir;
+      }
+
+      @Override
+      public VirtualFile[] getChildren() {
+        return new VirtualFile[]{appFileHolder[0]};
+      }
+
+      @Override
+      public @Nullable VirtualFile findChild(@NotNull String name) {
+        return appFileHolder[0].getName().equalsIgnoreCase(name) ? appFileHolder[0] : null;
+      }
+
+      @Override
+      public @NotNull VirtualFileSystem getFileSystem() {
+        return caseInsensitiveFs;
+      }
+
+      @Override
+      public @NotNull String getPath() {
+        return ebinPath;
+      }
+    };
+    appFileHolder[0] = new LightVirtualFile("onlyebin_case.app") {
+      @Override
+      public VirtualFile getParent() {
+        return ebinDir;
+      }
+
+      @Override
+      public @NotNull VirtualFileSystem getFileSystem() {
+        return caseInsensitiveFs;
+      }
+    };
+    ebinHolder[0] = ebinDir;
+
+    Disposable disposable = Disposer.newDisposable();
+    CompilerModuleExtension extension = CompilerModuleExtension.getInstance(getModule());
+    assertNotNull(extension);
+    boolean inherited = extension.isCompilerOutputPathInherited();
+    String outputUrl = extension.getCompilerOutputUrl();
+    try {
+      ExtensionTestUtil.addExtensions(VirtualFileSystem.EP_NAME, List.of(new KeyedLazyInstance<>() {
+        @Override
+        public @NotNull String getKey() {
+          return protocol;
+        }
+
+        @Override
+        public @NotNull VirtualFileSystem getInstance() {
+          return caseInsensitiveFs;
+        }
+      }), disposable);
+      setCompilerOutputPath(protocol + "://" + ebinPath);
+      assertNotNull(ebinDir.findChild("Onlyebin_case.app"));
+      GlobalSearchScope scope = GlobalSearchScope.allScope(getProject());
+      assertEquals(appDir, ErlangApplicationIndex.getApplicationDirectoryByName("onlyebin_case", scope));
+      assertNull(ErlangApplicationIndex.getApplicationDirectoryByName("Onlyebin_case", scope));
+    }
+    finally {
+      ModuleRootModificationUtil.updateModel(getModule(), model -> {
+        CompilerModuleExtension modelExtension = model.getModuleExtension(CompilerModuleExtension.class);
+        modelExtension.setCompilerOutputPath(outputUrl);
+        modelExtension.inheritCompilerOutputPath(inherited);
+      });
+      Disposer.dispose(disposable);
+    }
   }
 
   public void testApplicationDirectoriesContainingIndexedFile() {
