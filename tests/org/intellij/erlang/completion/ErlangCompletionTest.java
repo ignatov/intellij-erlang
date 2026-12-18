@@ -21,12 +21,18 @@ import com.intellij.codeInsight.completion.CompletionType;
 import com.intellij.codeInsight.lookup.Lookup;
 import com.intellij.codeInsight.lookup.LookupElement;
 import com.intellij.codeInsight.lookup.LookupElementPresentation;
+import com.intellij.openapi.application.WriteAction;
 import com.intellij.openapi.command.WriteCommandAction;
 import com.intellij.openapi.projectRoots.Sdk;
+import com.intellij.openapi.roots.CompilerModuleExtension;
+import com.intellij.openapi.roots.ModuleRootModificationUtil;
+import com.intellij.openapi.vfs.VfsUtil;
+import com.intellij.openapi.vfs.VirtualFile;
 import com.intellij.psi.PsiFile;
 import com.intellij.testFramework.LightProjectDescriptor;
 import com.intellij.testFramework.fixtures.DefaultLightProjectDescriptor;
 import com.intellij.util.ArrayUtilRt;
+import com.intellij.util.ThrowableRunnable;
 import com.intellij.util.containers.ContainerUtil;
 import org.intellij.erlang.index.ErlangModuleIndex;
 import org.intellij.erlang.macrolayer.ErlangMacroLayer;
@@ -35,6 +41,7 @@ import org.intellij.erlang.sdk.ErlangSdkRelease;
 import org.intellij.erlang.sdk.ErlangSdkType;
 import org.jetbrains.annotations.NotNull;
 
+import java.io.IOException;
 import java.util.Arrays;
 import java.util.HashSet;
 import java.util.List;
@@ -831,6 +838,40 @@ public class ErlangCompletionTest extends ErlangCompletionTestBase {
   public void testIncludeLib()        { doCheckResult("-include_<caret>", "-include_lib(\"<caret>\")."); }
   public void testInclude()           { doCheckResult("-inclu<caret>", "-include(\"<caret>\").", '('); }
   public void testExport()            { doCheckResult("-exp<caret>", "-export([<caret>]).", '('); }
+
+  public void testIncludeLibApplicationNameFromModuleEbinOutputDirectory() throws Exception {
+    VirtualFile tempRoot = myFixture.getTempDirFixture().getFile("").getParent();
+    String rootName = "out" + getTestName(false);
+    VirtualFile ebin = WriteAction.computeAndWait(() -> VfsUtil.createDirectoryIfMissing(tempRoot, rootName + "/lib/onlyebin_complete/ebin"));
+    WriteAction.runAndWait((ThrowableRunnable<IOException>)() -> {
+      ebin.createChildData(this, "onlyebin_complete.app");
+      VfsUtil.createDirectoryIfMissing(ebin.getParent(), "include").createChildData(this, "x.hrl");
+    });
+    CompilerModuleExtension extension = CompilerModuleExtension.getInstance(getModule());
+    assertNotNull(extension);
+    boolean inherited = extension.isCompilerOutputPathInherited();
+    String outputUrl = extension.getCompilerOutputUrl();
+    try {
+      ModuleRootModificationUtil.updateModel(getModule(), model -> {
+        CompilerModuleExtension modelExtension = model.getModuleExtension(CompilerModuleExtension.class);
+        modelExtension.inheritCompilerOutputPath(false);
+        modelExtension.setCompilerOutputPath(ebin.getUrl());
+      });
+      doTestInclude("-include_lib(\"<caret>\").", "onlyebin_complete/");
+      doCheckResult("-include_lib(\"onlyebin_comp<caret>\").", "-include_lib(\"onlyebin_complete/<caret>\").");
+    }
+    finally {
+      ModuleRootModificationUtil.updateModel(getModule(), model -> {
+        CompilerModuleExtension modelExtension = model.getModuleExtension(CompilerModuleExtension.class);
+        modelExtension.setCompilerOutputPath(outputUrl);
+        modelExtension.inheritCompilerOutputPath(inherited);
+      });
+      WriteAction.runAndWait((ThrowableRunnable<IOException>)() -> {
+        VirtualFile root = tempRoot.findChild(rootName);
+        if (root != null) root.delete(this);
+      });
+    }
+  }
   public void testExportType()        { doCheckResult("-export_t<caret>", "-export_type([<caret>])."); }
   public void testOptionalCallbacks() { doCheckResult("-optional_c<caret>", "-optional_callbacks([<caret>])."); }
   public void testBehaviour()         { doCheckResult("-behaviou<caret>", "-behaviour(<caret>)."); }

@@ -36,6 +36,7 @@ import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -91,7 +92,7 @@ public class ErlangApplicationIndex extends ScalarIndexExtension<String> {
     FileBasedIndex.getInstance().processValues(ERLANG_APPLICATION_INDEX, appName, null, processor, searchScope);
     Project project = searchScope.getProject();
     if (project != null) {
-      processAppFiles(getAppFilesFromEbinDirectories(project, appName), appName, processor);
+      processAppFiles(getAppFilesFromEbinDirectories(project, appName), processor);
     }
 
     return processor.getApplicationPath();
@@ -100,12 +101,19 @@ public class ErlangApplicationIndex extends ScalarIndexExtension<String> {
   public static List<VirtualFile> getAllApplicationDirectories(@NotNull Project project, @NotNull final GlobalSearchScope searchScope) {
     final ArrayList<VirtualFile> result = new ArrayList<>();
     final FileBasedIndex index = FileBasedIndex.getInstance();
-    final List<VirtualFile> appFilesFromEbinDirectories = getAppFilesFromEbinDirectories(project, null);
+    final Map<String, List<VirtualFile>> appFilesFromEbinDirectories = new LinkedHashMap<>();
+    for (VirtualFile appFile : getAppFilesFromEbinDirectories(project, null)) {
+      appFilesFromEbinDirectories.computeIfAbsent(getApplicationName(appFile), k -> new ArrayList<>()).add(appFile);
+    }
 
     index.processAllKeys(ERLANG_APPLICATION_INDEX, appName -> {
+      ProgressManager.checkCanceled();
       ApplicationPathExtractingProcessor processor = new ApplicationPathExtractingProcessor();
       index.processValues(ERLANG_APPLICATION_INDEX, appName, null, processor, searchScope);
-      processAppFiles(appFilesFromEbinDirectories, appName, processor);
+      List<VirtualFile> ebinAppFiles = appFilesFromEbinDirectories.remove(appName);
+      if (ebinAppFiles != null) {
+        processAppFiles(ebinAppFiles, processor);
+      }
       //TODO examine: processor does not get called for some appNames when running
       //              ErlangSmallIdeHighlightingTest.testIncludeFromOtpIncludeDirResolve()
       //              it seems, that index is reused for different tests, thus we obtain keys (appNames)
@@ -113,6 +121,13 @@ public class ErlangApplicationIndex extends ScalarIndexExtension<String> {
       ContainerUtil.addIfNotNull(result, processor.getApplicationPath());
       return true;
     }, project);
+
+    for (List<VirtualFile> ebinAppFiles : appFilesFromEbinDirectories.values()) {
+      ProgressManager.checkCanceled();
+      ApplicationPathExtractingProcessor processor = new ApplicationPathExtractingProcessor();
+      processAppFiles(ebinAppFiles, processor);
+      ContainerUtil.addIfNotNull(result, processor.getApplicationPath());
+    }
 
     return result;
   }
@@ -148,11 +163,9 @@ public class ErlangApplicationIndex extends ScalarIndexExtension<String> {
     return new ArrayList<>(result);
   }
 
-  private static void processAppFiles(List<VirtualFile> appFiles, String appName, FileBasedIndex.ValueProcessor<Void> processor) {
+  private static void processAppFiles(List<VirtualFile> appFiles, FileBasedIndex.ValueProcessor<Void> processor) {
     for (VirtualFile appFile : appFiles) {
-      if (appName.equals(getApplicationName(appFile))) {
-        processor.process(appFile, null);
-      }
+      processor.process(appFile, null);
     }
   }
 
@@ -164,10 +177,8 @@ public class ErlangApplicationIndex extends ScalarIndexExtension<String> {
       if (outputDir == null || !outputDir.isDirectory() || !"ebin".equals(outputDir.getName())) continue;
 
       if (appName != null) {
-        VirtualFile appFile = outputDir.findChild(appName + DOT_APP);
-        if (appFile != null && !appFile.isDirectory()) {
-          appFiles.add(appFile);
-        }
+        addIfApplicationFile(appFiles, outputDir.findChild(appName + DOT_APP), appName);
+        addIfApplicationFile(appFiles, outputDir.findChild(appName + DOT_APP_SRC), appName);
         continue;
       }
 
@@ -178,6 +189,12 @@ public class ErlangApplicationIndex extends ScalarIndexExtension<String> {
       }
     }
     return appFiles;
+  }
+
+  private static void addIfApplicationFile(@NotNull List<VirtualFile> appFiles, @Nullable VirtualFile appFile, @NotNull String appName) {
+    if (appFile != null && !appFile.isDirectory() && appName.equals(getApplicationName(appFile))) {
+      appFiles.add(appFile);
+    }
   }
 
   @Nullable
