@@ -518,4 +518,22 @@ public class ErlangMacroLayerExpansionErrorTest extends ErlangLightPlatformCodeI
     myFixture.enableInspections(new org.intellij.erlang.inspection.ErlangUnresolvedMacrosInspection());
     doTest("-module(main).\n-export([a/0]).\n-define(F, fun(X) -> X end).\na() -> ?F(1).\n");
   }
+
+  /**
+   * #2322: empty parentheses inside a macro call argument that erlc rejects after expansion
+   * ("syntax error before: ')'") must be reported as an error in the editor.
+   */
+  public void testEmptyParenthesesInMacroCallArgument() {
+    String[] invalid = {
+      "-module(main).\n-export([a/0]).\n-define(ID(X), X).\ng(Y) -> Y.\na() -> ?ID(g(())).\n",
+      "-module(main).\n-export([b/0]).\n-define(ID(X), X).\nb() -> ?ID(()).\n",
+    };
+    List<String> accepted = new ArrayList<>();
+    for (String text : invalid) {
+      myFixture.configureByText("main.erl", text);
+      List<HighlightInfo> errors = myFixture.doHighlighting(HighlightSeverity.ERROR);
+      if (errors.isEmpty()) accepted.add(text.trim());
+    }
+    assertEmpty("Expected syntax/expansion error for empty parentheses in macro call argument", accepted);
+  }
 }
