@@ -123,6 +123,19 @@ public class ErlangCompletionTest extends ErlangCompletionTestBase {
   }
 
   public void testVariablesFromCaseHead() { doTestInclude("foo() -> case V = 1 of _ -> <caret> end.", "V"); }
+
+  public void testCaseHeadAndSiblingClauseVariableCompletion() { // issue 2320
+    String inHead = "f(Outer) -> case <caret> of _ -> Inner = 1 end.";
+    doTestVariants(inHead, CompletionType.BASIC, 1, CheckType.INCLUDES, "Outer");
+    doTestVariants(inHead, CompletionType.BASIC, 1, CheckType.EXCLUDES, "Inner");
+
+    String inSecondClause = "f(Outer) -> case Head = 1 of 1 -> First = 1; 2 -> <caret> end.";
+    doTestVariants(inSecondClause, CompletionType.BASIC, 1, CheckType.INCLUDES, "Outer", "Head");
+    doTestVariants(inSecondClause, CompletionType.BASIC, 1, CheckType.EXCLUDES, "First");
+
+    String afterCase = "f(Outer) -> case Head = 1 of 1 -> First = 1; 2 -> Second = 2 end, <caret>";
+    doTestVariants(afterCase, CompletionType.BASIC, 1, CheckType.INCLUDES, "Outer", "Head", "First", "Second");
+  }
   public void testVariableFromComprehensionFilter() { doTestInclude("foo(L) -> [X<caret> || Xg <- L, Xf = Xg].", "Xg", "Xf"); } // issue 1668
   public void testNoFunVariablesFromCaseHead() { doTestVariants("foo() -> case (fun(Yy) -> Zz = Yy end)(1) of _ -> <caret> end.", CompletionType.BASIC, 1, CheckType.EXCLUDES, "Yy", "Zz"); }
   public void testFunctions() {

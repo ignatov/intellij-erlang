@@ -104,6 +104,32 @@ public class ErlangRepeatedMatchVariableResolutionTest extends ErlangLightPlatfo
     assertEmpty(multiResolve(vars.get(2)));
   }
 
+  // #2320: a case head does not see bindings from its clauses, so head and clause-body rematches both resolve to the parameter
+  public void testCaseHeadAndBodyRematchResolveToParameter() {
+    myFixture.configureByText("case_head.erl", """
+      -module(case_head).
+      -export([i/2]).
+      i(X, F) -> case X = F() of _ -> X = 1 end.
+      """);
+    List<ErlangQVar> vars = xVars();
+    assertEquals(3, vars.size());
+    ResolveResult[] headResults = multiResolve(vars.get(1));
+    assertEquals(1, headResults.length);
+    assertEquals(vars.get(0), headResults[0].getElement());
+    ResolveResult[] bodyResults = multiResolve(vars.get(2));
+    assertEquals(1, bodyResults.length);
+    assertEquals(vars.get(0), bodyResults[0].getElement());
+
+    myFixture.configureByText("case_unbound.erl", """
+      -module(case_unbound).
+      -export([u/0]).
+      u() -> case X of _ -> X = 1 end.
+      """);
+    vars = xVars();
+    assertEquals(2, vars.size());
+    assertEmpty(multiResolve(vars.get(0)));
+  }
+
   // #1503: resolving every variable of the clause grows linearly with the number of matches, not quadratically.
   // From 25 to 200 repetitions the total grows about 8x when it is linear and 64x when it is quadratic
   public void testResolvingEveryVariableOfClauseIsNotQuadratic() {

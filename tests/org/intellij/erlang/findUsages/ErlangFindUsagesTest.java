@@ -42,6 +42,11 @@ public class ErlangFindUsagesTest extends ErlangLightPlatformCodeInsightFixtureT
   public void testCaseHeadVariable()                  { doTest(3); }
   public void testCaseHeadRematch()                   { doTest(2); }
   public void testCaseHeadRematchArgument()           { doTest(3); }
+
+  public void testCaseHeadAndBodyRematchUsages() { // issue 2320
+    myFixture.configureByText("a.erl", "-export([i/2]).\ni(<caret>X, F) -> case X = F() of _ -> X = 1 end.\n");
+    assertEquals(2, myFixture.findUsages(myFixture.getElementAtCaret()).size());
+  }
   public void testFunHeadRepeatedVariable()           { doTest(2); } // issue 1640
   public void testFunInRecordFieldDefault()           { doTest(2); } // issue 2230
   public void testFunInRecordFieldDefaultOtherField() { doTest(1); } // issue 2230
