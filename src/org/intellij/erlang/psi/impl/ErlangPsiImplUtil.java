@@ -1346,6 +1346,22 @@ public class ErlangPsiImplUtil {
     ErlangExpression head = o.getExpression();
     if (head != null && head != lastParent && !processDeclarationRecursive(head, processor, state, true)) return false;
     List<ErlangCrClause> crClauseList = o.getCrClauseList();
+    if (processor instanceof ErlangVarProcessor varProcessor) {
+      if (lastParent != null || crClauseList.isEmpty()) return true;
+      int mark = varProcessor.resultCount();
+      for (ErlangCrClause c : crClauseList) {
+        ErlangClauseBody clauseBody = c.getClauseBody();
+        boolean found = clauseBody != null && !processDeclarationRecursive(clauseBody, processor, state);
+        // a case met as an earlier sibling also exports the variables bound in its clause patterns
+        ErlangArgumentDefinition pattern = c.getArgumentDefinition();
+        if (!found && pattern != null) found = !processDeclarationRecursive(pattern, processor, state);
+        if (!found) {
+          varProcessor.truncateResults(mark);
+          return true;
+        }
+      }
+      return false;
+    }
     boolean result = true;
     for (ErlangCrClause c : crClauseList) {
       // the earlier part of the clause that holds the place is already walked; the rest of it comes later than the place

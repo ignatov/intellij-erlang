@@ -2,9 +2,12 @@
          case_in_receive/1, receive_in_case/1, case_in_begin/1,
          used_in_later_case/1, used_in_later_fun/1, used_in_later_receive/1,
          sibling_outer_case/1, sibling_outer_receive/1, after_outer_receive/1,
-         guard_outer_receive/1, fun_boundary/1, fun_in_case_boundary/1,
+         guard_outer_receive/1, sibling_outer_if/1, after_outer_if/1,
+         fun_boundary/1, fun_in_case_boundary/1,
          fun_assign_in_case_boundary/1, lc_boundary/1, try_of_boundary/1,
-         try_catch_boundary/1]).
+         try_catch_boundary/1, try_protected_to_catch/1, try_protected_to_after/1,
+         try_protected_after_try/1, try_protected_to_of/1,
+         partial_outer_case/1, partial_inner_case/1]).
 
 nested_assign(A) ->
   case A of _ -> case A of _ -> X = 1 end end,
@@ -99,5 +102,57 @@ try_catch_boundary(A) ->
   try A
   catch
     _:_ -> case A of <warning descr="Unused variable 'X'">X</warning> -> ok end
+  end,
+  <error descr="Variable 'X' is unbound">X</error>.
+
+sibling_outer_if(A) ->
+  if
+    A -> case A of <warning descr="Unused variable 'X'">X</warning> -> ok end;
+    true -> <error descr="Variable 'X' is unbound">X</error>
+  end.
+
+after_outer_if(A) ->
+  if
+    A -> case A of X -> ok end
+  end,
+  X.
+
+try_protected_to_catch(A) ->
+  try case A of <warning descr="Unused variable 'X'">X</warning> -> ok end
+  catch
+    _:_ -> <error descr="Variable 'X' is unbound">X</error>
+  end.
+
+try_protected_to_after(A) ->
+  try case A of <warning descr="Unused variable 'X'">X</warning> -> ok end
+  after
+    <error descr="Variable 'X' is unbound">X</error>
+  end.
+
+try_protected_after_try(A) ->
+  try case A of <warning descr="Unused variable 'X'">X</warning> -> ok end
+  catch
+    _:_ -> ok
+  end,
+  <error descr="Variable 'X' is unbound">X</error>.
+
+try_protected_to_of(A) ->
+  try case A of X -> ok end of
+    _ -> X
+  catch
+    _:_ -> ok
+  end.
+
+partial_outer_case(A) ->
+  case A of
+    a -> case A of <warning descr="Unused variable 'X'">X</warning> -> ok end;
+    _ -> ok
+  end,
+  <error descr="Variable 'X' is unbound">X</error>.
+
+partial_inner_case(A) ->
+  case A of
+    a -> case A of 1 -> <warning descr="Unused variable 'X'">X</warning> = 1; _ -> ok end;
+    _ -> <warning descr="Unused variable 'X'">X</warning> = 2
   end,
   <error descr="Variable 'X' is unbound">X</error>.

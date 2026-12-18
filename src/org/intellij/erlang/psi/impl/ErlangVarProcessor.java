@@ -246,6 +246,22 @@ public class ErlangVarProcessor implements PsiScopeProcessor {
         }
         return true;
       }
+      if (scope instanceof ErlangIfClause) {
+        PsiElement clauseOwner = scope.getParent();
+        if (clauseOwner instanceof ErlangIfExpression && PsiTreeUtil.isAncestor(clauseOwner, myOrigin, false)) return true;
+        continue;
+      }
+      if (scope instanceof ErlangTryExpressionsClause) {
+        // bindings from the protected expression of a try are visible in its 'of' clauses, not in 'catch', 'after', or outside the try
+        if (scope.getParent() instanceof ErlangTryExpression tryExpr
+            && !tryExpr.getTryExpressionsClauseList().isEmpty()
+            && tryExpr.getTryExpressionsClauseList().get(0) == scope) {
+          for (ErlangCrClause ofClause : tryExpr.getCrClauseList()) {
+            if (PsiTreeUtil.isAncestor(ofClause, myOrigin, false)) return false;
+          }
+        }
+        return true;
+      }
       if (scope instanceof ErlangTryClause
           || scope instanceof ErlangFunctionClause
           || scope instanceof ErlangListComprehension) {
@@ -305,6 +321,16 @@ public class ErlangVarProcessor implements PsiScopeProcessor {
     if (pattern == null || !(pattern.getParent() instanceof ErlangLcExpression)) return false;
     if (isBinaryWidthExpression(myOrigin) || inMapPatternKey(myOrigin)) return false;
     return !PsiTreeUtil.isAncestor(pattern, psiElement, false);
+  }
+
+  int resultCount() {
+    return myVarList.size();
+  }
+
+  void truncateResults(int size) {
+    while (myVarList.size() > size) {
+      myVarList.remove(myVarList.size() - 1);
+    }
   }
 
   @NotNull
