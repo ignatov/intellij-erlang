@@ -234,7 +234,12 @@ public class ErlangVarProcessor implements PsiScopeProcessor {
                                                                                      ErlangTryClause.class,
                                                                                      ErlangFunClause.class,
                                                                                      ErlangFunctionClause.class,
-                                                                                     ErlangListComprehension.class);
+                                                                                     ErlangListComprehension.class,
+                                                                                     ErlangCatchExpression.class,
+                                                                                     ErlangTryExpression.class,
+                                                                                     ErlangMaybeExpression.class,
+                                                                                     ErlangAndalsoExpression.class,
+                                                                                     ErlangOrelseExpression.class);
       if (narrowestParentScopeOwner == null) return false;
       if (narrowestParentScopeOwner instanceof ErlangFunClause funClause) {
         ErlangArgumentDefinition funName = PsiTreeUtil.getParentOfType(psiElement, ErlangArgumentDefinition.class);
@@ -244,6 +249,14 @@ public class ErlangVarProcessor implements PsiScopeProcessor {
           ErlangFunExpression funExpression = PsiTreeUtil.getParentOfType(funClause, ErlangFunExpression.class);
           return !PsiTreeUtil.isAncestor(funExpression, myOrigin, false);
         }
+      }
+      if (narrowestParentScopeOwner instanceof ErlangAndalsoExpression || narrowestParentScopeOwner instanceof ErlangOrelseExpression) {
+        ErlangExpression right = ((ErlangFakeBinaryExpression) narrowestParentScopeOwner).getRight();
+        if (right != null && PsiTreeUtil.isAncestor(right, current, false) && !PsiTreeUtil.isAncestor(right, myOrigin, false)) {
+          return true;
+        }
+        current = narrowestParentScopeOwner;
+        continue;
       }
       PsiElement clauseOwner = narrowestParentScopeOwner.getParent();
       PsiElement branchScope = null;
@@ -267,12 +280,37 @@ public class ErlangVarProcessor implements PsiScopeProcessor {
         if (PsiTreeUtil.isAncestor(clauseOwner, myOrigin, false)) {
           return !PsiTreeUtil.isAncestor(branchScope, myOrigin, false);
         }
-        if (!isBoundInAllBranches(clauseOwner, myRequestedName)) return true;
+        if (!isBoundInAllBranches(clauseOwner, myRequestedName) || !isSequentialBefore(clauseOwner, myOrigin)) return true;
         current = clauseOwner;
         continue;
       }
       return !PsiTreeUtil.isAncestor(narrowestParentScopeOwner, myOrigin, false);
     }
+  }
+
+  private static boolean isSequentialBefore(@NotNull PsiElement bindingExpr, @NotNull PsiElement origin) {
+    PsiElement common = PsiTreeUtil.findCommonParent(bindingExpr, origin);
+    if (common instanceof ErlangClauseBody || common instanceof ErlangBeginEndBody
+        || common instanceof ErlangTryExpressionsClause || common instanceof ErlangMaybeMatchExprs
+        || common instanceof ErlangListComprehension) {
+      return true;
+    }
+    if (common instanceof ErlangAndalsoExpression || common instanceof ErlangOrelseExpression) {
+      ErlangFakeBinaryExpression expr = (ErlangFakeBinaryExpression) common;
+      return PsiTreeUtil.isAncestor(expr.getLeft(), bindingExpr, false) && PsiTreeUtil.isAncestor(expr.getRight(), origin, false);
+    }
+    if (common instanceof ErlangFakeBinaryExpression match && isEvaluatedMatch(match)) {
+      return PsiTreeUtil.isAncestor(match.getRight(), bindingExpr, false) && PsiTreeUtil.isAncestor(match.getLeft(), origin, false);
+    }
+    if (common instanceof ErlangCaseExpression caseExpr) {
+      return PsiTreeUtil.isAncestor(caseExpr.getExpression(), bindingExpr, false);
+    }
+    if (common instanceof ErlangTryExpression tryExpr) {
+      List<ErlangTryExpressionsClause> bodies = tryExpr.getTryExpressionsClauseList();
+      return !bodies.isEmpty() && PsiTreeUtil.isAncestor(bodies.getFirst(), bindingExpr, false)
+             && ContainerUtil.exists(tryExpr.getCrClauseList(), c -> PsiTreeUtil.isAncestor(c, origin, false));
+    }
+    return false;
   }
 
   private static boolean isBoundInAllBranches(@NotNull PsiElement clauseOwner, @NotNull String name) {
@@ -287,11 +325,8 @@ public class ErlangVarProcessor implements PsiScopeProcessor {
              && ContainerUtil.and(clauses, c -> isBoundInCrClause(c, name))
              && (afterClause == null || bindsVariable(afterClause.getClauseBody(), name));
     }
-    if (clauseOwner instanceof ErlangIfExpression ifExpr) {
-      List<ErlangIfClause> clauses = ifExpr.getIfClauseList();
-      return !clauses.isEmpty() && ContainerUtil.and(clauses, c -> bindsVariable(c.getClauseBody(), name));
-    }
-    return false;
+    List<ErlangIfClause> clauses = ((ErlangIfExpression) clauseOwner).getIfClauseList();
+    return !clauses.isEmpty() && ContainerUtil.and(clauses, c -> bindsVariable(c.getClauseBody(), name));
   }
 
   private static boolean isBoundInCrClause(@NotNull ErlangCrClause clause, @NotNull String name) {
@@ -324,7 +359,8 @@ public class ErlangVarProcessor implements PsiScopeProcessor {
       ProgressManager.checkCanceled();
       PsiElement el = stack.pop();
       if (el instanceof ErlangFunExpression || el instanceof ErlangListComprehension
-          || el instanceof ErlangTryExpression || el instanceof ErlangMaybeExpression) {
+          || el instanceof ErlangTryExpression || el instanceof ErlangMaybeExpression
+          || el instanceof ErlangCatchExpression) {
         continue;
       }
       if (el instanceof ErlangCaseExpression caseExpr) {
