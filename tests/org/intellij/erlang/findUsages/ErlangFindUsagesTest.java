@@ -52,6 +52,32 @@ public class ErlangFindUsagesTest extends ErlangLightPlatformCodeInsightFixtureT
     assertEquals(1, myFixture.findUsages(myFixture.getElementAtCaret()).size());
   }
 
+  public void testCaseVariableUsedInLaterCaseAndFun() { // issue 2318
+    myFixture.configureByText("a.erl", """
+      -export([f/1]).
+      f(A) ->
+        case A of <caret>X -> ok end,
+        case A of _ -> foo(X) end,
+        fun() -> X end.
+      foo(Y) -> Y.
+      """);
+    // fromTheSameCaseExpression also counts the declaration itself (1) plus the two later uses (2)
+    assertEquals(3, myFixture.findUsages(myFixture.getElementAtCaret()).size());
+  }
+
+  public void testCaseVariableRematchedInLaterClauses() { // issue 2317, 2318
+    myFixture.configureByText("a.erl", """
+      -export([f/1]).
+      f(A) ->
+        case A of <caret>X -> ok end,
+        case A of _ -> X = 1 end,
+        if A > 0 -> X = 2; true -> ok end,
+        fun() -> X = 3 end.
+      """);
+    // fromTheSameCaseExpression also counts the declaration itself (1) plus the three rematches (3)
+    assertEquals(4, myFixture.findUsages(myFixture.getElementAtCaret()).size());
+  }
+
   public void testTryCatchClauseVariableInCase() { // issue 2300
     myFixture.configureByText("a.erl", """
       -export([f/1]).

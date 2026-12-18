@@ -378,6 +378,84 @@ public class ErlangRenameTest extends ErlangLightPlatformCodeInsightFixtureTestC
     myFixture.renameElementAtCaret("Zz");
     myFixture.checkResult("-export([f/0]).\nf() -> receive {a, Zz} -> ok; {b, Zz} -> Zz end, Zz.\n");
   }
+
+  public void testCaseVariableUsedInLaterCaseOrFun() { // issue 2318
+    myFixture.configureByText("a.erl", """
+      -export([f/1]).
+      f(A) ->
+        case A of <caret>X -> ok end,
+        case A of _ -> foo(X) end,
+        fun() -> X end.
+      foo(Y) -> Y.
+      """);
+    myFixture.renameElementAtCaret("New");
+    myFixture.checkResult("""
+      -export([f/1]).
+      f(A) ->
+        case A of New -> ok end,
+        case A of _ -> foo(New) end,
+        fun() -> New end.
+      foo(Y) -> Y.
+      """);
+  }
+
+  public void testCaseVariableRematchedInLaterClauses() { // issue 2317, 2318
+    myFixture.configureByText("a.erl", """
+      -export([f/1]).
+      f(A) ->
+        case A of X -> ok end,
+        case A of _ -> <caret>X = 1 end,
+        if A > 0 -> X = 2; true -> ok end,
+        receive _ -> X = 3 end,
+        fun() -> X = 4 end.
+      """);
+    myFixture.renameElementAtCaret("New");
+    myFixture.checkResult("""
+      -export([f/1]).
+      f(A) ->
+        case A of New -> ok end,
+        case A of _ -> New = 1 end,
+        if A > 0 -> New = 2; true -> ok end,
+        receive _ -> New = 3 end,
+        fun() -> New = 4 end.
+      """);
+  }
+
+  public void testCaseVariableShadowedByFunParameter() { // issue 2318
+    myFixture.configureByText("a.erl", """
+      -export([f/1]).
+      f(A) ->
+        case A of <caret>X -> ok end,
+        fun(X) -> X end.
+      """);
+    myFixture.renameElementAtCaret("New");
+    myFixture.checkResult("""
+      -export([f/1]).
+      f(A) ->
+        case A of New -> ok end,
+        fun(X) -> X end.
+      """);
+  }
+
+  public void testCaseVariableNotLeakedToSiblingNestedCase() { // issue 2318
+    myFixture.configureByText("a.erl", """
+      -export([f/1]).
+      f(A) ->
+        case A of
+          <caret>X -> X;
+          _ -> case A of _ -> X end
+        end.
+      """);
+    myFixture.renameElementAtCaret("New");
+    myFixture.checkResult("""
+      -export([f/1]).
+      f(A) ->
+        case A of
+          New -> New;
+          _ -> case A of _ -> X end
+        end.
+      """);
+  }
   public void testCaseClausePatternTwice()        { doTest("Zz"); } // issue 1650
   public void testMatchLeftSeesEarlierBinding()   { doTest("Zz"); } // issue 1650
   public void testMatchLeftSeesEarlierCasePattern() { doTest("Zz"); } // issue 1650

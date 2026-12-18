@@ -17,7 +17,6 @@
 package org.intellij.erlang.psi.impl;
 
 import com.intellij.openapi.progress.ProgressManager;
-import com.intellij.openapi.util.Comparing;
 import com.intellij.openapi.util.Key;
 import com.intellij.psi.PsiElement;
 import com.intellij.psi.PsiFile;
@@ -226,33 +225,174 @@ public class ErlangVarProcessor implements PsiScopeProcessor {
   }
 
   private boolean hasNarrowerParentScope(PsiElement psiElement) {
-    ErlangCompositeElement narrowestParentScopeOwner = PsiTreeUtil.getParentOfType(psiElement,
-                                                                                   ErlangCrClause.class,
-                                                                                   ErlangTryClause.class,
-                                                                                   ErlangFunClause.class,
-                                                                                   ErlangFunctionClause.class,
-                                                                                   ErlangListComprehension.class);
-    if (narrowestParentScopeOwner instanceof ErlangFunClause) {
-      ErlangArgumentDefinition funName = PsiTreeUtil.getParentOfType(psiElement, ErlangArgumentDefinition.class);
-      if (((ErlangFunClause) narrowestParentScopeOwner).getArgumentDefinition() == funName) {
-        // the name of a named fun is declared by its first clause only and is visible only inside that fun
-        if (funName == null) return false;
-        if (PsiTreeUtil.getPrevSiblingOfType(narrowestParentScopeOwner, ErlangFunClause.class) != null) return true;
-        ErlangFunExpression funExpression = PsiTreeUtil.getParentOfType(narrowestParentScopeOwner, ErlangFunExpression.class);
-        return !PsiTreeUtil.isAncestor(funExpression, myOrigin, false);
+    PsiElement current = psiElement;
+    while (true) {
+      ErlangCompositeElement narrowestParentScopeOwner = PsiTreeUtil.getParentOfType(current,
+                                                                                     ErlangCrClause.class,
+                                                                                     ErlangIfClause.class,
+                                                                                     ErlangAfterClauseBody.class,
+                                                                                     ErlangTryClause.class,
+                                                                                     ErlangFunClause.class,
+                                                                                     ErlangFunctionClause.class,
+                                                                                     ErlangListComprehension.class,
+                                                                                     ErlangCatchExpression.class,
+                                                                                     ErlangTryExpression.class,
+                                                                                     ErlangMaybeExpression.class,
+                                                                                     ErlangAndalsoExpression.class,
+                                                                                     ErlangOrelseExpression.class);
+      if (narrowestParentScopeOwner == null) return false;
+      if (narrowestParentScopeOwner instanceof ErlangFunClause funClause) {
+        ErlangArgumentDefinition funName = PsiTreeUtil.getParentOfType(psiElement, ErlangArgumentDefinition.class);
+        if (funName != null && funClause.getArgumentDefinition() == funName) {
+          // the name of a named fun is declared by its first clause only and is visible only inside that fun
+          if (PsiTreeUtil.getPrevSiblingOfType(funClause, ErlangFunClause.class) != null) return true;
+          ErlangFunExpression funExpression = PsiTreeUtil.getParentOfType(funClause, ErlangFunExpression.class);
+          return !PsiTreeUtil.isAncestor(funExpression, myOrigin, false);
+        }
+      }
+      if (narrowestParentScopeOwner instanceof ErlangAndalsoExpression || narrowestParentScopeOwner instanceof ErlangOrelseExpression) {
+        ErlangExpression right = ((ErlangFakeBinaryExpression) narrowestParentScopeOwner).getRight();
+        if (right != null && PsiTreeUtil.isAncestor(right, current, false) && !PsiTreeUtil.isAncestor(right, myOrigin, false)) {
+          return true;
+        }
+        current = narrowestParentScopeOwner;
+        continue;
+      }
+      PsiElement clauseOwner = narrowestParentScopeOwner.getParent();
+      PsiElement branchScope = null;
+      if (narrowestParentScopeOwner instanceof ErlangCrClause
+          && (clauseOwner instanceof ErlangCaseExpression || clauseOwner instanceof ErlangReceiveExpression)
+          || narrowestParentScopeOwner instanceof ErlangIfClause && clauseOwner instanceof ErlangIfExpression) {
+        branchScope = narrowestParentScopeOwner;
+      }
+      else if (narrowestParentScopeOwner instanceof ErlangAfterClauseBody afterClause && clauseOwner instanceof ErlangReceiveExpression) {
+        ErlangClauseBody afterBody = afterClause.getClauseBody();
+        if (afterBody != null && PsiTreeUtil.isAncestor(afterBody, current, false)) {
+          branchScope = afterBody;
+        }
+        else {
+          current = clauseOwner;
+          continue;
+        }
+      }
+      if (branchScope != null) {
+        // inside a case, receive, or if, only the branch itself sees its bindings; outside it, they are exported only if bound in every branch
+        if (PsiTreeUtil.isAncestor(clauseOwner, myOrigin, false)) {
+          return !PsiTreeUtil.isAncestor(branchScope, myOrigin, false);
+        }
+        if (!isBoundInAllBranches(clauseOwner, myRequestedName) || !isSequentialBefore(clauseOwner, myOrigin)) return true;
+        current = clauseOwner;
+        continue;
+      }
+      return !PsiTreeUtil.isAncestor(narrowestParentScopeOwner, myOrigin, false);
+    }
+  }
+
+  private static boolean isSequentialBefore(@NotNull PsiElement bindingExpr, @NotNull PsiElement origin) {
+    PsiElement common = PsiTreeUtil.findCommonParent(bindingExpr, origin);
+    if (common instanceof ErlangClauseBody || common instanceof ErlangBeginEndBody
+        || common instanceof ErlangTryExpressionsClause || common instanceof ErlangMaybeMatchExprs
+        || common instanceof ErlangListComprehension) {
+      return true;
+    }
+    if (common instanceof ErlangAndalsoExpression || common instanceof ErlangOrelseExpression) {
+      ErlangFakeBinaryExpression expr = (ErlangFakeBinaryExpression) common;
+      return PsiTreeUtil.isAncestor(expr.getLeft(), bindingExpr, false) && PsiTreeUtil.isAncestor(expr.getRight(), origin, false);
+    }
+    if (common instanceof ErlangFakeBinaryExpression match && isEvaluatedMatch(match)) {
+      return PsiTreeUtil.isAncestor(match.getRight(), bindingExpr, false) && PsiTreeUtil.isAncestor(match.getLeft(), origin, false);
+    }
+    if (common instanceof ErlangCaseExpression caseExpr) {
+      return PsiTreeUtil.isAncestor(caseExpr.getExpression(), bindingExpr, false);
+    }
+    if (common instanceof ErlangTryExpression tryExpr) {
+      List<ErlangTryExpressionsClause> bodies = tryExpr.getTryExpressionsClauseList();
+      return !bodies.isEmpty() && PsiTreeUtil.isAncestor(bodies.getFirst(), bindingExpr, false)
+             && ContainerUtil.exists(tryExpr.getCrClauseList(), c -> PsiTreeUtil.isAncestor(c, origin, false));
+    }
+    return false;
+  }
+
+  private static boolean isBoundInAllBranches(@NotNull PsiElement clauseOwner, @NotNull String name) {
+    if (clauseOwner instanceof ErlangCaseExpression caseExpr) {
+      List<ErlangCrClause> clauses = caseExpr.getCrClauseList();
+      return !clauses.isEmpty() && ContainerUtil.and(clauses, c -> isBoundInCrClause(c, name));
+    }
+    if (clauseOwner instanceof ErlangReceiveExpression receiveExpr) {
+      List<ErlangCrClause> clauses = receiveExpr.getCrClauseList();
+      ErlangAfterClauseBody afterClause = receiveExpr.getAfterClauseBody();
+      return (!clauses.isEmpty() || afterClause != null)
+             && ContainerUtil.and(clauses, c -> isBoundInCrClause(c, name))
+             && (afterClause == null || bindsVariable(afterClause.getClauseBody(), name));
+    }
+    List<ErlangIfClause> clauses = ((ErlangIfExpression) clauseOwner).getIfClauseList();
+    return !clauses.isEmpty() && ContainerUtil.and(clauses, c -> bindsVariable(c.getClauseBody(), name));
+  }
+
+  private static boolean isBoundInCrClause(@NotNull ErlangCrClause clause, @NotNull String name) {
+    return bindsVariableInPattern(clause.getArgumentDefinition(), name) || bindsVariable(clause.getClauseBody(), name);
+  }
+
+  private static boolean bindsVariableInPattern(@Nullable PsiElement pattern, @NotNull String name) {
+    if (pattern == null) return false;
+    Deque<PsiElement> stack = new ArrayDeque<>();
+    stack.push(pattern);
+    while (!stack.isEmpty()) {
+      ProgressManager.checkCanceled();
+      PsiElement el = stack.pop();
+      if (el instanceof ErlangQVar) {
+        if (name.equals(el.getText()) && !isBinaryWidthExpression(el) && !inMapPatternKey(el)) return true;
+        continue;
+      }
+      for (PsiElement child = el.getFirstChild(); child != null; child = child.getNextSibling()) {
+        if (child instanceof ErlangCompositeElement) stack.push(child);
       }
     }
-    if (narrowestParentScopeOwner instanceof ErlangCrClause) {
-      // the variables bound in the clauses of a case or a receive are visible after it
-      PsiElement clauseOwner = narrowestParentScopeOwner.getParent() instanceof ErlangReceiveExpression receive
-                               ? receive : PsiTreeUtil.getParentOfType(psiElement, ErlangCaseExpression.class);
-      // inside the receive, the other clauses, the guards and the after part do not see the patterns of its clauses
-      boolean originInReceive = clauseOwner instanceof ErlangReceiveExpression && PsiTreeUtil.isAncestor(clauseOwner, myOrigin, false);
-      if (!originInReceive && Comparing.equal(
-        PsiTreeUtil.getParentOfType(clauseOwner, ErlangClauseBody.class),
-        PsiTreeUtil.getParentOfType(myOrigin, ErlangClauseBody.class))) return false;
+    return false;
+  }
+
+  private static boolean bindsVariable(@Nullable PsiElement root, @NotNull String name) {
+    if (root == null) return false;
+    Deque<PsiElement> stack = new ArrayDeque<>();
+    stack.push(root);
+    while (!stack.isEmpty()) {
+      ProgressManager.checkCanceled();
+      PsiElement el = stack.pop();
+      if (el instanceof ErlangFunExpression || el instanceof ErlangListComprehension
+          || el instanceof ErlangTryExpression || el instanceof ErlangMaybeExpression
+          || el instanceof ErlangCatchExpression) {
+        continue;
+      }
+      if (el instanceof ErlangCaseExpression caseExpr) {
+        if (caseExpr.getExpression() != null) stack.push(caseExpr.getExpression());
+        if (isBoundInAllBranches(caseExpr, name)) return true;
+        continue;
+      }
+      if (el instanceof ErlangReceiveExpression receiveExpr) {
+        ErlangAfterClauseBody afterClause = receiveExpr.getAfterClauseBody();
+        if (afterClause != null && afterClause.getExpression() != null) stack.push(afterClause.getExpression());
+        if (isBoundInAllBranches(receiveExpr, name)) return true;
+        continue;
+      }
+      if (el instanceof ErlangIfExpression ifExpr) {
+        if (isBoundInAllBranches(ifExpr, name)) return true;
+        continue;
+      }
+      if (el instanceof ErlangAndalsoExpression || el instanceof ErlangOrelseExpression) {
+        ErlangExpression left = ((ErlangFakeBinaryExpression) el).getLeft();
+        if (left != null) stack.push(left);
+        continue;
+      }
+      if (el instanceof ErlangFakeBinaryExpression match && isEvaluatedMatch(match)) {
+        if (bindsVariableInPattern(match.getLeft(), name)) return true;
+        if (match.getRight() != null) stack.push(match.getRight());
+        continue;
+      }
+      for (PsiElement child = el.getFirstChild(); child != null; child = child.getNextSibling()) {
+        if (child instanceof ErlangCompositeElement) stack.push(child);
+      }
     }
-    return narrowestParentScopeOwner != null && !PsiTreeUtil.isAncestor(narrowestParentScopeOwner, myOrigin, false);
+    return false;
   }
 
   // a qualifier of a comprehension sees neither the pattern of its own generator nor the later qualifiers

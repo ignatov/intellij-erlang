@@ -319,6 +319,13 @@ public class ErlangCompletionTest extends ErlangCompletionTestBase {
         bar(A)-> ?<caret>""", "foo", "buz");
   }
 
+  public void testCaseVariableCompletedInLaterCaseAndFun() { // issue 2318
+    doCheckResult("f(A) -> case A of Var -> ok end, fun() -> V<caret> end.",
+                  "f(A) -> case A of Var -> ok end, fun() -> Var end.");
+    doCheckResult("f(A) -> case A of Var -> ok end, case A of _ -> V<caret> end.",
+                  "f(A) -> case A of Var -> ok end, case A of _ -> Var end.");
+  }
+
   public void testTypesInRecords() {
     doTestInclude(
       """
