@@ -229,6 +229,8 @@ public class ErlangVarProcessor implements PsiScopeProcessor {
     while (true) {
       ErlangCompositeElement narrowestParentScopeOwner = PsiTreeUtil.getParentOfType(current,
                                                                                      ErlangCrClause.class,
+                                                                                     ErlangIfClause.class,
+                                                                                     ErlangAfterClauseBody.class,
                                                                                      ErlangTryClause.class,
                                                                                      ErlangFunClause.class,
                                                                                      ErlangFunctionClause.class,
@@ -243,19 +245,118 @@ public class ErlangVarProcessor implements PsiScopeProcessor {
           return !PsiTreeUtil.isAncestor(funExpression, myOrigin, false);
         }
       }
-      if (narrowestParentScopeOwner instanceof ErlangCrClause) {
-        PsiElement clauseOwner = narrowestParentScopeOwner.getParent();
-        if (clauseOwner instanceof ErlangCaseExpression || clauseOwner instanceof ErlangReceiveExpression) {
-          // inside the case or receive, only the clause itself sees its bindings; outside it, they are exported to its enclosing scope
-          if (PsiTreeUtil.isAncestor(clauseOwner, myOrigin, false)) {
-            return !PsiTreeUtil.isAncestor(narrowestParentScopeOwner, myOrigin, false);
-          }
+      PsiElement clauseOwner = narrowestParentScopeOwner.getParent();
+      PsiElement branchScope = null;
+      if (narrowestParentScopeOwner instanceof ErlangCrClause
+          && (clauseOwner instanceof ErlangCaseExpression || clauseOwner instanceof ErlangReceiveExpression)
+          || narrowestParentScopeOwner instanceof ErlangIfClause && clauseOwner instanceof ErlangIfExpression) {
+        branchScope = narrowestParentScopeOwner;
+      }
+      else if (narrowestParentScopeOwner instanceof ErlangAfterClauseBody afterClause && clauseOwner instanceof ErlangReceiveExpression) {
+        ErlangClauseBody afterBody = afterClause.getClauseBody();
+        if (afterBody != null && PsiTreeUtil.isAncestor(afterBody, current, false)) {
+          branchScope = afterBody;
+        }
+        else {
           current = clauseOwner;
           continue;
         }
       }
+      if (branchScope != null) {
+        // inside a case, receive, or if, only the branch itself sees its bindings; outside it, they are exported only if bound in every branch
+        if (PsiTreeUtil.isAncestor(clauseOwner, myOrigin, false)) {
+          return !PsiTreeUtil.isAncestor(branchScope, myOrigin, false);
+        }
+        if (!isBoundInAllBranches(clauseOwner, myRequestedName)) return true;
+        current = clauseOwner;
+        continue;
+      }
       return !PsiTreeUtil.isAncestor(narrowestParentScopeOwner, myOrigin, false);
     }
+  }
+
+  private static boolean isBoundInAllBranches(@NotNull PsiElement clauseOwner, @NotNull String name) {
+    if (clauseOwner instanceof ErlangCaseExpression caseExpr) {
+      List<ErlangCrClause> clauses = caseExpr.getCrClauseList();
+      return !clauses.isEmpty() && ContainerUtil.and(clauses, c -> isBoundInCrClause(c, name));
+    }
+    if (clauseOwner instanceof ErlangReceiveExpression receiveExpr) {
+      List<ErlangCrClause> clauses = receiveExpr.getCrClauseList();
+      ErlangAfterClauseBody afterClause = receiveExpr.getAfterClauseBody();
+      return (!clauses.isEmpty() || afterClause != null)
+             && ContainerUtil.and(clauses, c -> isBoundInCrClause(c, name))
+             && (afterClause == null || bindsVariable(afterClause.getClauseBody(), name));
+    }
+    if (clauseOwner instanceof ErlangIfExpression ifExpr) {
+      List<ErlangIfClause> clauses = ifExpr.getIfClauseList();
+      return !clauses.isEmpty() && ContainerUtil.and(clauses, c -> bindsVariable(c.getClauseBody(), name));
+    }
+    return false;
+  }
+
+  private static boolean isBoundInCrClause(@NotNull ErlangCrClause clause, @NotNull String name) {
+    return bindsVariableInPattern(clause.getArgumentDefinition(), name) || bindsVariable(clause.getClauseBody(), name);
+  }
+
+  private static boolean bindsVariableInPattern(@Nullable PsiElement pattern, @NotNull String name) {
+    if (pattern == null) return false;
+    Deque<PsiElement> stack = new ArrayDeque<>();
+    stack.push(pattern);
+    while (!stack.isEmpty()) {
+      ProgressManager.checkCanceled();
+      PsiElement el = stack.pop();
+      if (el instanceof ErlangQVar) {
+        if (name.equals(el.getText()) && !isBinaryWidthExpression(el) && !inMapPatternKey(el)) return true;
+        continue;
+      }
+      for (PsiElement child = el.getFirstChild(); child != null; child = child.getNextSibling()) {
+        if (child instanceof ErlangCompositeElement) stack.push(child);
+      }
+    }
+    return false;
+  }
+
+  private static boolean bindsVariable(@Nullable PsiElement root, @NotNull String name) {
+    if (root == null) return false;
+    Deque<PsiElement> stack = new ArrayDeque<>();
+    stack.push(root);
+    while (!stack.isEmpty()) {
+      ProgressManager.checkCanceled();
+      PsiElement el = stack.pop();
+      if (el instanceof ErlangFunExpression || el instanceof ErlangListComprehension
+          || el instanceof ErlangTryExpression || el instanceof ErlangMaybeExpression) {
+        continue;
+      }
+      if (el instanceof ErlangCaseExpression caseExpr) {
+        if (caseExpr.getExpression() != null) stack.push(caseExpr.getExpression());
+        if (isBoundInAllBranches(caseExpr, name)) return true;
+        continue;
+      }
+      if (el instanceof ErlangReceiveExpression receiveExpr) {
+        ErlangAfterClauseBody afterClause = receiveExpr.getAfterClauseBody();
+        if (afterClause != null && afterClause.getExpression() != null) stack.push(afterClause.getExpression());
+        if (isBoundInAllBranches(receiveExpr, name)) return true;
+        continue;
+      }
+      if (el instanceof ErlangIfExpression ifExpr) {
+        if (isBoundInAllBranches(ifExpr, name)) return true;
+        continue;
+      }
+      if (el instanceof ErlangAndalsoExpression || el instanceof ErlangOrelseExpression) {
+        ErlangExpression left = ((ErlangFakeBinaryExpression) el).getLeft();
+        if (left != null) stack.push(left);
+        continue;
+      }
+      if (el instanceof ErlangFakeBinaryExpression match && isEvaluatedMatch(match)) {
+        if (bindsVariableInPattern(match.getLeft(), name)) return true;
+        if (match.getRight() != null) stack.push(match.getRight());
+        continue;
+      }
+      for (PsiElement child = el.getFirstChild(); child != null; child = child.getNextSibling()) {
+        if (child instanceof ErlangCompositeElement) stack.push(child);
+      }
+    }
+    return false;
   }
 
   // a qualifier of a comprehension sees neither the pattern of its own generator nor the later qualifiers
