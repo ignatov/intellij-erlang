@@ -16,6 +16,8 @@
 
 package org.intellij.erlang.highlighting;
 
+import com.intellij.codeInsight.daemon.impl.HighlightInfo;
+import com.intellij.lang.annotation.HighlightSeverity;
 import com.intellij.psi.PsiElement;
 import com.intellij.psi.PsiFile;
 import com.intellij.psi.PsiReference;
@@ -890,6 +892,30 @@ public class ErlangHighlightingTest extends ErlangHighlightingTestBase {
                                        "foo() -> a.\nbar() -> ?LIST(foo()).\n");
     PsiElement resolved = myFixture.getFile().findReferenceAt(myFixture.getFile().getText().lastIndexOf("foo()")).resolve();
     assertInstanceOf(resolved, ErlangFunction.class);
+  }
+
+  // issue 2323: with -define(F, g), erlc rejects ?F(()) and ?MODULE:?F(()) with "syntax error before: ')'"
+  public void testEmptyParenthesesInConstantMacroCall() {
+    myFixture.configureByText("t.erl", """
+      -module(t).
+      -export([a/0, b/0, c/0, d/0]).
+      -define(F, g).
+      -define(CALL(A), g A).
+      g() -> ok.
+      g(Y) -> Y.
+      a() -> ?F(()).
+      b() -> ?MODULE:?F(()).
+      c() -> ?CALL(()).
+      d() -> ?MODULE:?CALL(()).
+      """);
+    setUpInspections(myFixture);
+    List<Integer> errorLines = new ArrayList<>();
+    for (HighlightInfo info : myFixture.doHighlighting(HighlightSeverity.ERROR)) {
+      int line = myFixture.getEditor().getDocument().getLineNumber(info.getStartOffset()) + 1;
+      if (!errorLines.contains(line)) errorLines.add(line);
+    }
+    errorLines.sort(null);
+    assertEquals(List.of(7, 8), errorLines);
   }
 
   private static String describe(PsiElement element) {
