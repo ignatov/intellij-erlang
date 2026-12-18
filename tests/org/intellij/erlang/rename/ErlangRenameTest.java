@@ -308,6 +308,11 @@ public class ErlangRenameTest extends ErlangLightPlatformCodeInsightFixtureTestC
   public void testCaseClauseBodyRematchTwice() { doTest("New"); }
   public void testCaseClauseNestedCasePattern() { doTest("New"); }
   public void testCaseClauseNestedCaseTwoClauses() { doTest("New"); }
+  public void testNestedCasePatternAfterOuterCase() { // issue 2321
+    myFixture.configureByText("a.erl", "-export([f/1]).\nf(A) -> case A of _ -> case A of X -> ok end end, <caret>X.\n");
+    myFixture.renameElementAtCaret("Y");
+    myFixture.checkResult("-export([f/1]).\nf(A) -> case A of _ -> case A of Y -> ok end end, Y.\n");
+  }
   public void testNamedFunShadowsFromCall()     { doTest("New"); }
   public void testNamedFunShadowsFromOuter()    { doTest("New"); }
   public void testNamedFunShadowsCaseHead()     { doTest("New"); }

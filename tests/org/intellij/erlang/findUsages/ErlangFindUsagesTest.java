@@ -52,6 +52,13 @@ public class ErlangFindUsagesTest extends ErlangLightPlatformCodeInsightFixtureT
     assertEquals(1, myFixture.findUsages(myFixture.getElementAtCaret()).size());
   }
 
+  public void testNestedCasePatternAfterOuterCase() { // issue 2321
+    myFixture.configureByText("a.erl", "-export([f/1]).\nf(A) -> case A of _ -> case A of <caret>X -> ok end end, X.\n");
+    var usages = myFixture.findUsages(myFixture.getElementAtCaret());
+    int trailingOffset = myFixture.getFile().getText().lastIndexOf("X.");
+    assertTrue("expected trailing X usage", usages.stream().anyMatch(u -> u.getNavigationOffset() == trailingOffset));
+  }
+
   public void testTryCatchClauseVariableInCase() { // issue 2300
     myFixture.configureByText("a.erl", """
       -export([f/1]).

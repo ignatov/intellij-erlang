@@ -1375,6 +1375,10 @@ public class ErlangPsiImplUtil {
     while (!queue.isEmpty()) {
       ErlangCompositeElement top = queue.remove();
       if (skipFunExpressions && top instanceof ErlangFunExpression) continue;
+      if (top instanceof ErlangCaseExpression caseExpr && processor instanceof ErlangVarProcessor) {
+        if (!processDeclarations(caseExpr, processor, state, null, top)) return false;
+        continue;
+      }
       if (!processor.execute(top, state)) return false;
       queue.addAll(PsiTreeUtil.getChildrenOfTypeAsList(top, ErlangCompositeElement.class));
     }

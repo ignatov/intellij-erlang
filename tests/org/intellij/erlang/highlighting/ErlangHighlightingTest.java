@@ -217,6 +217,7 @@ public class ErlangHighlightingTest extends ErlangHighlightingTestBase {
   public void testCaseClauseUseBeforeMatch() { doTest(); } // issue 1651
   public void testCaseClauseNestedCasePattern() { doTest(); } // issue 1651
   public void testNestedCasePatternAfterOuterCase() { doTest(); } // issue 2321
+  public void testNestedCaseScopeCases() { doTest(); } // issue 2321
   public void testCatchClassVarAssignment() { doTest(); } // issue 1648
   public void testTryCatchClauseScope() { doTest(); } // issue 2300
   public void testTryCatchClauseScopeCases() { doTest(); } // issue 2300

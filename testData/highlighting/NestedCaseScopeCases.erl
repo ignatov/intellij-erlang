@@ -1,0 +1,103 @@
+-export([nested_assign/1, deep_case/1, multi_clause_inner/1, multi_clause_outer/1,
+         case_in_receive/1, receive_in_case/1, case_in_begin/1,
+         used_in_later_case/1, used_in_later_fun/1, used_in_later_receive/1,
+         sibling_outer_case/1, sibling_outer_receive/1, after_outer_receive/1,
+         guard_outer_receive/1, fun_boundary/1, fun_in_case_boundary/1,
+         fun_assign_in_case_boundary/1, lc_boundary/1, try_of_boundary/1,
+         try_catch_boundary/1]).
+
+nested_assign(A) ->
+  case A of _ -> case A of _ -> X = 1 end end,
+  X.
+
+deep_case(A) ->
+  case A of _ -> case A of _ -> case A of X -> ok end end end,
+  X.
+
+multi_clause_inner(A) ->
+  case A of _ -> case A of {ok, X} -> ok; {error, X} -> ok end end,
+  X.
+
+multi_clause_outer(A) ->
+  case A of 1 -> case A of X -> ok end; 2 -> X = 2 end,
+  X.
+
+case_in_receive(A) ->
+  receive _ -> case A of X -> ok end end,
+  X.
+
+receive_in_case(A) ->
+  case A of _ -> receive X -> ok end end,
+  X.
+
+case_in_begin(A) ->
+  case A of _ -> begin case A of X -> ok end end end,
+  X.
+
+used_in_later_case(A) ->
+  case A of _ -> case A of X -> ok end end,
+  case A of _ -> X end.
+
+used_in_later_fun(A) ->
+  case A of _ -> case A of X -> ok end end,
+  fun() -> X end.
+
+used_in_later_receive(A) ->
+  case A of _ -> case A of X -> ok end end,
+  receive _ -> X end.
+
+sibling_outer_case(A) ->
+  case A of
+    1 -> case A of <warning descr="Unused variable 'X'">X</warning> -> ok end;
+    2 -> <error descr="Variable 'X' is unbound">X</error>
+  end.
+
+sibling_outer_receive(A) ->
+  receive
+    1 -> case A of <warning descr="Unused variable 'X'">X</warning> -> ok end;
+    2 -> <error descr="Variable 'X' is unbound">X</error>
+  end.
+
+after_outer_receive(A) ->
+  receive
+    1 -> case A of <warning descr="Unused variable 'X'">X</warning> -> ok end
+  after 0 ->
+    <error descr="Variable 'X' is unbound">X</error>
+  end.
+
+guard_outer_receive(A) ->
+  receive
+    _ -> case A of _ -> <warning descr="Unused variable 'X'">X</warning> = 1 end;
+    _ when <error descr="Variable 'X' is unbound">X</error> == 1 -> ok
+  end.
+
+fun_boundary(A) ->
+  fun() -> case A of <warning descr="Unused variable 'X'">X</warning> -> ok end end,
+  <error descr="Variable 'X' is unbound">X</error>.
+
+fun_in_case_boundary(A) ->
+  case A of _ -> fun() -> case A of <warning descr="Unused variable 'X'">X</warning> -> ok end end end,
+  <error descr="Variable 'X' is unbound">X</error>.
+
+fun_assign_in_case_boundary(A) ->
+  case A of _ -> fun() -> <warning descr="Unused variable 'X'">X</warning> = 1 end end,
+  <error descr="Variable 'X' is unbound">X</error>.
+
+lc_boundary(A) ->
+  [case A of X -> X end || _ <- [1]],
+  <error descr="Variable 'X' is unbound">X</error>.
+
+try_of_boundary(A) ->
+  try A of
+    _ -> case A of <warning descr="Unused variable 'X'">X</warning> -> ok end
+  catch
+    _:_ -> ok
+  end,
+  <error descr="Variable 'X' is unbound">X</error>.
+
+try_catch_boundary(A) ->
+  try A
+  catch
+    _:_ -> case A of <warning descr="Unused variable 'X'">X</warning> -> ok end
+  end,
+  <error descr="Variable 'X' is unbound">X</error>.
