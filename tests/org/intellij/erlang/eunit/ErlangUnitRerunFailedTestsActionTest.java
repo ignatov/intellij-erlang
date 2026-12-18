@@ -29,6 +29,8 @@ import com.intellij.execution.testframework.Filter;
 import com.intellij.execution.testframework.TestConsoleProperties;
 import com.intellij.execution.testframework.TestFrameworkRunningModel;
 import com.intellij.execution.testframework.sm.runner.SMTestProxy;
+import com.intellij.execution.testframework.ui.BaseTestsOutputConsoleView;
+import com.intellij.execution.ui.ConsoleView;
 import com.intellij.notification.Notification;
 import com.intellij.notification.Notifications;
 import com.intellij.openapi.ui.ComponentContainer;
@@ -229,6 +231,64 @@ public class ErlangUnitRerunFailedTestsActionTest extends BasePlatformTestCase {
     assertSame(getModule(), runningState.getModule());
     assertEquals("[{\"module 'q_tests'\", [fun q_tests:plain_test/0]}]",
                  runningState.getEntryPoint().getArgsList().get(0));
+  }
+
+  public void testRerunOfRerunKeepsModule() throws Exception {
+    configureFixtureModule();
+    Executor executor = DefaultRunExecutor.getRunExecutorInstance();
+    ErlangUnitRunConfiguration configuration = createModuleConfiguration();
+
+    ErlangUnitRerunFailedTestsAction firstAction = createAction();
+    SMTestProxy firstFailed = failedTest("plain_test", "q_tests:plain_test:-1");
+    firstFailed.setStarted();
+    firstFailed.setTestFailed("badmatch", null, false);
+    firstAction.setModel(createModel(configuration, suiteOf(firstFailed)));
+    ExecutionEnvironment firstEnv = createEnvironment(configuration);
+
+    ModuleRunProfile firstProfile = firstAction.getRunProfile(firstEnv);
+    assertNotNull(firstProfile);
+    ErlangUnitRunningState firstState =
+      assertInstanceOf(firstProfile.getState(executor, firstEnv), ErlangUnitRunningState.class);
+
+    ConsoleView consoleView = firstState.createConsoleView(executor);
+    Disposer.register(getTestRootDisposable(), consoleView);
+    ErlangUnitRunConfiguration rerunConfiguration = assertInstanceOf(
+      ((BaseTestsOutputConsoleView)consoleView).getProperties().getConfiguration(),
+      ErlangUnitRunConfiguration.class);
+
+    ErlangUnitRerunFailedTestsAction secondAction = createAction();
+    SMTestProxy secondFailed = failedTest("plain_test", "q_tests:plain_test:-1");
+    secondFailed.setStarted();
+    secondFailed.setTestFailed("badmatch", null, false);
+    secondAction.setModel(createModel(rerunConfiguration, suiteOf(secondFailed)));
+    ExecutionEnvironment secondEnv = createEnvironment(rerunConfiguration);
+
+    ModuleRunProfile secondProfile = secondAction.getRunProfile(secondEnv);
+    assertNotNull(secondProfile);
+    ErlangUnitRunningState secondState =
+      assertInstanceOf(secondProfile.getState(executor, secondEnv), ErlangUnitRunningState.class);
+    assertSameElements(secondProfile.getModules(), getModule());
+    assertSame(getModule(), secondState.getModule());
+    assertEquals("[{\"module 'q_tests'\", [fun q_tests:plain_test/0]}]",
+                 secondState.getEntryPoint().getArgsList().get(0));
+  }
+
+  public void testRunProfileWithoutModuleReturnsNullState() throws Exception {
+    configureFixtureModule();
+    ErlangUnitRunConfiguration configuration =
+      new ErlangUnitRunConfiguration(getProject(), "eunit", ErlangUnitRunConfigurationType.getInstance());
+    ErlangUnitRerunFailedTestsAction action = createAction();
+    SMTestProxy failed = failedTest("plain_test", "q_tests:plain_test:-1");
+    failed.setStarted();
+    failed.setTestFailed("badmatch", null, false);
+    action.setModel(createModel(configuration, suiteOf(failed)));
+    ExecutionEnvironment environment = createEnvironment(configuration);
+
+    ModuleRunProfile profile = action.getRunProfile(environment);
+
+    assertNotNull(profile);
+    assertEmpty(profile.getModules());
+    assertNull(profile.getState(DefaultRunExecutor.getRunExecutorInstance(), environment));
   }
 
   public void testFailedTestsOfOneFunctionRerunItOnce() {

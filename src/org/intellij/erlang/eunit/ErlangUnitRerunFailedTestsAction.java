@@ -80,12 +80,12 @@ public class ErlangUnitRerunFailedTestsAction extends AbstractRerunFailedTestsAc
         return ((ErlangUnitRunConfiguration)getPeer()).getModules();
       }
 
-      @NotNull
+      @Nullable
       @Override
       public RunProfileState getState(@NotNull Executor executor, @NotNull ExecutionEnvironment env) {
         ErlangUnitRunConfiguration runConfiguration = createRerunConfiguration((ErlangUnitRunConfiguration)getPeer(), testsToRerun);
 
-        return new ErlangUnitRunningState(env, getModules()[0], runConfiguration);
+        return runConfiguration.getState(executor, env);
       }
     };
   }
@@ -151,6 +151,7 @@ public class ErlangUnitRerunFailedTestsAction extends AbstractRerunFailedTestsAc
                                                              @NotNull Set<String> functionNames) {
     ErlangUnitRunConfiguration configuration =
       new ErlangUnitRunConfiguration(original.getProject(), "", ErlangUnitRunConfigurationType.getInstance());
+    configuration.setModule(original.getConfigurationModule().getModule());
     configuration.setEnvData(original.getEnvData());
     configuration.setWorkDirectory(original.getWorkDirectory());
     configuration.getConfigData().setKind(ErlangUnitRunConfiguration.ErlangUnitRunConfigurationKind.FUNCTION);
