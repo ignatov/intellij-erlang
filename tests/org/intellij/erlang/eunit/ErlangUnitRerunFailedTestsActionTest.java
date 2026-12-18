@@ -273,6 +273,24 @@ public class ErlangUnitRerunFailedTestsActionTest extends BasePlatformTestCase {
                  secondState.getEntryPoint().getArgsList().get(0));
   }
 
+  public void testRunProfileWithoutModuleReturnsNullState() throws Exception {
+    configureFixtureModule();
+    ErlangUnitRunConfiguration configuration =
+      new ErlangUnitRunConfiguration(getProject(), "eunit", ErlangUnitRunConfigurationType.getInstance());
+    ErlangUnitRerunFailedTestsAction action = createAction();
+    SMTestProxy failed = failedTest("plain_test", "q_tests:plain_test:-1");
+    failed.setStarted();
+    failed.setTestFailed("badmatch", null, false);
+    action.setModel(createModel(configuration, suiteOf(failed)));
+    ExecutionEnvironment environment = createEnvironment(configuration);
+
+    ModuleRunProfile profile = action.getRunProfile(environment);
+
+    assertNotNull(profile);
+    assertEmpty(profile.getModules());
+    assertNull(profile.getState(DefaultRunExecutor.getRunExecutorInstance(), environment));
+  }
+
   public void testFailedTestsOfOneFunctionRerunItOnce() {
     configureFixtureModule();
 
