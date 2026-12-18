@@ -1345,16 +1345,16 @@ public class ErlangPsiImplUtil {
   public static boolean processDeclarations(@NotNull ErlangCaseExpression o, @NotNull PsiScopeProcessor processor, @NotNull ResolveState state, PsiElement lastParent, @NotNull PsiElement place) {
     ErlangExpression head = o.getExpression();
     if (head != null && head != lastParent && !processDeclarationRecursive(head, processor, state, true)) return false;
+    // neither the case head nor a clause sees variables bound in any clause of the same case
+    if (lastParent != null) return true;
     List<ErlangCrClause> crClauseList = o.getCrClauseList();
     boolean result = true;
     for (ErlangCrClause c : crClauseList) {
-      // the earlier part of the clause that holds the place is already walked; the rest of it comes later than the place
-      if (c == lastParent) continue;
       ErlangClauseBody clauseBody = c.getClauseBody();
       boolean found = clauseBody != null && !processDeclarationRecursive(clauseBody, processor, state);
       // a case met as an earlier sibling also exports the variables bound in its clause patterns
       ErlangArgumentDefinition pattern = c.getArgumentDefinition();
-      if (!found && lastParent == null && pattern != null) found = !processDeclarationRecursive(pattern, processor, state);
+      if (!found && pattern != null) found = !processDeclarationRecursive(pattern, processor, state);
       result &= !found;
     }
     return result;
