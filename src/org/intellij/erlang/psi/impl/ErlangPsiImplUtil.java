@@ -1346,6 +1346,22 @@ public class ErlangPsiImplUtil {
     ErlangExpression head = o.getExpression();
     if (head != null && head != lastParent && !processDeclarationRecursive(head, processor, state, true)) return false;
     List<ErlangCrClause> crClauseList = o.getCrClauseList();
+    if (processor instanceof ErlangVarProcessor varProcessor) {
+      if (lastParent != null || crClauseList.isEmpty()) return true;
+      int mark = varProcessor.resultCount();
+      for (ErlangCrClause c : crClauseList) {
+        ErlangClauseBody clauseBody = c.getClauseBody();
+        boolean found = clauseBody != null && !processDeclarationRecursive(clauseBody, processor, state);
+        // a case met as an earlier sibling also exports the variables bound in its clause patterns
+        ErlangArgumentDefinition pattern = c.getArgumentDefinition();
+        if (!found && pattern != null) found = !processDeclarationRecursive(pattern, processor, state);
+        if (!found) {
+          varProcessor.truncateResults(mark);
+          return true;
+        }
+      }
+      return false;
+    }
     boolean result = true;
     for (ErlangCrClause c : crClauseList) {
       // the earlier part of the clause that holds the place is already walked; the rest of it comes later than the place
@@ -1358,6 +1374,49 @@ public class ErlangPsiImplUtil {
       result &= !found;
     }
     return result;
+  }
+
+  static boolean processReceiveDeclarations(@NotNull ErlangReceiveExpression o, @NotNull ErlangVarProcessor processor, @NotNull ResolveState state) {
+    ErlangAfterClauseBody afterClause = o.getAfterClauseBody();
+    ErlangExpression timeout = afterClause != null ? afterClause.getExpression() : null;
+    if (timeout != null && !processDeclarationRecursive(timeout, processor, state, true)) return false;
+    List<ErlangCrClause> crClauseList = o.getCrClauseList();
+    if (crClauseList.isEmpty() && afterClause == null) return true;
+    int mark = processor.resultCount();
+    for (ErlangCrClause c : crClauseList) {
+      ErlangClauseBody clauseBody = c.getClauseBody();
+      boolean found = clauseBody != null && !processDeclarationRecursive(clauseBody, processor, state);
+      ErlangArgumentDefinition pattern = c.getArgumentDefinition();
+      if (!found && pattern != null) found = !processDeclarationRecursive(pattern, processor, state);
+      if (!found) {
+        processor.truncateResults(mark);
+        return true;
+      }
+    }
+    if (afterClause != null) {
+      ErlangClauseBody afterBody = afterClause.getClauseBody();
+      boolean found = afterBody != null && !processDeclarationRecursive(afterBody, processor, state);
+      if (!found) {
+        processor.truncateResults(mark);
+        return true;
+      }
+    }
+    return false;
+  }
+
+  static boolean processIfDeclarations(@NotNull ErlangIfExpression o, @NotNull ErlangVarProcessor processor, @NotNull ResolveState state) {
+    List<ErlangIfClause> ifClauseList = o.getIfClauseList();
+    if (ifClauseList.isEmpty()) return true;
+    int mark = processor.resultCount();
+    for (ErlangIfClause c : ifClauseList) {
+      ErlangClauseBody clauseBody = c.getClauseBody();
+      boolean found = clauseBody != null && !processDeclarationRecursive(clauseBody, processor, state);
+      if (!found) {
+        processor.truncateResults(mark);
+        return true;
+      }
+    }
+    return false;
   }
 
   @SuppressWarnings("UnusedParameters")
@@ -1375,6 +1434,20 @@ public class ErlangPsiImplUtil {
     while (!queue.isEmpty()) {
       ErlangCompositeElement top = queue.remove();
       if (skipFunExpressions && top instanceof ErlangFunExpression) continue;
+      if (processor instanceof ErlangVarProcessor varProcessor) {
+        if (top instanceof ErlangCaseExpression caseExpr) {
+          if (!processDeclarations(caseExpr, processor, state, null, top)) return false;
+          continue;
+        }
+        if (top instanceof ErlangReceiveExpression receiveExpr) {
+          if (!processReceiveDeclarations(receiveExpr, varProcessor, state)) return false;
+          continue;
+        }
+        if (top instanceof ErlangIfExpression ifExpr) {
+          if (!processIfDeclarations(ifExpr, varProcessor, state)) return false;
+          continue;
+        }
+      }
       if (!processor.execute(top, state)) return false;
       queue.addAll(PsiTreeUtil.getChildrenOfTypeAsList(top, ErlangCompositeElement.class));
     }
