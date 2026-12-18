@@ -154,6 +154,15 @@ public class ErlangApplicationIndexTest extends ErlangLightPlatformCodeInsightFi
     });
   }
 
+  public void testAllApplicationDirectoriesHaveAppOnlyInModuleEbinOutputDirectory() throws Exception {
+    doWithOutputDirectory("lib/onlyebin/ebin", ebin -> {
+      createFile(ebin, "onlyebin.app");
+      GlobalSearchScope scope = GlobalSearchScope.allScope(getProject());
+      assertEquals(ebin.getParent(), ErlangApplicationIndex.getApplicationDirectoryByName("onlyebin", scope));
+      assertContainsElements(ErlangApplicationIndex.getAllApplicationDirectories(getProject(), scope), ebin.getParent());
+    });
+  }
+
   public void testApplicationDirectoriesContainingIndexedFile() {
     myFixture.addFileToProject("lib/foo/ebin/foo.app", "{application, foo, []}.");
     myFixture.addFileToProject("_build/default/lib/foo/ebin/foo.app", "{application, foo, []}.");
