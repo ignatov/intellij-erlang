@@ -214,6 +214,7 @@ public class ErlangHighlightingTest extends ErlangHighlightingTestBase {
   public void testUnboundInOwnBindingReceive() { doTest(); } // issue 1650
   public void testReceiveClauseScope() { doTest(); } // issue 1727
   public void testCaseClauseRematchTwice() { doTest(); } // issue 1651
+  public void testCaseHeadAndBodyRematch() { doTest(); } // issue 2320
   public void testCaseClauseUseBeforeMatch() { doTest(); } // issue 1651
   public void testCaseClauseNestedCasePattern() { doTest(); } // issue 1651
   public void testCatchClassVarAssignment() { doTest(); } // issue 1648
