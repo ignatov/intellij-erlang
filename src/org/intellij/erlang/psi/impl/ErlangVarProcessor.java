@@ -17,7 +17,6 @@
 package org.intellij.erlang.psi.impl;
 
 import com.intellij.openapi.progress.ProgressManager;
-import com.intellij.openapi.util.Comparing;
 import com.intellij.openapi.util.Key;
 import com.intellij.psi.PsiElement;
 import com.intellij.psi.PsiFile;
@@ -226,33 +225,37 @@ public class ErlangVarProcessor implements PsiScopeProcessor {
   }
 
   private boolean hasNarrowerParentScope(PsiElement psiElement) {
-    ErlangCompositeElement narrowestParentScopeOwner = PsiTreeUtil.getParentOfType(psiElement,
-                                                                                   ErlangCrClause.class,
-                                                                                   ErlangTryClause.class,
-                                                                                   ErlangFunClause.class,
-                                                                                   ErlangFunctionClause.class,
-                                                                                   ErlangListComprehension.class);
-    if (narrowestParentScopeOwner instanceof ErlangFunClause) {
-      ErlangArgumentDefinition funName = PsiTreeUtil.getParentOfType(psiElement, ErlangArgumentDefinition.class);
-      if (((ErlangFunClause) narrowestParentScopeOwner).getArgumentDefinition() == funName) {
-        // the name of a named fun is declared by its first clause only and is visible only inside that fun
-        if (funName == null) return false;
-        if (PsiTreeUtil.getPrevSiblingOfType(narrowestParentScopeOwner, ErlangFunClause.class) != null) return true;
-        ErlangFunExpression funExpression = PsiTreeUtil.getParentOfType(narrowestParentScopeOwner, ErlangFunExpression.class);
-        return !PsiTreeUtil.isAncestor(funExpression, myOrigin, false);
+    PsiElement current = psiElement;
+    while (true) {
+      ErlangCompositeElement narrowestParentScopeOwner = PsiTreeUtil.getParentOfType(current,
+                                                                                     ErlangCrClause.class,
+                                                                                     ErlangTryClause.class,
+                                                                                     ErlangFunClause.class,
+                                                                                     ErlangFunctionClause.class,
+                                                                                     ErlangListComprehension.class);
+      if (narrowestParentScopeOwner == null) return false;
+      if (narrowestParentScopeOwner instanceof ErlangFunClause funClause) {
+        ErlangArgumentDefinition funName = PsiTreeUtil.getParentOfType(psiElement, ErlangArgumentDefinition.class);
+        if (funName != null && funClause.getArgumentDefinition() == funName) {
+          // the name of a named fun is declared by its first clause only and is visible only inside that fun
+          if (PsiTreeUtil.getPrevSiblingOfType(funClause, ErlangFunClause.class) != null) return true;
+          ErlangFunExpression funExpression = PsiTreeUtil.getParentOfType(funClause, ErlangFunExpression.class);
+          return !PsiTreeUtil.isAncestor(funExpression, myOrigin, false);
+        }
       }
+      if (narrowestParentScopeOwner instanceof ErlangCrClause) {
+        PsiElement clauseOwner = narrowestParentScopeOwner.getParent();
+        if (clauseOwner instanceof ErlangCaseExpression || clauseOwner instanceof ErlangReceiveExpression) {
+          // inside the case or receive, only the clause itself sees its bindings; outside it, they are exported to its enclosing scope
+          if (PsiTreeUtil.isAncestor(clauseOwner, myOrigin, false)) {
+            return !PsiTreeUtil.isAncestor(narrowestParentScopeOwner, myOrigin, false);
+          }
+          current = clauseOwner;
+          continue;
+        }
+      }
+      return !PsiTreeUtil.isAncestor(narrowestParentScopeOwner, myOrigin, false);
     }
-    if (narrowestParentScopeOwner instanceof ErlangCrClause) {
-      // the variables bound in the clauses of a case or a receive are visible after it
-      PsiElement clauseOwner = narrowestParentScopeOwner.getParent() instanceof ErlangReceiveExpression receive
-                               ? receive : PsiTreeUtil.getParentOfType(psiElement, ErlangCaseExpression.class);
-      // inside the receive, the other clauses, the guards and the after part do not see the patterns of its clauses
-      boolean originInReceive = clauseOwner instanceof ErlangReceiveExpression && PsiTreeUtil.isAncestor(clauseOwner, myOrigin, false);
-      if (!originInReceive && Comparing.equal(
-        PsiTreeUtil.getParentOfType(clauseOwner, ErlangClauseBody.class),
-        PsiTreeUtil.getParentOfType(myOrigin, ErlangClauseBody.class))) return false;
-    }
-    return narrowestParentScopeOwner != null && !PsiTreeUtil.isAncestor(narrowestParentScopeOwner, myOrigin, false);
   }
 
   // a qualifier of a comprehension sees neither the pattern of its own generator nor the later qualifiers
