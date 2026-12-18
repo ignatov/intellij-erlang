@@ -224,8 +224,15 @@ public class ErlangVarProcessor implements PsiScopeProcessor {
   }
 
   private boolean hasNarrowerParentScope(PsiElement psiElement) {
+    boolean exportedFromClause = false;
     for (PsiElement scope = psiElement.getParent(); scope != null && !(scope instanceof PsiFile); scope = scope.getParent()) {
-      if (PsiTreeUtil.isAncestor(scope, myOrigin, false)) return false;
+      if (PsiTreeUtil.isAncestor(scope, myOrigin, false)) {
+        // bindings exported from a case/receive/if clause are visible in following statements, not in sibling elements of a tuple, list, or call
+        return exportedFromClause
+               && (scope instanceof ErlangTupleExpression
+                   || scope instanceof ErlangListExpression
+                   || scope instanceof ErlangArgumentList);
+      }
       if (scope instanceof ErlangFunClause funClause) {
         ErlangArgumentDefinition funName = PsiTreeUtil.getParentOfType(psiElement, ErlangArgumentDefinition.class);
         if (funName != null && funClause.getArgumentDefinition() == funName) {
@@ -242,6 +249,7 @@ public class ErlangVarProcessor implements PsiScopeProcessor {
         PsiElement clauseOwner = scope.getParent();
         if (clauseOwner instanceof ErlangCaseExpression || clauseOwner instanceof ErlangReceiveExpression) {
           if (PsiTreeUtil.isAncestor(clauseOwner, myOrigin, false)) return true;
+          exportedFromClause = true;
           continue;
         }
         return true;
@@ -249,6 +257,7 @@ public class ErlangVarProcessor implements PsiScopeProcessor {
       if (scope instanceof ErlangIfClause) {
         PsiElement clauseOwner = scope.getParent();
         if (clauseOwner instanceof ErlangIfExpression && PsiTreeUtil.isAncestor(clauseOwner, myOrigin, false)) return true;
+        exportedFromClause = true;
         continue;
       }
       if (scope instanceof ErlangTryExpressionsClause) {
@@ -262,9 +271,15 @@ public class ErlangVarProcessor implements PsiScopeProcessor {
         }
         return true;
       }
+      if ((scope instanceof ErlangAndalsoExpression || scope instanceof ErlangOrelseExpression)
+          && scope instanceof ErlangFakeBinaryExpression bin) {
+        PsiElement right = bin.getRight();
+        if (right != null && PsiTreeUtil.isAncestor(right, psiElement, false)) return true;
+      }
       if (scope instanceof ErlangTryClause
           || scope instanceof ErlangFunctionClause
-          || scope instanceof ErlangListComprehension) {
+          || scope instanceof ErlangListComprehension
+          || scope instanceof ErlangCatchExpression) {
         return true;
       }
     }
