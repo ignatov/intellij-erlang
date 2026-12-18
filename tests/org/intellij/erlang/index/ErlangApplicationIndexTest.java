@@ -163,6 +163,24 @@ public class ErlangApplicationIndexTest extends ErlangLightPlatformCodeInsightFi
     });
   }
 
+  public void testAllApplicationDirectoriesDeduplicatesAppFilesInModuleEbinOutputDirectory() throws Exception {
+    doWithOutputDirectory("lib/onlyebin_dup/ebin", ebin -> {
+      createFile(ebin, "onlyebin_dup.app");
+      createFile(ebin, "onlyebin_dup.app.src");
+      List<VirtualFile> dirs = ErlangApplicationIndex.getAllApplicationDirectories(getProject(), GlobalSearchScope.allScope(getProject()));
+      assertEquals(1, dirs.stream().filter(ebin.getParent()::equals).count());
+    });
+  }
+
+  public void testAllApplicationDirectoriesIgnoresNonApplicationFilesInModuleEbinOutputDirectory() throws Exception {
+    doWithOutputDirectory("lib/onlyebin_nonapp/ebin", ebin -> {
+      createFile(ebin, "onlyebin_nonapp.beam");
+      WriteAction.runAndWait(() -> ebin.createChildDirectory(this, "onlyebin_nonapp.app"));
+      List<VirtualFile> dirs = ErlangApplicationIndex.getAllApplicationDirectories(getProject(), GlobalSearchScope.allScope(getProject()));
+      assertDoesntContain(dirs, ebin.getParent());
+    });
+  }
+
   public void testApplicationDirectoriesContainingIndexedFile() {
     myFixture.addFileToProject("lib/foo/ebin/foo.app", "{application, foo, []}.");
     myFixture.addFileToProject("_build/default/lib/foo/ebin/foo.app", "{application, foo, []}.");
