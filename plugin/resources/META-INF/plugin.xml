@@ -39,13 +39,14 @@
     <change-notes>
         <![CDATA[
             <ul>
-              <li>Quick Documentation no longer drops angle-bracket text from function -spec attributes (<a href="https://github.com/ignatov/intellij-erlang/pull/2273">#2273</a>)</li>
-              <li>Importing a Rebar project without a rebar path no longer enables "Compile project with rebar" (<a href="https://github.com/ignatov/intellij-erlang/pull/2272">#2272</a>)</li>
-              <li>Rename now accepts macro names containing single quotes or backslashes and escapes them properly (<a href="https://github.com/ignatov/intellij-erlang/pull/2270">#2270</a>)</li>
-              <li>"Export function" now collapses newlines and tabs in multiline -export popup labels (<a href="https://github.com/ignatov/intellij-erlang/pull/2257">#2257</a>)</li>
-              <li>Report unbound variables in map pattern keys as unbound instead of unused (<a href="https://github.com/ignatov/intellij-erlang/pull/2254">#2254</a>)</li>
-              <li>The Export function quick fix now ignores malformed -export() attributes without a list (<a href="https://github.com/ignatov/intellij-erlang/pull/2258">#2258</a>)</li>
-              <li>Macros inside #{...} that do not expand to a map entry are now flagged as errors (<a href="https://github.com/ignatov/intellij-erlang/pull/2253">#2253</a>)</li>
+              <li>Pressing Enter after begin or maybe before a unary catch inside try no longer inserts end, (<a href="https://github.com/ignatov/intellij-erlang/issues/2303">#2303</a>)</li>
+              <li>Dialyzer-based inspections now find headers in sibling include directories and the application root (<a href="https://github.com/ignatov/intellij-erlang/issues/2290">#2290</a>)</li>
+              <li>Completion in -include_lib now offers applications that have only ebin/NAME.app and no .app.src (<a href="https://github.com/ignatov/intellij-erlang/pull/2331">#2331</a>)</li>
+              <li>Rerun Failed Tests in Erlang Eunit now works repeatedly when reruns continue to fail (<a href="https://github.com/ignatov/intellij-erlang/pull/2329">#2329</a>)</li>
+              <li>Variables in a case head now resolve to outer bindings instead of bindings inside the case clauses (<a href="https://github.com/ignatov/intellij-erlang/pull/2326">#2326</a>)</li>
+              <li>Failing Erlang application runs no longer leave an erl_crash.dump file in the working directory (<a href="https://github.com/ignatov/intellij-erlang/pull/2316">#2316</a>)</li>
+              <li>Large modules are now compiled after behaviours declared in headers that those behaviours include (<a href="https://github.com/ignatov/intellij-erlang/pull/2310">#2310</a>)</li>
+              <li>and 4 more changes: <a href="https://github.com/ignatov/intellij-erlang/releases/tag/v0.11.1322">full list</a></li>
             </ul>
         ]]>
     </change-notes>
