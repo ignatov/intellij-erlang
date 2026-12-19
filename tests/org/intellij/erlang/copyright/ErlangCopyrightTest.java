@@ -16,11 +16,14 @@
 
 package org.intellij.erlang.copyright;
 
+import com.intellij.copyright.CopyrightManager;
 import com.intellij.openapi.fileTypes.FileType;
 import com.intellij.openapi.fileTypes.LanguageFileType;
 import com.intellij.openapi.options.Configurable;
 import com.intellij.psi.PsiFile;
+import com.intellij.psi.util.PsiTreeUtil;
 import com.maddyhome.idea.copyright.CopyrightProfile;
+import com.maddyhome.idea.copyright.options.LanguageOptions;
 import com.maddyhome.idea.copyright.psi.UpdateCopyright;
 import com.maddyhome.idea.copyright.psi.UpdateCopyrightFactory;
 import com.maddyhome.idea.copyright.ui.FileTypeCopyrightConfigurableFactory;
@@ -68,6 +71,79 @@ public class ErlangCopyrightTest extends ErlangLightPlatformCodeInsightFixtureTe
     assertTrue(result, result.startsWith(shebang));
     assertTrue(result, result.contains(NOTICE));
     assertTrue(result, result.endsWith(body));
+    assertFalse(result, PsiTreeUtil.hasErrorElements(myFixture.getFile()));
+  }
+
+  public void testModuleWithShebangAndExistingCopyright() {
+    String shebang = "#!/usr/bin/env escript\n";
+    String body = "main(_) -> ok.\n";
+    String existing = shebang + "\n%% Copyright old notice\n\n" + body;
+
+    String updated = runUpdate("foo.erl", ErlangFileType.MODULE, existing, NOTICE);
+    assertTrue(updated, updated.startsWith(shebang));
+    assertTrue(updated, updated.contains(NOTICE));
+    assertFalse(updated, updated.contains("Copyright old notice"));
+    assertTrue(updated, updated.endsWith(body));
+    assertFalse(updated, PsiTreeUtil.hasErrorElements(myFixture.getFile()));
+
+    String secondRun = runUpdate("foo.erl", ErlangFileType.MODULE, updated, NOTICE);
+    assertTrue(secondRun, secondRun.startsWith(shebang));
+    assertTrue(secondRun, secondRun.contains(NOTICE));
+    assertTrue(secondRun, secondRun.endsWith(body));
+    assertFalse(secondRun, PsiTreeUtil.hasErrorElements(myFixture.getFile()));
+  }
+
+  public void testModuleWithShebangOnly() {
+    String shebang = "#!/usr/bin/env escript";
+
+    String noNewline = runUpdate("foo.erl", ErlangFileType.MODULE, shebang);
+    assertTrue(noNewline, noNewline.startsWith(shebang + "\n"));
+    assertTrue(noNewline, noNewline.contains(NOTICE));
+    assertFalse(noNewline, PsiTreeUtil.hasErrorElements(myFixture.getFile()));
+
+    String oneNewline = runUpdate("foo.erl", ErlangFileType.MODULE, shebang + "\n");
+    assertTrue(oneNewline, oneNewline.startsWith(shebang + "\n"));
+    assertTrue(oneNewline, oneNewline.contains(NOTICE));
+    assertFalse(oneNewline, PsiTreeUtil.hasErrorElements(myFixture.getFile()));
+
+    String twoNewlines = runUpdate("foo.erl", ErlangFileType.MODULE, shebang + "\n\n");
+    assertTrue(twoNewlines, twoNewlines.startsWith(shebang + "\n\n"));
+    assertTrue(twoNewlines, twoNewlines.contains(NOTICE));
+    assertFalse(twoNewlines, PsiTreeUtil.hasErrorElements(myFixture.getFile()));
+  }
+
+  public void testModuleWithShebangAndLeadingComments() {
+    String shebang = "#!/usr/bin/env escript\n";
+    String comment = "%% leading comment\n";
+    String body = "main(_) -> ok.\n";
+
+    String before = runUpdate("foo.erl", ErlangFileType.MODULE, shebang + comment + body);
+    assertTrue(before, before.startsWith(shebang));
+    assertTrue(before, before.contains(NOTICE));
+    assertTrue(before, before.contains(comment));
+    assertTrue(before, before.endsWith(body));
+    assertFalse(before, PsiTreeUtil.hasErrorElements(myFixture.getFile()));
+
+    LanguageOptions original = CopyrightManager.getInstance(getProject()).getOptions().getOptions(ErlangFileType.MODULE.getName());
+    LanguageOptions custom = new LanguageOptions();
+    custom.setFileTypeOverride(LanguageOptions.USE_TEXT);
+    custom.setRelativeBefore(false);
+    CopyrightManager.getInstance(getProject()).getOptions().setOptions(ErlangFileType.MODULE.getName(), custom);
+    try {
+      String afterWithBody = runUpdate("foo.erl", ErlangFileType.MODULE, shebang + comment + body);
+      assertTrue(afterWithBody, afterWithBody.startsWith(shebang + comment));
+      assertTrue(afterWithBody, afterWithBody.contains(NOTICE));
+      assertTrue(afterWithBody, afterWithBody.endsWith(body));
+      assertFalse(afterWithBody, PsiTreeUtil.hasErrorElements(myFixture.getFile()));
+
+      String afterCommentOnly = runUpdate("foo.erl", ErlangFileType.MODULE, shebang + comment);
+      assertTrue(afterCommentOnly, afterCommentOnly.startsWith(shebang + comment));
+      assertTrue(afterCommentOnly, afterCommentOnly.contains(NOTICE));
+      assertFalse(afterCommentOnly, PsiTreeUtil.hasErrorElements(myFixture.getFile()));
+    }
+    finally {
+      CopyrightManager.getInstance(getProject()).getOptions().setOptions(ErlangFileType.MODULE.getName(), original);
+    }
   }
 
   private void doUpdateTest(String fileName, FileType expectedType, String text) {
@@ -78,12 +154,16 @@ public class ErlangCopyrightTest extends ErlangLightPlatformCodeInsightFixtureTe
   }
 
   private String runUpdate(String fileName, FileType expectedType, String text) {
+    return runUpdate(fileName, expectedType, text, NOTICE);
+  }
+
+  private String runUpdate(String fileName, FileType expectedType, String text, String notice) {
     PsiFile file = myFixture.configureByText(fileName, text);
     assertSame(expectedType, file.getVirtualFile().getFileType());
     assertTrue(FileTypeUtil.isSupportedFile(file));
 
     CopyrightProfile profile = new CopyrightProfile("test");
-    profile.setNotice(NOTICE);
+    profile.setNotice(notice);
     UpdateCopyright update = UpdateCopyrightFactory.createUpdateCopyright(getProject(), getModule(), file, profile);
     assertNotNull("No copyright updater for " + fileName, update);
     update.prepare();
