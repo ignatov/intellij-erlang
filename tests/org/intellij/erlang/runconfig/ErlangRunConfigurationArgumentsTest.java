@@ -25,6 +25,8 @@ import com.intellij.execution.actions.RunConfigurationProducer;
 import com.intellij.openapi.actionSystem.CommonDataKeys;
 import com.intellij.openapi.actionSystem.PlatformCoreDataKeys;
 import com.intellij.execution.configurations.GeneralCommandLine;
+import com.intellij.execution.configurations.RuntimeConfigurationError;
+import com.intellij.execution.configurations.RuntimeConfigurationException;
 import com.intellij.openapi.util.JDOMUtil;
 import com.intellij.openapi.projectRoots.Sdk;
 import com.intellij.psi.PsiElement;
@@ -170,6 +172,46 @@ public class ErlangRunConfigurationArgumentsTest extends ErlangLightPlatformCode
     assertFalse(file.isContentsLoaded());
     configuration.checkConfiguration();
     assertFalse(file.isContentsLoaded());
+  }
+
+  public void testEntryPointInSdkModule() throws Exception {
+    ErlangApplicationConfiguration configuration =
+      new ErlangApplicationConfiguration(getProject(), "app", ErlangApplicationRunConfigurationType.getInstance());
+    configuration.setModule(getModule());
+    configuration.setModuleAndFunction("lists seq");
+    configuration.setParams("1 3");
+    configuration.checkConfiguration();
+  }
+
+  public void testProjectModuleShadowsSdkModule() throws Exception {
+    myFixture.addFileToProject("lists.erl", """
+      -module(lists).
+      -export([custom/0]).
+      custom() -> ok.
+      """);
+    ErlangApplicationConfiguration configuration =
+      new ErlangApplicationConfiguration(getProject(), "app", ErlangApplicationRunConfigurationType.getInstance());
+    configuration.setModule(getModule());
+    configuration.setModuleAndFunction("lists custom");
+    configuration.checkConfiguration();
+  }
+
+  public void testPrivateDependencyFunctionIsRejected() {
+    ErlangApplicationConfiguration configuration =
+      new ErlangApplicationConfiguration(getProject(), "app", ErlangApplicationRunConfigurationType.getInstance());
+    configuration.setModule(getModule());
+    configuration.setModuleAndFunction("lists seq_loop");
+    configuration.setParams("1 2 []");
+    try {
+      configuration.checkConfiguration();
+      fail("RuntimeConfigurationError expected");
+    }
+    catch (RuntimeConfigurationError e) {
+      assertEquals("Function 'seq_loop/3' is not exported from module 'lists'", e.getMessage());
+    }
+    catch (RuntimeConfigurationException e) {
+      fail("Expected RuntimeConfigurationError, got " + e.getClass().getSimpleName() + ": " + e.getMessage());
+    }
   }
 
   public void testConfigurationNameKeepsEscapes() {

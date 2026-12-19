@@ -22,12 +22,15 @@ import com.intellij.execution.configuration.EnvironmentVariablesData;
 import com.intellij.execution.configurations.GeneralCommandLine;
 import com.intellij.execution.configurations.RuntimeConfigurationError;
 import com.intellij.execution.configurations.RuntimeConfigurationException;
+import com.intellij.execution.configurations.RuntimeConfigurationWarning;
 import com.intellij.execution.runners.ExecutionEnvironment;
 import com.intellij.execution.runners.ExecutionEnvironmentBuilder;
 import com.intellij.openapi.module.ModuleManager;
 import com.intellij.openapi.options.ConfigurationException;
 import com.intellij.openapi.options.SettingsEditor;
 import com.intellij.openapi.projectRoots.Sdk;
+import com.intellij.openapi.roots.ModuleRootManager;
+import com.intellij.openapi.roots.ModuleRootModificationUtil;
 import com.intellij.openapi.util.Disposer;
 import com.intellij.openapi.util.JDOMUtil;
 import com.intellij.openapi.util.io.FileUtil;
@@ -43,6 +46,7 @@ import org.intellij.erlang.eunit.ErlangUnitRunningState;
 import org.intellij.erlang.eunit.ui.ErlangUnitRunConfigurationEditorForm;
 import org.intellij.erlang.sdk.ErlangSdkRelease;
 import org.intellij.erlang.sdk.ErlangSdkType;
+import org.intellij.erlang.sdk.ErlangSystemUtil;
 import org.intellij.erlang.utils.ErlangLightPlatformCodeInsightFixtureTestCase;
 import org.jdom.Element;
 import org.jetbrains.annotations.NotNull;
@@ -261,6 +265,28 @@ public class ErlangRunConfigurationEnvironmentTest extends ErlangLightPlatformCo
     configuration.checkConfiguration();
     configuration.setWorkDirectory("");
     configuration.checkConfiguration();
+  }
+
+  public void testMissingModuleSdkProducesWarningInIdea() {
+    assertFalse(ErlangSystemUtil.isSmallIde());
+    Sdk originalSdk = ModuleRootManager.getInstance(getModule()).getSdk();
+    assertNotNull(originalSdk);
+    ModuleRootModificationUtil.setModuleSdk(getModule(), null);
+    try {
+      ErlangApplicationConfiguration configuration = createApplicationConfiguration();
+      configuration.setModule(getModule());
+      configuration.checkConfiguration();
+      fail("RuntimeConfigurationWarning expected");
+    }
+    catch (RuntimeConfigurationWarning e) {
+      assertEquals("No JDK specified for module '" + getModule().getName() + "'", e.getMessage());
+    }
+    catch (RuntimeConfigurationException e) {
+      fail("Expected RuntimeConfigurationWarning, got " + e.getClass().getSimpleName() + ": " + e.getMessage());
+    }
+    finally {
+      ModuleRootModificationUtil.setModuleSdk(getModule(), originalSdk);
+    }
   }
 
   public void testCheckSettingsBeforeRunFindsModulesWithNifs() {
