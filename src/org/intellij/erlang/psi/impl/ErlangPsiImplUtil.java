@@ -626,11 +626,45 @@ public class ErlangPsiImplUtil {
     for (ErlangArgumentList arguments = PsiTreeUtil.getParentOfType(psiElement, ErlangArgumentList.class);
          arguments != null;
          arguments = PsiTreeUtil.getParentOfType(arguments, ErlangArgumentList.class)) {
-      PsiElement callee = PsiTreeUtil.skipWhitespacesAndCommentsBackward(arguments);
-      ErlangMacros macros = callee instanceof ErlangQAtom ? ((ErlangQAtom) callee).getMacros() : ObjectUtils.tryCast(callee, ErlangMacros.class);
-      if (macros != null && !isMacroWithoutParameters(macros)) return true;
+      if (isParameterizedMacroCall(arguments)) return true;
     }
     return false;
+  }
+
+  static boolean isCallArgumentList(@NotNull ErlangArgumentList arguments) {
+    PsiElement parent = arguments.getParent();
+    return (parent instanceof ErlangFunctionCallExpression
+            || parent instanceof ErlangGenericFunctionCallExpression
+            || parent instanceof ErlangAnonymousCallExpression)
+           && !isParameterizedMacroCall(arguments);
+  }
+
+  static boolean isParallelCallBinding(@NotNull PsiElement place, @NotNull PsiElement callContainer) {
+    if (!(place instanceof ErlangQVar qVar)) return false;
+    if (isBinaryWidthExpression(qVar) || inMapPatternKey(qVar)) return false;
+    boolean binding = false;
+    for (PsiElement child = qVar, parent = qVar.getParent();
+         parent != null && child != callContainer;
+         child = parent, parent = parent.getParent()) {
+      if (parent instanceof ErlangFunExpression || parent instanceof ErlangListComprehension || parent instanceof ErlangTryClauses) {
+        return false;
+      }
+      if (parent instanceof ErlangArgumentDefinition) {
+        binding = true;
+      }
+      else if (parent instanceof ErlangFakeBinaryExpression match
+               && (match instanceof ErlangAssignmentExpression || match instanceof ErlangMaybeMatchExpression)
+               && match.getLeft() == child) {
+        binding = true;
+      }
+    }
+    return binding;
+  }
+
+  private static boolean isParameterizedMacroCall(@NotNull ErlangArgumentList arguments) {
+    PsiElement callee = PsiTreeUtil.skipWhitespacesAndCommentsBackward(arguments);
+    ErlangMacros macros = callee instanceof ErlangQAtom ? ((ErlangQAtom) callee).getMacros() : ObjectUtils.tryCast(callee, ErlangMacros.class);
+    return macros != null && !isMacroWithoutParameters(macros);
   }
 
   private static boolean isMacroWithoutParameters(@NotNull ErlangMacros macros) {
