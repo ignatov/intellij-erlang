@@ -152,6 +152,15 @@ public class ErlangBuildInSingleModuleTest extends ErlangCompilationTestBase {
     doTestRebuildInSingleModule(headerFile, sourceFileWithDependency);
   }
 
+  public void testRebuildWithIncludeOutsideRoots() throws Exception {
+    VirtualFile[] contentRoots = ModuleRootManager.getInstance(myModule).getContentRoots();
+    assertSize(1, contentRoots);
+    VirtualFile includeDir = WriteAction.computeAndWait(() -> contentRoots[0].createChildDirectory(this, "hdr"));
+    VirtualFile headerFile = addFileToDirectory(includeDir, "header.hrl", "");
+    VirtualFile sourceFileWithDependency = addSourceFile(myModule, "module1.erl", ErlangModuleTextGenerator.module("module1").include("../hdr/header.hrl").build());
+    doTestRebuildInSingleModule(headerFile, sourceFileWithDependency);
+  }
+
   // #1410: a file above the code assistance size limit gets no Erlang PSI, so its includes can't be read.
   public void testRebuildLargeModuleWithInclude() throws Exception {
     VirtualFile headerFile = addSourceFile(myModule, "header.hrl", "");
