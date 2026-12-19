@@ -379,6 +379,12 @@ public class ErlangRenameTest extends ErlangLightPlatformCodeInsightFixtureTestC
     myFixture.checkResult("-export([f/0]).\nf() -> receive {a, Zz} -> ok; {b, Zz} -> Zz end, Zz.\n");
   }
 
+  public void testReceiveClauseVariableIsolated() { // issue 2337
+    myFixture.configureByText("a.erl", "-export([r/0]).\nr() -> receive {a, <caret>V} -> V; {b, V} -> V + 1 end.\n");
+    myFixture.renameElementAtCaret("W");
+    myFixture.checkResult("-export([r/0]).\nr() -> receive {a, W} -> W; {b, V} -> V + 1 end.\n");
+  }
+
   public void testCaseHeadAndBodyRematchRename() { // issue 2320
     myFixture.configureByText("a.erl", "-export([i/2]).\ni(<caret>X, F) -> case X = F() of _ -> X = 1 end.\n");
     myFixture.renameElementAtCaret("Y");
