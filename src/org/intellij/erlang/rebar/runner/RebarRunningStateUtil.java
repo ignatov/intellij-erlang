@@ -40,7 +40,7 @@ import com.intellij.util.concurrency.ThreadingAssertions;
 import com.intellij.util.concurrency.annotations.RequiresBackgroundThread;
 import com.intellij.util.execution.ParametersListUtil;
 import org.intellij.erlang.jps.model.JpsErlangSdkType;
-import org.intellij.erlang.jps.rebar.RebarBuilder;
+import org.intellij.erlang.jps.rebar.RebarScriptUtil;
 import org.intellij.erlang.rebar.settings.RebarSettings;
 import org.intellij.erlang.sdk.ErlangSdkType;
 import org.intellij.erlang.utils.ErlangExternalToolsConfigureAction;
@@ -88,7 +88,7 @@ public class RebarRunningStateUtil {
       // A script that runs erl, such as the one of `rebar3 local install`, runs the erl of the SDK. Without the system
       // environment it still gets the IDE's PATH, unless the user set one: its `#!/usr/bin/env sh` looks sh up on PATH.
       String path = ObjectUtils.coalesce(commandLine.getEffectiveEnvironment().get("PATH"), EnvironmentUtil.getValue("PATH"));
-      commandLine.withEnvironment("PATH", RebarBuilder.getPathWithSdkFirst(sdkPath, path));
+      commandLine.withEnvironment("PATH", RebarScriptUtil.getPathWithSdkFirst(sdkPath, path));
     }
 
     return commandLine;
@@ -149,7 +149,7 @@ public class RebarRunningStateUtil {
                                                                     @Nullable String sdkPath,
                                                                     @NotNull String rebarPath) {
     ThrowableComputable<Pair<String, Boolean>, RuntimeException> find = () -> {
-      boolean escript = RebarBuilder.isEscript(rebarPath);
+      boolean escript = RebarScriptUtil.isEscript(rebarPath);
       String escriptPath = sdkPath != null ?
                            JpsErlangSdkType.getScriptInterpreterExecutable(sdkPath).getAbsolutePath() :
                            findEscriptExecutable();

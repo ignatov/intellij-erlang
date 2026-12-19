@@ -34,7 +34,7 @@ import com.intellij.util.EnvironmentUtil;
 import com.intellij.util.download.DownloadableFileDescription;
 import com.intellij.util.download.DownloadableFileService;
 import com.intellij.util.download.FileDownloader;
-import org.intellij.erlang.jps.rebar.RebarBuilder;
+import org.intellij.erlang.jps.rebar.RebarScriptUtil;
 import org.intellij.erlang.rebar.runner.RebarRunningStateUtil;
 import org.intellij.erlang.sdk.ErlangSdkType;
 import org.intellij.erlang.utils.ErlangUiUtil;
@@ -137,9 +137,9 @@ public class RebarConfigurationForm {
         String sdkPath = project != null ?
                          ReadAction.computeBlocking(() -> project.isDisposed() ? null : ErlangSdkType.getSdkPath(project)) : null;
         Map<String, String> environment = Collections.emptyMap();
-        if (sdkPath != null && !RebarBuilder.isEscript(absoluteRebarPath)) {
+        if (sdkPath != null && !RebarScriptUtil.isEscript(absoluteRebarPath)) {
           // As in the run configurations, a script that runs erl, such as the one of `rebar3 local install`, runs the SDK's.
-          environment = Map.of("PATH", RebarBuilder.getPathWithSdkFirst(sdkPath, EnvironmentUtil.getValue("PATH")));
+          environment = Map.of("PATH", RebarScriptUtil.getPathWithSdkFirst(sdkPath, EnvironmentUtil.getValue("PATH")));
         }
         // The check runs in the temp directory, so a path relative to the IDE's directory must be made absolute.
         ExtProcessUtil.ExtProcessOutput rebar =

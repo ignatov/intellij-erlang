@@ -36,13 +36,8 @@ import org.jetbrains.jps.model.library.sdk.JpsSdk;
 import org.jetbrains.jps.model.module.JpsModule;
 import org.jetbrains.jps.util.JpsPathUtil;
 
-import java.io.BufferedReader;
 import java.io.File;
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.InvalidPathException;
-import java.nio.file.Paths;
 import java.util.*;
 
 public class RebarBuilder extends TargetBuilder<ErlangSourceRootDescriptor, ErlangTarget> {
@@ -50,7 +45,6 @@ public class RebarBuilder extends TargetBuilder<ErlangSourceRootDescriptor, Erla
   public static final String REBAR_CONFIG_FILE_NAME = "rebar.config";
   private static final String ERL_COMPILER_OPTIONS = "ERL_COMPILER_OPTIONS";
   private static final String TESTS_REBAR_PATH_PROPERTY = "rebar.path";
-  private static final List<String> REBAR_WRAPPER_EXTENSIONS = Arrays.asList(".cmd", ".bat", ".exe", ".ps1");
 
   public RebarBuilder() {
     super(Collections.singleton(ErlangTargetType.INSTANCE));
@@ -115,11 +109,11 @@ public class RebarBuilder extends TargetBuilder<ErlangSourceRootDescriptor, Erla
                                @NotNull CompileContext context) throws ProjectBuildException {
     List<String> command = new ArrayList<>();
     Map<String, String> environment = new HashMap<>();
-    if (isEscript(rebarPath)) {
+    if (RebarScriptUtil.isEscript(rebarPath)) {
       command.add(JpsErlangSdkType.getScriptInterpreterExecutable(sdkHome).getAbsolutePath());
     }
     else {
-      environment.put("PATH", getPathWithSdkFirst(sdkHome, System.getenv("PATH")));
+      environment.put("PATH", RebarScriptUtil.getPathWithSdkFirst(sdkHome, System.getenv("PATH")));
     }
     command.add(rebarPath);
     command.add("compile");
@@ -153,47 +147,6 @@ public class RebarBuilder extends TargetBuilder<ErlangSourceRootDescriptor, Erla
   private static String getRebarExecutablePath(@Nullable JpsProject project) {
     JpsRebarConfigurationExtension rebarConfigurationExtension = JpsRebarConfigurationExtension.getExtension(project);
     String rebarPath = rebarConfigurationExtension != null ? rebarConfigurationExtension.getRebarPath() : null;
-    return StringUtil.isEmptyOrSpaces(rebarPath) ? null : getRebarEscriptPath(rebarPath);
-  }
-
-  /**
-   * The rebar escript to run with escript for the rebar path of the settings. A wrapper such as rebar3.cmd, which the
-   * rebar3 docs tell Windows users to create next to the escript, is not an escript, so the escript next to it (the path
-   * without the extension) is used instead. Any other path, and a wrapper without such an escript, is returned as is.
-   */
-  @NotNull
-  public static String getRebarEscriptPath(@NotNull String rebarPath) {
-    String lowerCasePath = rebarPath.toLowerCase(Locale.ROOT);
-    for (String extension : REBAR_WRAPPER_EXTENSIONS) {
-      if (lowerCasePath.endsWith(extension)) {
-        File escript = new File(rebarPath.substring(0, rebarPath.length() - extension.length()));
-        return escript.isFile() ? escript.getPath() : rebarPath;
-      }
-    }
-    return rebarPath;
-  }
-
-  /**
-   * Whether the rebar path is run with the escript of the Erlang SDK. A script for another interpreter, whose first line
-   * is a shebang that does not name escript, such as the sh script that `rebar3 local install` writes, is run directly
-   * instead, with {@link #getPathWithSdkFirst} as PATH, so that the erl it runs is the SDK's.
-   */
-  public static boolean isEscript(@NotNull String rebarPath) {
-    try (BufferedReader reader = Files.newBufferedReader(Paths.get(rebarPath), StandardCharsets.ISO_8859_1)) {
-      String firstLine = reader.readLine();
-      return firstLine == null || !firstLine.startsWith("#!") || firstLine.contains("escript");
-    }
-    catch (IOException | InvalidPathException e) {
-      return true;
-    }
-  }
-
-  /**
-   * The PATH with the bin directory of the Erlang SDK first.
-   */
-  @NotNull
-  public static String getPathWithSdkFirst(@NotNull String sdkHome, @Nullable String path) {
-    String sdkBin = JpsErlangSdkType.getByteCodeInterpreterExecutable(sdkHome).getParent();
-    return StringUtil.isEmpty(path) ? sdkBin : sdkBin + File.pathSeparator + path;
+    return StringUtil.isEmptyOrSpaces(rebarPath) ? null : RebarScriptUtil.getRebarEscriptPath(rebarPath);
   }
 }
