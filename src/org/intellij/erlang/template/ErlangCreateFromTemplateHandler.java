@@ -20,9 +20,13 @@ import com.intellij.ide.fileTemplates.DefaultCreateFromTemplateHandler;
 import com.intellij.ide.fileTemplates.FileTemplate;
 import com.intellij.openapi.project.Project;
 import com.intellij.openapi.util.text.StringUtil;
+import com.intellij.psi.PsiDirectory;
+import com.intellij.psi.PsiElement;
+import com.intellij.util.IncorrectOperationException;
 import com.intellij.util.ObjectUtils;
 import org.intellij.erlang.ErlangFileType;
 import org.intellij.erlang.psi.impl.ErlangPsiImplUtil;
+import org.jetbrains.annotations.NotNull;
 
 import java.util.Map;
 
@@ -35,6 +39,20 @@ public class ErlangCreateFromTemplateHandler extends DefaultCreateFromTemplateHa
       template.isTemplateOfType(ErlangFileType.HEADER) ||
       template.isTemplateOfType(ErlangFileType.TERMS) ||
       template.isTemplateOfType(ErlangFileType.APP);
+  }
+
+  @Override
+  public @NotNull PsiElement createFromTemplate(@NotNull Project project,
+                                                @NotNull PsiDirectory directory,
+                                                String fileName,
+                                                @NotNull FileTemplate template,
+                                                @NotNull String templateText,
+                                                @NotNull Map<String, Object> props) throws IncorrectOperationException {
+    Object nameAtom = props.get(NAME_ATOM);
+    if (nameAtom instanceof String) {
+      templateText = mergeQuotedAtomSuffixes(templateText, (String) nameAtom);
+    }
+    return super.createFromTemplate(project, directory, fileName, template, templateText, props);
   }
 
   @Override
@@ -61,5 +79,41 @@ public class ErlangCreateFromTemplateHandler extends DefaultCreateFromTemplateHa
 
   private static String toAtom(String name) {
     return ObjectUtils.notNull(ErlangPsiImplUtil.toAtomName(name), name);
+  }
+
+  private static @NotNull String mergeQuotedAtomSuffixes(@NotNull String text, @NotNull String nameAtom) {
+    int atomLen = nameAtom.length();
+    if (atomLen < 2 || nameAtom.charAt(0) != '\'' || nameAtom.charAt(atomLen - 1) != '\'') {
+      return text;
+    }
+    int pos = 0;
+    int idx = text.indexOf(nameAtom, pos);
+    if (idx < 0) return text;
+
+    StringBuilder result = null;
+    while (idx >= 0) {
+      int after = idx + atomLen;
+      int suffixEnd = after;
+      while (suffixEnd < text.length() && isAtomPart(text.charAt(suffixEnd))) {
+        suffixEnd++;
+      }
+      if (suffixEnd > after) {
+        if (result == null) {
+          result = new StringBuilder(text.length());
+        }
+        result.append(text, pos, after - 1);
+        result.append(text, after, suffixEnd);
+        result.append('\'');
+        pos = suffixEnd;
+      }
+      idx = text.indexOf(nameAtom, suffixEnd);
+    }
+    if (result == null) return text;
+    result.append(text, pos, text.length());
+    return result.toString();
+  }
+
+  private static boolean isAtomPart(char c) {
+    return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '@';
   }
 }
