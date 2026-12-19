@@ -19,15 +19,21 @@ package org.intellij.erlang.console;
 import com.intellij.execution.ExecutionException;
 import com.intellij.execution.configurations.GeneralCommandLine;
 import com.intellij.openapi.projectRoots.Sdk;
+import com.intellij.openapi.util.SystemInfo;
 import com.intellij.testFramework.LightProjectDescriptor;
 import com.intellij.testFramework.fixtures.DefaultLightProjectDescriptor;
 import org.intellij.erlang.sdk.ErlangSdkRelease;
 import org.intellij.erlang.sdk.ErlangSdkType;
 import org.intellij.erlang.utils.ErlangLightPlatformCodeInsightFixtureTestCase;
+import org.junit.Assume;
 
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 
 public class ErlangConsoleCommandLineStateTest extends ErlangLightPlatformCodeInsightFixtureTestCase {
   @Override
@@ -89,6 +95,64 @@ public class ErlangConsoleCommandLineStateTest extends ErlangLightPlatformCodeIn
     GeneralCommandLine commandLine = commandLineWithParentEnvironment(Map.of("LANG", "C", "LC_CTYPE", "sv_SE.utf8"));
     ErlangConsoleCommandLineState.setUtf8Locale(commandLine);
     assertEquals(Map.of("LANG", "C", "LC_CTYPE", "sv_SE.utf8"), commandLine.getEnvironment());
+  }
+
+  public void testNonUtf8LocaleUsesInstalledUtf8LocaleOnLinux() throws IOException, InterruptedException {
+    Assume.assumeTrue("Linux locale check", SystemInfo.isLinux);
+    Locale uninstalled = findUninstalledJvmLocale();
+    Assume.assumeNotNull("No uninstalled JVM locale found on this system", uninstalled);
+
+    Locale previous = Locale.getDefault();
+    try {
+      Locale.setDefault(uninstalled);
+      GeneralCommandLine commandLine = commandLineWithParentEnvironment(Map.of("LANG", "C"));
+      ErlangConsoleCommandLineState.setUtf8Locale(commandLine);
+
+      String lcCtype = commandLine.getEnvironment().get("LC_CTYPE");
+      String charmap = runLocaleCharmap(commandLine.getEffectiveEnvironment());
+      assertEquals("LC_CTYPE=" + lcCtype + " is not an installed UTF-8 locale", "UTF-8", charmap);
+    }
+    finally {
+      Locale.setDefault(previous);
+    }
+  }
+
+  private static Locale findUninstalledJvmLocale() throws IOException, InterruptedException {
+    Process process = new ProcessBuilder("locale", "-a").start();
+    String output = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+    assertEquals(0, process.waitFor());
+    Set<String> installed = new HashSet<>();
+    for (String line : output.split("\\R")) {
+      String trimmed = line.trim();
+      int dot = trimmed.indexOf('.');
+      if (dot >= 0) trimmed = trimmed.substring(0, dot);
+      int at = trimmed.indexOf('@');
+      if (at >= 0) trimmed = trimmed.substring(0, at);
+      if (!trimmed.isEmpty()) installed.add(trimmed);
+    }
+    for (Locale locale : Locale.getAvailableLocales()) {
+      String language = locale.getLanguage();
+      String country = locale.getCountry();
+      if (!language.isEmpty() && !country.isEmpty()) {
+        String name = language + "_" + country;
+        if (locale.toString().equals(name) && !installed.contains(name)) {
+          return locale;
+        }
+      }
+    }
+    return null;
+  }
+
+  private static String runLocaleCharmap(Map<String, String> environment) throws IOException, InterruptedException {
+    ProcessBuilder pb = new ProcessBuilder("locale", "charmap");
+    pb.environment().clear();
+    String path = System.getenv("PATH");
+    if (path != null) pb.environment().put("PATH", path);
+    pb.environment().putAll(environment);
+    Process process = pb.start();
+    String output = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8).trim();
+    assertEquals(0, process.waitFor());
+    return output;
   }
 
   private static GeneralCommandLine commandLineWithParentEnvironment(Map<String, String> environment) {
