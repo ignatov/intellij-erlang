@@ -112,6 +112,24 @@ public class ErlangCopyrightTest extends ErlangLightPlatformCodeInsightFixtureTe
     assertFalse(twoNewlines, PsiTreeUtil.hasErrorElements(myFixture.getFile()));
   }
 
+  public void testModuleWithShebangOnlyAddBlankBefore() {
+    String shebang = "#!/usr/bin/env escript";
+    LanguageOptions original = CopyrightManager.getInstance(getProject()).getOptions().getOptions(ErlangFileType.MODULE.getName());
+    LanguageOptions custom = new LanguageOptions();
+    custom.setFileTypeOverride(LanguageOptions.USE_TEXT);
+    custom.setAddBlankBefore(true);
+    CopyrightManager.getInstance(getProject()).getOptions().setOptions(ErlangFileType.MODULE.getName(), custom);
+    try {
+      String result = runUpdate("foo.erl", ErlangFileType.MODULE, shebang + "\n");
+      assertTrue(result, result.startsWith(shebang + "\n\n\n%%"));
+      assertTrue(result, result.contains(NOTICE));
+      assertFalse(result, PsiTreeUtil.hasErrorElements(myFixture.getFile()));
+    }
+    finally {
+      CopyrightManager.getInstance(getProject()).getOptions().setOptions(ErlangFileType.MODULE.getName(), original);
+    }
+  }
+
   public void testModuleWithShebangAndLeadingComments() {
     String shebang = "#!/usr/bin/env escript\n";
     String comment = "%% leading comment\n";
