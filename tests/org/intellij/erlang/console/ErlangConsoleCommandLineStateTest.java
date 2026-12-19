@@ -117,6 +117,39 @@ public class ErlangConsoleCommandLineStateTest extends ErlangLightPlatformCodeIn
     }
   }
 
+  public void testSelectInstalledUtf8Locale() {
+    assertEquals("sv_SE.UTF-8",
+                 ErlangConsoleCommandLineState.selectInstalledUtf8Locale("sv_SE.UTF-8", List.of("C", "C.utf8", "sv_SE.utf8")));
+    assertEquals("C.UTF-8",
+                 ErlangConsoleCommandLineState.selectInstalledUtf8Locale("sv_SE.UTF-8", List.of("C", "C.utf8", "POSIX", "en_US.utf8")));
+    assertEquals("en_US.UTF-8",
+                 ErlangConsoleCommandLineState.selectInstalledUtf8Locale("sv_SE.UTF-8", List.of("C", "POSIX", "en_US.utf8")));
+    assertEquals("de_DE.UTF-8",
+                 ErlangConsoleCommandLineState.selectInstalledUtf8Locale("sv_SE.UTF-8", List.of("C", "POSIX", "de_DE.utf8")));
+    assertEquals("C.UTF-8",
+                 ErlangConsoleCommandLineState.selectInstalledUtf8Locale("sr_RS.UTF-8", List.of("C", "C.utf8", "sr_RS.utf8@latin")));
+    assertEquals("C.UTF-8",
+                 ErlangConsoleCommandLineState.selectInstalledUtf8Locale("sv_SE.UTF-8", List.of("C", "POSIX", "en_US.iso88591")));
+    assertEquals("C.UTF-8",
+                 ErlangConsoleCommandLineState.selectInstalledUtf8Locale("sv_SE.UTF-8", List.of()));
+  }
+
+  public void testInstalledLocalesNotQueriedWhenLocaleAlreadyUtf8() {
+    GeneralCommandLine commandLine = commandLineWithParentEnvironment(Map.of("LANG", "C", "LC_CTYPE", "sv_SE.utf8"));
+    ErlangConsoleCommandLineState.setUtf8Locale(commandLine, () -> {
+      fail("Installed locales should not be queried when locale is already UTF-8");
+      return List.of();
+    });
+    assertEquals(Map.of("LANG", "C", "LC_CTYPE", "sv_SE.utf8"), commandLine.getEnvironment());
+  }
+
+  public void testNonUtf8LcAllUsesInstalledUtf8Locale() {
+    GeneralCommandLine commandLine = commandLineWithParentEnvironment(Map.of("LC_ALL", "C", "LC_CTYPE", "sv_SE.UTF-8"));
+    ErlangConsoleCommandLineState.setUtf8Locale(commandLine, () -> List.of("C", "C.utf8", "POSIX"));
+    assertEquals("C.UTF-8", commandLine.getEnvironment().get("LC_CTYPE"));
+    assertEquals("C.UTF-8", commandLine.getEnvironment().get("LC_ALL"));
+  }
+
   private static Locale findUninstalledJvmLocale() throws IOException, InterruptedException {
     Process process = new ProcessBuilder("locale", "-a").start();
     String output = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
