@@ -599,4 +599,62 @@ public class ErlangRenameTest extends ErlangLightPlatformCodeInsightFixtureTestC
       assertEquals(StringUtil.unquoteString(newName, '\'') + ".erl", myFixture.getFile().getName());
     }
   }
+
+  public void testFunctionToNameOfAlternativeInIfElifBranchIsNoConflict() {
+    myFixture.configureByText("a.erl", "-module(a).\n-export([foo/0]).\n-if(true).\nbaz() -> one.\n-elif(false).\nf<caret>oo() -> two.\n-else.\nqux() -> three.\n-endif.\n");
+    myFixture.renameElementAtCaret("baz");
+    myFixture.checkResult("-module(a).\n-export([baz/0]).\n-if(true).\nbaz() -> one.\n-elif(false).\nbaz() -> two.\n-else.\nqux() -> three.\n-endif.\n");
+  }
+
+  public void testFunctionToExistingFunctionInSeparateIfBlocksIsAConflict() {
+    assertRenameConflict("-module(a).\n-export([foo/0]).\n-if(true).\nbaz() -> one.\n-endif.\n-ifndef(X).\nf<caret>oo() -> two.\n-endif.\n");
+  }
+
+  public void testFunctionToExistingFunctionWithBranchIndexAboveOneIsAConflict() {
+    assertRenameConflict("-module(a).\n-export([foo/0]).\n-if(false).\nq() -> 0.\n-elif(false).\nr() -> 1.\n-else.\nbaz() -> one.\n-endif.\n" +
+                         "-ifdef(X).\nf<caret>oo() -> two.\n-endif.\n");
+    assertRenameConflict("-module(a).\n-export([foo/0]).\n-ifdef(X).\nbaz() -> one.\n-endif.\n" +
+                         "-if(false).\nq() -> 0.\n-elif(false).\nr() -> 1.\n-else.\nf<caret>oo() -> two.\n-endif.\n");
+  }
+
+  public void testFunctionToNameOfAlternativeUnderOppositeIfdefFirstBeforeSecondIsNoConflict() {
+    myFixture.configureByText("a.erl", "-module(a).\n-export([foo/0]).\n-ifdef(X).\nf<caret>oo() -> one.\n-endif.\n-ifndef(X).\nbaz() -> two.\n-endif.\n");
+    myFixture.renameElementAtCaret("baz");
+    myFixture.checkResult("-module(a).\n-export([baz/0]).\n-ifdef(X).\nbaz() -> one.\n-endif.\n-ifndef(X).\nbaz() -> two.\n-endif.\n");
+  }
+
+  public void testFunctionToNameOfAlternativeUnderSameIfdefWithElseIsNoConflict() {
+    myFixture.configureByText("a.erl", "-module(a).\n-export([foo/0]).\n-ifdef(X).\nbaz() -> one.\n-endif.\n-ifdef(X).\nq() -> 0.\n-else.\nf<caret>oo() -> two.\n-endif.\n");
+    myFixture.renameElementAtCaret("baz");
+    myFixture.checkResult("-module(a).\n-export([baz/0]).\n-ifdef(X).\nbaz() -> one.\n-endif.\n-ifdef(X).\nq() -> 0.\n-else.\nbaz() -> two.\n-endif.\n");
+
+    myFixture.configureByText("b.erl", "-module(b).\n-export([foo/0]).\n-ifdef(X).\nq() -> 0.\n-else.\nbaz() -> one.\n-endif.\n-ifdef(X).\nf<caret>oo() -> two.\n-endif.\n");
+    myFixture.renameElementAtCaret("baz");
+    myFixture.checkResult("-module(b).\n-export([baz/0]).\n-ifdef(X).\nq() -> 0.\n-else.\nbaz() -> one.\n-endif.\n-ifdef(X).\nbaz() -> two.\n-endif.\n");
+  }
+
+  public void testFunctionToExistingFunctionUnderSamePolarityIfdefIsAConflict() {
+    assertRenameConflict("-module(a).\n-export([foo/0]).\n-ifdef(X).\nbaz() -> one.\n-endif.\n-ifdef(X).\nf<caret>oo() -> two.\n-endif.\n");
+  }
+
+  public void testFunctionToExistingFunctionUnderDifferentMacroIfdefIsAConflict() {
+    assertRenameConflict("-module(a).\n-export([foo/0]).\n-ifdef(X).\nbaz() -> one.\n-endif.\n-ifndef(Y).\nf<caret>oo() -> two.\n-endif.\n");
+  }
+
+  public void testFunctionToNameOfAlternativeUnderOppositeIfdefWithOtherDefineAndUndefIsNoConflict() {
+    myFixture.configureByText("a.erl", "-module(a).\n-vsn(1).\n-export([foo/0]).\n-ifdef(X).\nbaz() -> one.\n-endif.\n-define(OTHER, 1).\n-undef(OTHER).\n-ifndef(X).\nf<caret>oo() -> two.\n-endif.\n");
+    myFixture.renameElementAtCaret("baz");
+    myFixture.checkResult("-module(a).\n-vsn(1).\n-export([baz/0]).\n-ifdef(X).\nbaz() -> one.\n-endif.\n-define(OTHER, 1).\n-undef(OTHER).\n-ifndef(X).\nbaz() -> two.\n-endif.\n");
+  }
+
+  public void testFunctionToExistingFunctionUnderOppositeIfdefAfterUndefIsAConflict() {
+    assertRenameConflict("-module(a).\n-export([foo/0]).\n-ifdef(X).\nbaz() -> one.\n-endif.\n-undef(X).\n-ifndef(X).\nf<caret>oo() -> two.\n-endif.\n");
+  }
+
+  public void testVariableRenameWithoutMacroLayer() {
+    ErlangMacroLayer.setModeForTests(ErlangMacroLayer.Mode.OFF, getTestRootDisposable());
+    myFixture.configureByText("a.erl", "-module(a).\nf(X<caret>) -> X + 1.\n");
+    myFixture.renameElementAtCaret("Y");
+    myFixture.checkResult("-module(a).\nf(Y) -> Y + 1.\n");
+  }
 }
