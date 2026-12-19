@@ -379,6 +379,68 @@ public class ErlangRenameTest extends ErlangLightPlatformCodeInsightFixtureTestC
     myFixture.checkResult("-export([f/0]).\nf() -> receive {a, Zz} -> ok; {b, Zz} -> Zz end, Zz.\n");
   }
 
+  public void testReceiveClauseVariableIsolated() { // issue 2337
+    myFixture.configureByText("a.erl", "-export([r/0]).\nr() -> receive {a, <caret>V} -> V; {b, V} -> V + 1 end.\n");
+    myFixture.renameElementAtCaret("W");
+    myFixture.checkResult("-export([r/0]).\nr() -> receive {a, W} -> W; {b, V} -> V + 1 end.\n");
+  }
+
+  public void testReceiveClauseVariableInCaseIsolated() { // issue 2337
+    myFixture.configureByText("a.erl", """
+      -export([f/1]).
+      f(A) ->
+        case A of
+          1 -> receive {a, <caret>V} -> V; {b, V} -> V + 1 end;
+          2 -> receive {c, V} -> V end
+        end.
+      """);
+    myFixture.renameElementAtCaret("W");
+    myFixture.checkResult("""
+      -export([f/1]).
+      f(A) ->
+        case A of
+          1 -> receive {a, W} -> W; {b, V} -> V + 1 end;
+          2 -> receive {c, V} -> V end
+        end.
+      """);
+  }
+
+  public void testReceiveAfterClauseVariableIsolated() { // issue 2337
+    myFixture.configureByText("a.erl", "-export([r/0]).\nr() -> receive {a, <caret>V} -> V after 100 -> V = 0, V end.\n");
+    myFixture.renameElementAtCaret("W");
+    myFixture.checkResult("-export([r/0]).\nr() -> receive {a, W} -> W after 100 -> V = 0, V end.\n");
+  }
+
+  public void testReceiveOuterVariableRename() { // issue 2337
+    myFixture.configureByText("a.erl", "-export([f/1]).\nf(<caret>V) -> receive {a, V} -> V; {b, V} -> V + 1 end.\n");
+    myFixture.renameElementAtCaret("W");
+    myFixture.checkResult("-export([f/1]).\nf(W) -> receive {a, W} -> W; {b, W} -> W + 1 end.\n");
+  }
+
+  public void testReceiveSharedVariableRenameFromClause() { // issue 2337
+    myFixture.configureByText("a.erl", "-export([f/0]).\nf() -> receive {a, <caret>X} -> ok; {b, X} -> X end, X.\n");
+    myFixture.renameElementAtCaret("Zz");
+    myFixture.checkResult("-export([f/0]).\nf() -> receive {a, Zz} -> ok; {b, Zz} -> Zz end, Zz.\n");
+  }
+
+  public void testReceiveSharedVariableWithAfterRename() { // issue 2337
+    myFixture.configureByText("a.erl", "-export([f/0]).\nf() -> receive {a, X} -> ok; {b, X} -> X after 100 -> X = 0 end, <caret>X.\n");
+    myFixture.renameElementAtCaret("Zz");
+    myFixture.checkResult("-export([f/0]).\nf() -> receive {a, Zz} -> ok; {b, Zz} -> Zz after 100 -> Zz = 0 end, Zz.\n");
+  }
+
+  public void testReceiveExportedThroughEnclosingCaseRename() { // issue 2337
+    myFixture.configureByText("a.erl", "-export([f/1]).\nf(A) -> case A of a -> receive {a, X} -> ok; {b, X} -> ok end; b -> <caret>X = 1 end, X.\n");
+    myFixture.renameElementAtCaret("Zz");
+    myFixture.checkResult("-export([f/1]).\nf(A) -> case A of a -> receive {a, Zz} -> ok; {b, Zz} -> ok end; b -> Zz = 1 end, Zz.\n");
+  }
+
+  public void testReceiveExportedToMatchLeftRename() { // issue 2337
+    myFixture.configureByText("a.erl", "-export([m/0]).\nm() -> X = receive {a, <caret>X} -> X; {b, X} -> X end.\n");
+    myFixture.renameElementAtCaret("Zz");
+    myFixture.checkResult("-export([m/0]).\nm() -> Zz = receive {a, Zz} -> Zz; {b, Zz} -> Zz end.\n");
+  }
+
   public void testCaseHeadAndBodyRematchRename() { // issue 2320
     myFixture.configureByText("a.erl", "-export([i/2]).\ni(<caret>X, F) -> case X = F() of _ -> X = 1 end.\n");
     myFixture.renameElementAtCaret("Y");

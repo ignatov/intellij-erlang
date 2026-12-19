@@ -242,17 +242,37 @@ public class ErlangVarProcessor implements PsiScopeProcessor {
         return !PsiTreeUtil.isAncestor(funExpression, myOrigin, false);
       }
     }
-    if (narrowestParentScopeOwner instanceof ErlangCrClause) {
-      // the variables bound in the clauses of a case or a receive are visible after it
-      PsiElement clauseOwner = narrowestParentScopeOwner.getParent() instanceof ErlangReceiveExpression receive
-                               ? receive : PsiTreeUtil.getParentOfType(psiElement, ErlangCaseExpression.class);
-      // inside a case or a receive, the head, the other clauses, the guards and the after part do not see the bindings of its clauses
-      boolean originInClauseOwner = clauseOwner != null && PsiTreeUtil.isAncestor(clauseOwner, myOrigin, false);
-      if (!originInClauseOwner && Comparing.equal(
-        PsiTreeUtil.getParentOfType(clauseOwner, ErlangClauseBody.class),
-        PsiTreeUtil.getParentOfType(myOrigin, ErlangClauseBody.class))) return false;
+    if (narrowestParentScopeOwner instanceof ErlangCrClause crClause) {
+      if (PsiTreeUtil.isAncestor(crClause, myOrigin, false)) return false;
+      return !isExportedToOrigin(crClause);
     }
     return narrowestParentScopeOwner != null && !PsiTreeUtil.isAncestor(narrowestParentScopeOwner, myOrigin, false);
+  }
+
+  // variables bound in a case or receive clause are visible after it and through any enclosing case, receive or if
+  private boolean isExportedToOrigin(@NotNull ErlangCrClause crClause) {
+    for (PsiElement current = crClause; current != null; current = current.getParent()) {
+      PsiElement parent = current.getParent();
+      if (current instanceof ErlangCrClause && (parent instanceof ErlangCaseExpression || parent instanceof ErlangReceiveExpression)
+          || current instanceof ErlangIfClause && parent instanceof ErlangIfExpression
+          || current instanceof ErlangAfterClauseBody && parent instanceof ErlangReceiveExpression) {
+        // inside a case, receive or if, sibling clauses, guards, the head and the after part do not see bindings of its clauses
+        if (PsiTreeUtil.isAncestor(parent, myOrigin, false)) return false;
+      }
+      else if (current instanceof ErlangCrClause) {
+        return false;
+      }
+      else if (current instanceof ErlangClauseBody) {
+        if (PsiTreeUtil.isAncestor(current, myOrigin, false)) return true;
+        if (!(parent instanceof ErlangCrClause || parent instanceof ErlangIfClause || parent instanceof ErlangAfterClauseBody)) return false;
+      }
+      else if (current instanceof ErlangFunClause || current instanceof ErlangTryClause || current instanceof ErlangTryExpression
+               || current instanceof ErlangMaybeExpression || current instanceof ErlangListComprehension
+               || current instanceof ErlangFunctionClause || current instanceof ErlangMacrosDefinition) {
+        return PsiTreeUtil.isAncestor(current, myOrigin, false);
+      }
+    }
+    return false;
   }
 
   // a qualifier of a comprehension sees neither the pattern of its own generator nor the later qualifiers

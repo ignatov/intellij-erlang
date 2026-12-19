@@ -50,6 +50,17 @@ public class ErlangHighlightUsagesTest extends ErlangLightPlatformCodeInsightFix
   public void testVariableInCaseBranchesFromLastOccurrence()  { doHighlightUsagesTest(CASE_BRANCHES, "Res", 2); }
   public void testVariableInListComprehensionFromFirstOccurrence() { doHighlightUsagesTest(LIST_COMPREHENSION, "Elem", 0); }
 
+  public void testVariableInReceiveClauseIsolated() { // issue 2337
+    String text = "-module(t2337).\n-export([r/0]).\nr() -> receive {a, V} -> V; {b, V} -> V + 1 end.\n";
+    List<TextRange> all = configure(text, "V", 0);
+    HighlightUsagesHandler.invoke(getProject(), myFixture.getEditor(), myFixture.getFile());
+    List<TextRange> highlighted = new ArrayList<>();
+    for (RangeHighlighter highlighter : myFixture.getEditor().getMarkupModel().getAllHighlighters()) {
+      highlighted.add(highlighter.getTextRange());
+    }
+    assertSameElements(highlighted, all.subList(0, 2));
+  }
+
   public void testVariableUnderCaretFromFirstOccurrence()     { doIdentifierHighlightingTest(VARIABLE, "Boo", 0); }
   public void testVariableUnderCaretFromSecondOccurrence()    { doIdentifierHighlightingTest(VARIABLE, "Boo", 1); }
   public void testVariableUnderCaretFromThirdOccurrence()     { doIdentifierHighlightingTest(VARIABLE, "Boo", 2); }

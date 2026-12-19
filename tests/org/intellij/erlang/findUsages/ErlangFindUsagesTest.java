@@ -76,6 +76,27 @@ public class ErlangFindUsagesTest extends ErlangLightPlatformCodeInsightFixtureT
     }
   }
 
+  public void testReceiveClauseVariable() { // issue 2337
+    myFixture.configureByText("a.erl", "-export([r/0]).\nr() -> receive {a, <caret>V} -> V; {b, V} -> V + 1 end.\n");
+    assertEquals(1, myFixture.findUsages(myFixture.getElementAtCaret()).size());
+  }
+
+  public void testReceiveClauseVariableInCase() { // issue 2337
+    myFixture.configureByText("a.erl", """
+      -export([f/1]).
+      f(A) ->
+        case A of
+          _ -> receive {a, <caret>V} -> V; {b, V} -> V + 1 end
+        end.
+      """);
+    var usages = myFixture.findUsages(myFixture.getElementAtCaret());
+    assertEquals(2, usages.size());
+    for (var usage : usages) {
+      int offset = usage.getNavigationOffset();
+      assertTrue("unexpected usage at offset " + offset, offset < myFixture.getFile().getText().indexOf("{b, V}"));
+    }
+  }
+
   // issue 1295: a chain of n left-associative operators is a PSI tree n levels deep
   public void testLongOperatorChain() {
     myFixture.configureByText("chain_12000.erl",
