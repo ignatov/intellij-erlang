@@ -32,6 +32,7 @@ import org.jetbrains.jps.model.java.JavaSourceRootType;
 import java.io.File;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
 import java.util.List;
 
 import static org.junit.Assert.assertNotEquals;
@@ -112,6 +113,20 @@ public class ErlangBuildInSingleModuleTest extends ErlangCompilationTestBase {
     assertNotEquals(sourceFile.getCanonicalPath() + " wasn't rebuilt after changes in file.",
                     lastModificationTime2,
                     lastOutputModificationTime(myModule, sourceFile));
+  }
+
+  public void testChangedCompilerOptionRecompiles() throws Exception {
+    VirtualFile sourceFile = addSourceFile(myModule, "module1.erl",
+                                           "-module(module1).\n-export([foo/0]).\n-ifdef(FOO).\nfoo() -> 1.\n-else.\nfoo() -> 2.\n-endif.\n");
+    compileAndAssertOutput(false);
+    File beam = getOutputFile(myModule, sourceFile, false);
+    assertNotNull(beam);
+    byte[] beamBefore = FileUtil.loadFileBytes(beam);
+
+    ErlangCompilerSettings.getInstance(myProject).setAdditionalErlcArguments(List.of("-DFOO"));
+    compileAndAssertOutput(false);
+    assertFalse("module1.beam was not recompiled after changing Erlang compiler options.",
+                Arrays.equals(beamBefore, FileUtil.loadFileBytes(beam)));
   }
 
   public void testRebuildWithModuleWithoutDependencies() throws Exception {
