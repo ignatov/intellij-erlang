@@ -441,6 +441,28 @@ public class ErlangRenameTest extends ErlangLightPlatformCodeInsightFixtureTestC
     myFixture.checkResult("-export([m/0]).\nm() -> Zz = receive {a, Zz} -> Zz; {b, Zz} -> Zz end.\n");
   }
 
+  public void testReceiveExportedThroughNestedReceiveRename() { // issue 2337
+    myFixture.configureByText("a.erl", "-export([n/0]).\nn() -> receive a -> receive {b, X} -> ok; {c, X} -> ok end; {d, <caret>X} -> ok end, X.\n");
+    myFixture.renameElementAtCaret("Y");
+    myFixture.checkResult("-export([n/0]).\nn() -> receive a -> receive {b, Y} -> ok; {c, Y} -> ok end; {d, Y} -> ok end, Y.\n");
+  }
+
+  public void testReceiveExportedFromCaseSelectorRename() { // issue 2337
+    myFixture.configureByText("a.erl", "-export([s/0]).\ns() -> case receive {a, <caret>X} -> ok; {b, X} -> ok end of _ -> X end.\n");
+    myFixture.renameElementAtCaret("Y");
+    myFixture.checkResult("-export([s/0]).\ns() -> case receive {a, Y} -> ok; {b, Y} -> ok end of _ -> Y end.\n");
+  }
+
+  public void testReceiveExportedToComprehensionTemplateRename() { // issue 2337
+    myFixture.configureByText("a.erl", "-export([c/0]).\nc() -> [X || receive {a, <caret>X} -> true; {b, X} -> true end].\n");
+    myFixture.renameElementAtCaret("Y");
+    myFixture.checkResult("-export([c/0]).\nc() -> [Y || receive {a, Y} -> true; {b, Y} -> true end].\n");
+
+    myFixture.configureByText("b.erl", "-export([c/0]).\nc() -> [X || receive {a, X} -> true; {b, <caret>X} -> true end].\n");
+    myFixture.renameElementAtCaret("Y");
+    myFixture.checkResult("-export([c/0]).\nc() -> [Y || receive {a, Y} -> true; {b, Y} -> true end].\n");
+  }
+
   public void testCaseHeadAndBodyRematchRename() { // issue 2320
     myFixture.configureByText("a.erl", "-export([i/2]).\ni(<caret>X, F) -> case X = F() of _ -> X = 1 end.\n");
     myFixture.renameElementAtCaret("Y");

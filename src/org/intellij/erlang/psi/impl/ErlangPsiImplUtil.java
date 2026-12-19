@@ -2417,8 +2417,7 @@ public class ErlangPsiImplUtil {
         if (ce1 != null && ce1 == ce2 && Comparing.equal(bindingScope(element), bindingScope(origin))) return true;
       }
       ErlangReceiveExpression re1 = receiveBindingScope(element);
-      ErlangReceiveExpression re2 = receiveBindingScope(origin);
-      if (re1 != null && re1 == re2 && isExportedFromReceive(re1, origin.getText())) return true;
+      if (re1 != null && re1 == receiveBindingScope(origin)) return true;
     }
     return false;
   }
@@ -2443,14 +2442,20 @@ public class ErlangPsiImplUtil {
 
   @Nullable
   private static ErlangReceiveExpression receiveBindingScope(@NotNull PsiElement variable) {
-    for (PsiElement e = resolveVariableTarget(variable).getParent(); e != null; e = e.getParent()) {
-      if (e instanceof ErlangReceiveExpression receive) return receive;
-      if (e instanceof ErlangFunClause || e instanceof ErlangTryClause || e instanceof ErlangListComprehension
-          || e instanceof ErlangCrClause && (e.getParent() instanceof ErlangTryExpression || e.getParent() instanceof ErlangMaybeExpression)) {
-        return null;
+    PsiElement target = resolveVariableTarget(variable);
+    String name = target.getText();
+    ErlangReceiveExpression exportedReceive = null;
+    for (PsiElement e = target.getParent(); e != null; e = e.getParent()) {
+      if (e instanceof ErlangReceiveExpression receive) {
+        if (!isExportedFromReceive(receive, name)) return exportedReceive;
+        exportedReceive = receive;
+      }
+      else if (e instanceof ErlangFunClause || e instanceof ErlangTryClause || e instanceof ErlangListComprehension
+               || e instanceof ErlangCrClause && (e.getParent() instanceof ErlangTryExpression || e.getParent() instanceof ErlangMaybeExpression)) {
+        return exportedReceive;
       }
     }
-    return null;
+    return exportedReceive;
   }
 
   @NotNull
@@ -2474,7 +2479,7 @@ public class ErlangPsiImplUtil {
           && match.getRight() == current && match.getLeft() != null
           && containsReferenceInto(match.getLeft(), receive, name)) return true;
       if (current instanceof ErlangCrClause && !(parent instanceof ErlangCaseExpression || parent instanceof ErlangReceiveExpression)) break;
-      if (parent instanceof ErlangCaseExpression || parent instanceof ErlangReceiveExpression || parent instanceof ErlangIfExpression) {
+      if (current instanceof ErlangCrClause || current instanceof ErlangIfClause || current instanceof ErlangAfterClauseBody) {
         current = parent;
         continue;
       }
