@@ -212,6 +212,7 @@ public class ErlangHighlightingTest extends ErlangHighlightingTestBase {
   public void testUnboundInOwnBindingClausePattern() { doTest(); } // issue 1650
   public void testUnboundInOwnBindingCasePatternTwice() { doTest(); } // issue 1650
   public void testUnboundInOwnBindingReceive() { doTest(); } // issue 1650
+  public void testUnboundInCallArgument() { doTest(); } // issue 2336
   public void testReceiveClauseScope() { doTest(); } // issue 1727
   public void testCaseClauseRematchTwice() { doTest(); } // issue 1651
   public void testCaseHeadAndBodyRematch() { doTest(); } // issue 2320
