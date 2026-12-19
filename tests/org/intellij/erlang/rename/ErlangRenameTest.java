@@ -373,6 +373,19 @@ public class ErlangRenameTest extends ErlangLightPlatformCodeInsightFixtureTestC
     myFixture.checkResult("-export([i/2]).\ni(F, W) -> F(case 1 of W -> W end, W).\n");
   }
 
+  public void testCallArgumentParallelBindings() { // issue 2336
+    myFixture.configureByText("a.erl", "-export([f/3]).\nf(F, A, B) -> F(<caret>V = A, V = B).\n");
+    assertSize(1, myFixture.findUsages(myFixture.getElementAtCaret()));
+    myFixture.renameElementAtCaret("W");
+    myFixture.checkResult("-export([f/3]).\nf(F, A, B) -> F(W = A, W = B).\n");
+  }
+
+  public void testCallArgumentParallelCaseAndMatchBindings() { // issue 2336
+    myFixture.configureByText("a.erl", "-export([f/3]).\nf(F, A, B) -> F(case A of <caret>V -> 1 end, V = B).\n");
+    myFixture.renameElementAtCaret("W");
+    myFixture.checkResult("-export([f/3]).\nf(F, A, B) -> F(case A of W -> 1 end, W = B).\n");
+  }
+
   public void testTryCatchClauseVariableInCaseIsolated() { // issue 2300
     myFixture.configureByText("a.erl", """
       -export([f/1]).

@@ -639,6 +639,28 @@ public class ErlangPsiImplUtil {
            && !isParameterizedMacroCall(arguments);
   }
 
+  static boolean isParallelCallBinding(@NotNull PsiElement place, @NotNull PsiElement callContainer) {
+    if (!(place instanceof ErlangQVar qVar)) return false;
+    if (isBinaryWidthExpression(qVar) || inMapPatternKey(qVar)) return false;
+    boolean binding = false;
+    for (PsiElement child = qVar, parent = qVar.getParent();
+         parent != null && child != callContainer;
+         child = parent, parent = parent.getParent()) {
+      if (parent instanceof ErlangFunExpression || parent instanceof ErlangListComprehension || parent instanceof ErlangTryClauses) {
+        return false;
+      }
+      if (parent instanceof ErlangArgumentDefinition) {
+        binding = true;
+      }
+      else if (parent instanceof ErlangFakeBinaryExpression match
+               && (match instanceof ErlangAssignmentExpression || match instanceof ErlangMaybeMatchExpression)
+               && match.getLeft() == child) {
+        binding = true;
+      }
+    }
+    return binding;
+  }
+
   private static boolean isParameterizedMacroCall(@NotNull ErlangArgumentList arguments) {
     PsiElement callee = PsiTreeUtil.skipWhitespacesAndCommentsBackward(arguments);
     ErlangMacros macros = callee instanceof ErlangQAtom ? ((ErlangQAtom) callee).getMacros() : ObjectUtils.tryCast(callee, ErlangMacros.class);

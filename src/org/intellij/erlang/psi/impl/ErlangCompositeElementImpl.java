@@ -103,21 +103,28 @@ public class ErlangCompositeElementImpl extends ASTWrapperPsiElement implements 
         && !ErlangPsiImplUtil.processDeclarationRecursive(match.getRight(), processor, state, true)) return false;
     // a place inside a receive sees none of the variables of its other clauses, so the walk skips them
     if (processor instanceof ErlangVarProcessor && lastParent != null && element instanceof ErlangReceiveExpression) return processor.execute(element, state);
-    // call arguments are evaluated independently: an argument does not see variables bound in sibling arguments,
-    // while code after the call sees bindings from all arguments
+    // call arguments are evaluated independently: an argument does not see variables bound in sibling arguments
+    // except for parallel bindings that constrain the same variable, while code after the call sees bindings from all arguments
     if (element instanceof ErlangArgumentList args && ErlangPsiImplUtil.isCallArgumentList(args)) {
-      if (lastParent != null) return processor.execute(element, state);
-      if (!processor.execute(element, state)) return false;
-      boolean result = true;
-      for (PsiElement child = args.getLastChild(); child != null; child = child.getPrevSibling()) {
-        if (child instanceof ErlangCompositeElement) {
-          result &= child.processDeclarations(processor, state, null, place);
+      if (lastParent != null) {
+        if (!(processor instanceof ErlangVarProcessor && ErlangPsiImplUtil.isParallelCallBinding(place, args))) {
+          return processor.execute(element, state);
         }
       }
-      return result;
+      else {
+        if (!processor.execute(element, state)) return false;
+        boolean result = true;
+        for (PsiElement child = args.getLastChild(); child != null; child = child.getPrevSibling()) {
+          if (child instanceof ErlangCompositeElement) {
+            result &= child.processDeclarations(processor, state, null, place);
+          }
+        }
+        return result;
+      }
     }
     // an anonymous or colon-qualified call evaluates its callee and arguments independently
-    if (lastParent != null && (element instanceof ErlangAnonymousCallExpression || element instanceof ErlangColonQualifiedExpression)) {
+    if (lastParent != null && (element instanceof ErlangAnonymousCallExpression || element instanceof ErlangColonQualifiedExpression)
+        && !(processor instanceof ErlangVarProcessor && ErlangPsiImplUtil.isParallelCallBinding(place, element))) {
       return processor.execute(element, state);
     }
     // catch clauses of a try expression do not share variables with each other or with code outside the catch

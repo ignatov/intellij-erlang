@@ -1,4 +1,4 @@
--export([m/1, r/1, a/1, b/0, c/0, d/1, e/1, g/1, h/1, i/2, j/1, k/2, l/0, n/0, o/0, p/0, q/0, q2/0, s/0, t/1, u/1, v/0, unused_first/1, foo/2, bar/1]).
+-export([m/1, r/1, a/1, b/0, c/0, d/1, e/1, g/1, h/1, i/2, j/1, k/2, l/0, n/0, o/0, p/0, q/0, q2/0, s/0, t/1, u/1, v/0, unused_first/1, par/3, par_case/3, par_read_rhs/2, par_fun/3, foo/2, bar/1]).
 
 -define(M(A, B), begin A, B end).
 
@@ -47,6 +47,14 @@ u(F) -> F(if true -> V = 1 end, 2), V.
 v() -> ?M(V = 1, V).
 
 unused_first(F) -> F(case 1 of <warning descr="Unused variable 'V'">V</warning> -> 1 end, <error descr="Variable 'V' is unbound">V</error>).
+
+par(F, A, B) -> F(V = A, V = B).
+
+par_case(F, A, B) -> F(case A of V -> 1 end, V = B).
+
+par_read_rhs(F, A) -> F(<warning descr="Unused variable 'V'">V</warning> = A, <warning descr="Unused variable 'W'">W</warning> = <error descr="Variable 'V' is unbound">V</error>).
+
+par_fun(F, A, B) -> F(<warning descr="Unused variable 'V'">V</warning> = A, fun() -> <warning descr="Unused variable 'V'">V</warning> = B end).
 
 foo(_, _) -> ok.
 bar(X) -> X.
