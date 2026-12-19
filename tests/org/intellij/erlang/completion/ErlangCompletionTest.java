@@ -36,6 +36,7 @@ import com.intellij.util.ThrowableRunnable;
 import com.intellij.util.containers.ContainerUtil;
 import org.intellij.erlang.index.ErlangModuleIndex;
 import org.intellij.erlang.macrolayer.ErlangMacroLayer;
+import org.intellij.erlang.psi.ErlangFunction;
 import org.intellij.erlang.psi.impl.ErlangPsiImplUtil;
 import org.intellij.erlang.sdk.ErlangSdkRelease;
 import org.intellij.erlang.sdk.ErlangSdkType;
@@ -1012,6 +1013,25 @@ public class ErlangCompletionTest extends ErlangCompletionTestBase {
     doTestVariants("""
       -module(shop_tests).
       small_order() -> sma<caret>.""", CompletionType.BASIC, 2, CheckType.INCLUDES, "sma", "small_order");
+  }
+
+  public void testSecondBasicCompletionListsFunctionBeforeAtomOfSameName() {
+    myFixture.configureByText("a.erl", """
+      -module(shop_tests).
+      -export([all/0, small_order/0]).
+
+      small_order() -> ok.
+
+      all() ->
+        apply(?MODULE, small_order, []),
+        sma<caret>.""");
+    LookupElement[] elements = myFixture.complete(CompletionType.BASIC, 2);
+    assertNotNull(elements);
+    List<String> items = ContainerUtil.map(elements, e -> (e.getObject() instanceof ErlangFunction ? "function " : "atom ") + e.getLookupString());
+    int function = items.indexOf("function small_order");
+    int atom = items.indexOf("atom small_order");
+    assertTrue("No function item small_order: " + items, function >= 0);
+    assertTrue("Function small_order/0 is listed after the atom small_order: " + items, atom < 0 || function < atom);
   }
 
   public void testModuleCompletionContainsFunctions() {
