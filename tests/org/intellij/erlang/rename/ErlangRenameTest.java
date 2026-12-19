@@ -347,6 +347,32 @@ public class ErlangRenameTest extends ErlangLightPlatformCodeInsightFixtureTestC
     myFixture.checkResult("-export([f/0]).\nf() -> try ok catch error:Reason -> Reason; throw:R -> ok end.\n");
   }
 
+  public void testCallArgumentVariableIsolated() { // issue 2336
+    myFixture.configureByText("a.erl", "-export([m/1]).\nm(F) -> F(case 1 of <caret>V -> V end, V).\n");
+    myFixture.renameElementAtCaret("W");
+    myFixture.checkResult("-export([m/1]).\nm(F) -> F(case 1 of W -> W end, V).\n");
+  }
+
+  public void testZeroArgMacroCallArgumentVariableIsolated() { // issue 2336
+    myFixture.configureByText("a.erl", "-export([w/0, foo/2]).\n-define(F, foo).\nw() -> ?F(<caret>V = 1, V).\nfoo(_, _) -> ok.\n");
+    assertEmpty(myFixture.findUsages(myFixture.getElementAtCaret()));
+    myFixture.renameElementAtCaret("W");
+    myFixture.checkResult("-export([w/0, foo/2]).\n-define(F, foo).\nw() -> ?F(W = 1, V).\nfoo(_, _) -> ok.\n");
+  }
+
+  public void testCallArgumentVariableVisibleAfterCall() { // issue 2336
+    myFixture.configureByText("a.erl", "-export([d/1]).\nd(F) -> F(<caret>V = 1, 2), V.\n");
+    assertSize(1, myFixture.findUsages(myFixture.getElementAtCaret()));
+    myFixture.renameElementAtCaret("W");
+    myFixture.checkResult("-export([d/1]).\nd(F) -> F(W = 1, 2), W.\n");
+  }
+
+  public void testCallArgumentResolvesToOuterParameter() { // issue 2336
+    myFixture.configureByText("a.erl", "-export([i/2]).\ni(F, <caret>V) -> F(case 1 of V -> V end, V).\n");
+    myFixture.renameElementAtCaret("W");
+    myFixture.checkResult("-export([i/2]).\ni(F, W) -> F(case 1 of W -> W end, W).\n");
+  }
+
   public void testTryCatchClauseVariableInCaseIsolated() { // issue 2300
     myFixture.configureByText("a.erl", """
       -export([f/1]).

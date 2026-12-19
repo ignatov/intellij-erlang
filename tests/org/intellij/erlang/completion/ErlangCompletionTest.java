@@ -78,6 +78,16 @@ public class ErlangCompletionTest extends ErlangCompletionTestBase {
   public void testVariablesFromDefinition() { doTestInclude("foo(A, B, C)-> <caret>", "A", "B", "C"); }
   public void testVariablesFromBody() { doTestInclude("foo(A, B, C)-> D=1, <caret>", "A", "B", "C", "D"); }
 
+  public void testNoVariableFromSiblingCallArgument() {
+    doTestVariants("m(F) -> F(case 1 of Var -> Var end, <caret>).", CompletionType.BASIC, 1, CheckType.EXCLUDES, "Var");
+    doTestVariants("m(F) -> F(Var = 1, <caret>).", CompletionType.BASIC, 1, CheckType.EXCLUDES, "Var");
+  }
+
+  public void testVariableFromCallArgumentAfterCall() {
+    doTestInclude("m(F) -> F(case 1 of Var -> Var end, 2), <caret>.", "Var");
+    doTestInclude("m(F) -> F(Var = 1, 2), <caret>.", "Var");
+  }
+
   public void testVariableFromLowercasePrefixCaseInsensitive() {
     CodeInsightSettings settings = CodeInsightSettings.getInstance();
     int oldCaseSensitive = settings.getCompletionCaseSensitive();

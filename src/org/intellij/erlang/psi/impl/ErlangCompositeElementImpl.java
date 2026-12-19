@@ -28,6 +28,9 @@ import com.intellij.psi.scope.PsiScopeProcessor;
 import com.intellij.usageView.UsageViewUtil;
 import org.intellij.erlang.macrolayer.ErlangMacroLayerHosts;
 import org.intellij.erlang.macrolayer.ErlangMacroLayerTokenReference;
+import org.intellij.erlang.psi.ErlangAnonymousCallExpression;
+import org.intellij.erlang.psi.ErlangArgumentList;
+import org.intellij.erlang.psi.ErlangColonQualifiedExpression;
 import org.intellij.erlang.psi.ErlangCompositeElement;
 import org.intellij.erlang.psi.ErlangFakeBinaryExpression;
 import org.intellij.erlang.psi.ErlangReceiveExpression;
@@ -100,6 +103,23 @@ public class ErlangCompositeElementImpl extends ASTWrapperPsiElement implements 
         && !ErlangPsiImplUtil.processDeclarationRecursive(match.getRight(), processor, state, true)) return false;
     // a place inside a receive sees none of the variables of its other clauses, so the walk skips them
     if (processor instanceof ErlangVarProcessor && lastParent != null && element instanceof ErlangReceiveExpression) return processor.execute(element, state);
+    // call arguments are evaluated independently: an argument does not see variables bound in sibling arguments,
+    // while code after the call sees bindings from all arguments
+    if (element instanceof ErlangArgumentList args && ErlangPsiImplUtil.isCallArgumentList(args)) {
+      if (lastParent != null) return processor.execute(element, state);
+      if (!processor.execute(element, state)) return false;
+      boolean result = true;
+      for (PsiElement child = args.getLastChild(); child != null; child = child.getPrevSibling()) {
+        if (child instanceof ErlangCompositeElement) {
+          result &= child.processDeclarations(processor, state, null, place);
+        }
+      }
+      return result;
+    }
+    // an anonymous or colon-qualified call evaluates its callee and arguments independently
+    if (lastParent != null && (element instanceof ErlangAnonymousCallExpression || element instanceof ErlangColonQualifiedExpression)) {
+      return processor.execute(element, state);
+    }
     // catch clauses of a try expression do not share variables with each other or with code outside the catch
     if (element instanceof ErlangTryClauses) return processor.execute(element, state);
     return processor.execute(element, state) && ResolveUtil.processChildren(element, processor, state, lastParent, place);

@@ -626,11 +626,23 @@ public class ErlangPsiImplUtil {
     for (ErlangArgumentList arguments = PsiTreeUtil.getParentOfType(psiElement, ErlangArgumentList.class);
          arguments != null;
          arguments = PsiTreeUtil.getParentOfType(arguments, ErlangArgumentList.class)) {
-      PsiElement callee = PsiTreeUtil.skipWhitespacesAndCommentsBackward(arguments);
-      ErlangMacros macros = callee instanceof ErlangQAtom ? ((ErlangQAtom) callee).getMacros() : ObjectUtils.tryCast(callee, ErlangMacros.class);
-      if (macros != null && !isMacroWithoutParameters(macros)) return true;
+      if (isParameterizedMacroCall(arguments)) return true;
     }
     return false;
+  }
+
+  static boolean isCallArgumentList(@NotNull ErlangArgumentList arguments) {
+    PsiElement parent = arguments.getParent();
+    return (parent instanceof ErlangFunctionCallExpression
+            || parent instanceof ErlangGenericFunctionCallExpression
+            || parent instanceof ErlangAnonymousCallExpression)
+           && !isParameterizedMacroCall(arguments);
+  }
+
+  private static boolean isParameterizedMacroCall(@NotNull ErlangArgumentList arguments) {
+    PsiElement callee = PsiTreeUtil.skipWhitespacesAndCommentsBackward(arguments);
+    ErlangMacros macros = callee instanceof ErlangQAtom ? ((ErlangQAtom) callee).getMacros() : ObjectUtils.tryCast(callee, ErlangMacros.class);
+    return macros != null && !isMacroWithoutParameters(macros);
   }
 
   private static boolean isMacroWithoutParameters(@NotNull ErlangMacros macros) {
