@@ -23,11 +23,9 @@ import com.intellij.execution.filters.TextConsoleBuilder;
 import com.intellij.execution.filters.TextConsoleBuilderImpl;
 import com.intellij.execution.process.OSProcessHandler;
 import com.intellij.execution.process.ProcessHandler;
-import com.intellij.execution.process.ProcessOutput;
 import com.intellij.execution.process.ProcessTerminatedListener;
 import com.intellij.execution.runners.ExecutionEnvironment;
 import com.intellij.execution.ui.ConsoleView;
-import com.intellij.execution.util.ExecUtil;
 import com.intellij.openapi.module.Module;
 import com.intellij.openapi.project.Project;
 import com.intellij.openapi.util.SystemInfo;
@@ -39,16 +37,10 @@ import org.jetbrains.annotations.Nullable;
 import org.jetbrains.annotations.VisibleForTesting;
 
 import java.nio.charset.StandardCharsets;
-import java.util.ArrayList;
-import java.util.Collections;
-import java.util.List;
 import java.util.Map;
-import java.util.function.Supplier;
 
 public class ErlangConsoleCommandLineState extends CommandLineState {
-  private static final int LOCALE_COMMAND_TIMEOUT_MS = 2_000;
   private static final String C_UTF8_LOCALE = "C.UTF-8";
-  private static final String EN_US_UTF8_LOCALE = "en_US.UTF-8";
 
   @NotNull private final ErlangConsoleRunConfiguration myConfig;
 
@@ -96,81 +88,28 @@ public class ErlangConsoleCommandLineState extends CommandLineState {
   /**
    * erl reads a piped standard input as latin1 unless the locale of its character type is UTF-8,
    * and the console writes the input as UTF-8 (#692).
+   * On Linux, EnvironmentUtil.setLocaleEnv does not check OS-installed locales, so use C.UTF-8 (#2332).
    */
   @VisibleForTesting
   static void setUtf8Locale(@NotNull GeneralCommandLine commandLine) {
-    setUtf8Locale(commandLine, SystemInfo.isLinux ? ErlangConsoleCommandLineState::getInstalledLocales : null);
+    setUtf8Locale(commandLine, SystemInfo.isLinux);
   }
 
   @VisibleForTesting
-  static void setUtf8Locale(@NotNull GeneralCommandLine commandLine,
-                            @Nullable Supplier<List<String>> installedLocalesSupplier) {
+  static void setUtf8Locale(@NotNull GeneralCommandLine commandLine, boolean preferCUtf8) {
     Map<String, String> inherited = commandLine.getEffectiveEnvironment();
     if (isUtf8Locale(getLocaleCharacterType(inherited))) return;
     Map<String, String> environment = commandLine.getEnvironment();
-    String locale = EnvironmentUtil.setLocaleEnv(environment, StandardCharsets.UTF_8);
-    if (installedLocalesSupplier != null) {
-      locale = selectInstalledUtf8Locale(locale, installedLocalesSupplier.get());
+    String locale;
+    if (preferCUtf8) {
+      locale = C_UTF8_LOCALE;
       environment.put("LC_CTYPE", locale);
+    }
+    else {
+      locale = EnvironmentUtil.setLocaleEnv(environment, StandardCharsets.UTF_8);
     }
     // LC_ALL overrides LC_CTYPE.
     if (StringUtil.isNotEmpty(inherited.get("LC_ALL"))) environment.put("LC_ALL", locale);
-  }
-
-  @VisibleForTesting
-  @NotNull
-  static String selectInstalledUtf8Locale(@NotNull String preferred, @NotNull List<String> installedLocales) {
-    List<String> installedUtf8 = new ArrayList<>();
-    for (String entry : installedLocales) {
-      String canonical = canonicalizeUtf8Locale(entry);
-      if (canonical != null) {
-        installedUtf8.add(canonical);
-      }
-    }
-    String canonicalPreferred = canonicalizeUtf8Locale(preferred);
-    if (canonicalPreferred != null && installedUtf8.contains(canonicalPreferred)) {
-      return preferred;
-    }
-    if (installedUtf8.contains(C_UTF8_LOCALE)) {
-      return C_UTF8_LOCALE;
-    }
-    if (installedUtf8.contains(EN_US_UTF8_LOCALE)) {
-      return EN_US_UTF8_LOCALE;
-    }
-    if (!installedUtf8.isEmpty()) {
-      return installedUtf8.get(0);
-    }
-    return C_UTF8_LOCALE;
-  }
-
-  @Nullable
-  private static String canonicalizeUtf8Locale(@Nullable String locale) {
-    if (locale == null) return null;
-    String trimmed = locale.trim();
-    int dot = trimmed.indexOf('.');
-    if (dot <= 0) return null;
-    int at = trimmed.indexOf('@', dot + 1);
-    String codeset = at >= 0 ? trimmed.substring(dot + 1, at) : trimmed.substring(dot + 1);
-    if (!"UTF8".equals(StringUtil.toUpperCase(codeset).replace("-", ""))) return null;
-    String prefix = trimmed.substring(0, dot);
-    String modifier = at >= 0 ? trimmed.substring(at) : "";
-    return prefix + ".UTF-8" + modifier;
-  }
-
-  @NotNull
-  private static List<String> getInstalledLocales() {
-    try {
-      GeneralCommandLine commandLine = new GeneralCommandLine("locale", "-a");
-      commandLine.setCharset(StandardCharsets.UTF_8);
-      ProcessOutput output = ExecUtil.execAndGetOutput(commandLine, LOCALE_COMMAND_TIMEOUT_MS);
-      if (output.isTimeout() || output.getExitCode() != 0) {
-        return Collections.emptyList();
-      }
-      return output.getStdoutLines(true);
-    }
-    catch (ExecutionException e) {
-      return Collections.emptyList();
-    }
   }
 
   @VisibleForTesting

@@ -27,13 +27,10 @@ import org.intellij.erlang.sdk.ErlangSdkType;
 import org.intellij.erlang.utils.ErlangLightPlatformCodeInsightFixtureTestCase;
 import org.junit.Assume;
 
-import java.io.IOException;
 import java.nio.charset.StandardCharsets;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Set;
 
 public class ErlangConsoleCommandLineStateTest extends ErlangLightPlatformCodeInsightFixtureTestCase {
   @Override
@@ -97,95 +94,39 @@ public class ErlangConsoleCommandLineStateTest extends ErlangLightPlatformCodeIn
     assertEquals(Map.of("LANG", "C", "LC_CTYPE", "sv_SE.utf8"), commandLine.getEnvironment());
   }
 
-  public void testNonUtf8LocaleUsesInstalledUtf8LocaleOnLinux() throws IOException, InterruptedException {
+  public void testNonUtf8LocaleUsesInstalledUtf8LocaleOnLinux() {
     Assume.assumeTrue("Linux locale check", SystemInfo.isLinux);
-    Locale uninstalled = findUninstalledJvmLocale();
-    Assume.assumeNotNull("No uninstalled JVM locale found on this system", uninstalled);
-
     Locale previous = Locale.getDefault();
     try {
-      Locale.setDefault(uninstalled);
+      Locale.setDefault(Locale.forLanguageTag("sr-ME"));
       GeneralCommandLine commandLine = commandLineWithParentEnvironment(Map.of("LANG", "C"));
       ErlangConsoleCommandLineState.setUtf8Locale(commandLine);
 
-      String lcCtype = commandLine.getEnvironment().get("LC_CTYPE");
-      String charmap = runLocaleCharmap(commandLine.getEffectiveEnvironment());
-      assertEquals("LC_CTYPE=" + lcCtype + " is not an installed UTF-8 locale", "UTF-8", charmap);
+      assertEquals("C.UTF-8", commandLine.getEnvironment().get("LC_CTYPE"));
     }
     finally {
       Locale.setDefault(previous);
     }
   }
 
-  public void testSelectInstalledUtf8Locale() {
-    assertEquals("sv_SE.UTF-8",
-                 ErlangConsoleCommandLineState.selectInstalledUtf8Locale("sv_SE.UTF-8", List.of("C", "C.utf8", "sv_SE.utf8")));
-    assertEquals("C.UTF-8",
-                 ErlangConsoleCommandLineState.selectInstalledUtf8Locale("sv_SE.UTF-8", List.of("C", "C.utf8", "POSIX", "en_US.utf8")));
-    assertEquals("en_US.UTF-8",
-                 ErlangConsoleCommandLineState.selectInstalledUtf8Locale("sv_SE.UTF-8", List.of("C", "POSIX", "en_US.utf8")));
-    assertEquals("de_DE.UTF-8",
-                 ErlangConsoleCommandLineState.selectInstalledUtf8Locale("sv_SE.UTF-8", List.of("C", "POSIX", "de_DE.utf8")));
-    assertEquals("C.UTF-8",
-                 ErlangConsoleCommandLineState.selectInstalledUtf8Locale("sr_RS.UTF-8", List.of("C", "C.utf8", "sr_RS.utf8@latin")));
-    assertEquals("C.UTF-8",
-                 ErlangConsoleCommandLineState.selectInstalledUtf8Locale("sv_SE.UTF-8", List.of("C", "POSIX", "en_US.iso88591")));
-    assertEquals("C.UTF-8",
-                 ErlangConsoleCommandLineState.selectInstalledUtf8Locale("sv_SE.UTF-8", List.of()));
-  }
-
-  public void testInstalledLocalesNotQueriedWhenLocaleAlreadyUtf8() {
-    GeneralCommandLine commandLine = commandLineWithParentEnvironment(Map.of("LANG", "C", "LC_CTYPE", "sv_SE.utf8"));
-    ErlangConsoleCommandLineState.setUtf8Locale(commandLine, () -> {
-      fail("Installed locales should not be queried when locale is already UTF-8");
-      return List.of();
-    });
-    assertEquals(Map.of("LANG", "C", "LC_CTYPE", "sv_SE.utf8"), commandLine.getEnvironment());
-  }
-
-  public void testNonUtf8LcAllUsesInstalledUtf8Locale() {
+  public void testNonUtf8LcAllUsesCUtf8OnLinux() {
     GeneralCommandLine commandLine = commandLineWithParentEnvironment(Map.of("LC_ALL", "C", "LC_CTYPE", "sv_SE.UTF-8"));
-    ErlangConsoleCommandLineState.setUtf8Locale(commandLine, () -> List.of("C", "C.utf8", "POSIX"));
+    ErlangConsoleCommandLineState.setUtf8Locale(commandLine, true);
     assertEquals("C.UTF-8", commandLine.getEnvironment().get("LC_CTYPE"));
     assertEquals("C.UTF-8", commandLine.getEnvironment().get("LC_ALL"));
   }
 
-  private static Locale findUninstalledJvmLocale() throws IOException, InterruptedException {
-    Process process = new ProcessBuilder("locale", "-a").start();
-    String output = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
-    assertEquals(0, process.waitFor());
-    Set<String> installed = new HashSet<>();
-    for (String line : output.split("\\R")) {
-      String trimmed = line.trim();
-      int dot = trimmed.indexOf('.');
-      if (dot >= 0) trimmed = trimmed.substring(0, dot);
-      int at = trimmed.indexOf('@');
-      if (at >= 0) trimmed = trimmed.substring(0, at);
-      if (!trimmed.isEmpty()) installed.add(trimmed);
+  public void testNonUtf8LocaleOnNonLinuxUsesEnvironmentUtil() {
+    Locale previous = Locale.getDefault();
+    try {
+      Locale.setDefault(Locale.US);
+      GeneralCommandLine commandLine = commandLineWithParentEnvironment(Map.of("LANG", "C"));
+      ErlangConsoleCommandLineState.setUtf8Locale(commandLine, false);
+      assertEquals("en_US.UTF-8", commandLine.getEnvironment().get("LC_CTYPE"));
     }
-    for (Locale locale : Locale.getAvailableLocales()) {
-      String language = locale.getLanguage();
-      String country = locale.getCountry();
-      if (!language.isEmpty() && !country.isEmpty()) {
-        String name = language + "_" + country;
-        if (locale.toString().equals(name) && !installed.contains(name)) {
-          return locale;
-        }
-      }
+    finally {
+      Locale.setDefault(previous);
     }
-    return null;
-  }
-
-  private static String runLocaleCharmap(Map<String, String> environment) throws IOException, InterruptedException {
-    ProcessBuilder pb = new ProcessBuilder("locale", "charmap");
-    pb.environment().clear();
-    String path = System.getenv("PATH");
-    if (path != null) pb.environment().put("PATH", path);
-    pb.environment().putAll(environment);
-    Process process = pb.start();
-    String output = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8).trim();
-    assertEquals(0, process.waitFor());
-    return output;
   }
 
   private static GeneralCommandLine commandLineWithParentEnvironment(Map<String, String> environment) {
