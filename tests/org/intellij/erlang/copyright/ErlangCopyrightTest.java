@@ -61,7 +61,23 @@ public class ErlangCopyrightTest extends ErlangLightPlatformCodeInsightFixtureTe
   public void testApp()     { doUpdateTest("foo.app", ErlangFileType.APP, "{application, foo, []}.\n"); }
   public void testConfig()  { doUpdateTest("sys.config", ErlangFileType.TERMS, "[{foo, []}].\n"); }
 
+  public void testModuleWithShebang() {
+    String shebang = "#!/usr/bin/env escript\n";
+    String body = "main(_) -> ok.\n";
+    String result = runUpdate("foo.erl", ErlangFileType.MODULE, shebang + body);
+    assertTrue(result, result.startsWith(shebang));
+    assertTrue(result, result.contains(NOTICE));
+    assertTrue(result, result.endsWith(body));
+  }
+
   private void doUpdateTest(String fileName, FileType expectedType, String text) {
+    String result = runUpdate(fileName, expectedType, text);
+    assertTrue(result, result.startsWith("%%"));
+    assertTrue(result, result.contains(NOTICE));
+    assertTrue(result, result.endsWith(text));
+  }
+
+  private String runUpdate(String fileName, FileType expectedType, String text) {
     PsiFile file = myFixture.configureByText(fileName, text);
     assertSame(expectedType, file.getVirtualFile().getFileType());
     assertTrue(FileTypeUtil.isSupportedFile(file));
@@ -78,9 +94,6 @@ public class ErlangCopyrightTest extends ErlangLightPlatformCodeInsightFixtureTe
       throw new RuntimeException(e);
     }
 
-    String result = myFixture.getEditor().getDocument().getText();
-    assertTrue(result, result.startsWith("%%"));
-    assertTrue(result, result.contains(NOTICE));
-    assertTrue(result, result.endsWith(text));
+    return myFixture.getEditor().getDocument().getText();
   }
 }
