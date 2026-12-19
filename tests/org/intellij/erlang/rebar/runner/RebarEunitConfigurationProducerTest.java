@@ -26,11 +26,19 @@ import com.intellij.openapi.actionSystem.PlatformCoreDataKeys;
 import com.intellij.openapi.command.WriteCommandAction;
 import com.intellij.openapi.util.Disposer;
 import com.intellij.openapi.util.Ref;
+import com.intellij.openapi.util.io.FileUtil;
+import com.intellij.openapi.vfs.LocalFileSystem;
 import com.intellij.openapi.vfs.VirtualFile;
 import com.intellij.psi.PsiElement;
 import com.intellij.psi.PsiFile;
+import com.intellij.psi.PsiManager;
 import com.intellij.testFramework.MapDataContext;
+import com.intellij.testFramework.PsiTestUtil;
 import com.intellij.testFramework.fixtures.BasePlatformTestCase;
+
+import java.io.File;
+import java.io.IOException;
+import org.intellij.erlang.eunit.ErlangUnitRunConfigurationProducer;
 import org.intellij.erlang.psi.ErlangFile;
 import org.intellij.erlang.psi.ErlangFunction;
 import org.intellij.erlang.rebar.settings.RebarSettings;
@@ -122,6 +130,102 @@ public class RebarEunitConfigurationProducerTest extends BasePlatformTestCase {
     assertNull(createConfiguration(function(a, "a1_test"), a));
   }
 
+  public void testRebarConfigBelowTheContentRoot() {
+    useRebar("rebar3");
+    PsiFile rebarConfig = myFixture.addFileToProject("services/foo/rebar.config", "{erl_opts, [debug_info]}.\n");
+    ErlangFile tests = (ErlangFile) myFixture.addFileToProject(
+      "services/foo/test/foo_tests.erl",
+      "-module(foo_tests).\n-include_lib(\"eunit/include/eunit.hrl\").\na_test() -> ok.\n");
+    ConfigurationContext context = createContext(function(tests, "a_test"), tests);
+
+    ConfigurationFromContext fromContext = getProducer().createConfigurationFromContext(context);
+    if (fromContext != null) {
+      RebarEunitRunConfiguration configuration = (RebarEunitRunConfiguration) fromContext.getConfiguration();
+      assertEquals(rebarConfig.getVirtualFile().getParent().getPath(),
+                   RebarRunningStateUtil.getWorkingDirectory(configuration));
+    }
+    else {
+      assertNotNull(RunConfigurationProducer.getInstance(ErlangUnitRunConfigurationProducer.class).createConfigurationFromContext(context));
+    }
+  }
+
+  public void testEunitProducerStepsAsideWhenRebarConfigIsBelowContentRoot() {
+    useRebar("rebar3");
+    PsiFile rebarConfig = myFixture.addFileToProject("services/foo/rebar.config", "{erl_opts, [debug_info]}.\n");
+    ErlangFile tests = (ErlangFile) myFixture.addFileToProject(
+      "services/foo/test/foo_tests.erl",
+      "-module(foo_tests).\n-include_lib(\"eunit/include/eunit.hrl\").\na_test() -> ok.\n");
+    ConfigurationContext context = createContext(function(tests, "a_test"), tests);
+
+    ConfigurationFromContext fromContext = getProducer().createConfigurationFromContext(context);
+    assertNotNull(fromContext);
+    RebarEunitRunConfiguration configuration = (RebarEunitRunConfiguration) fromContext.getConfiguration();
+    assertEquals(rebarConfig.getVirtualFile().getParent().getPath(),
+                 RebarRunningStateUtil.getWorkingDirectory(configuration));
+    assertNull(RunConfigurationProducer.getInstance(ErlangUnitRunConfigurationProducer.class).createConfigurationFromContext(context));
+  }
+
+  public void testUnrelatedRebarConfigOffersEunitNotRebar() {
+    useRebar("rebar3");
+    myFixture.addFileToProject("deps/other/rebar.config", "{erl_opts, [debug_info]}.\n");
+    ErlangFile tests = (ErlangFile) myFixture.addFileToProject(
+      "test/foo_tests.erl",
+      "-module(foo_tests).\n-include_lib(\"eunit/include/eunit.hrl\").\na_test() -> ok.\n");
+    ConfigurationContext context = createContext(function(tests, "a_test"), tests);
+
+    assertNull(getProducer().createConfigurationFromContext(context));
+    assertNotNull(RunConfigurationProducer.getInstance(ErlangUnitRunConfigurationProducer.class).createConfigurationFromContext(context));
+  }
+
+  public void testUmbrellaProjectUsesOutermostRebarConfig() {
+    useRebar("rebar3");
+    PsiFile rootConfig = myFixture.addFileToProject("rebar.config", "{erl_opts, [debug_info]}.\n");
+    myFixture.addFileToProject("apps/app1/rebar.config", "{erl_opts, [debug_info]}.\n");
+    ErlangFile tests = (ErlangFile) myFixture.addFileToProject(
+      "apps/app1/test/app1_tests.erl",
+      "-module(app1_tests).\n-include_lib(\"eunit/include/eunit.hrl\").\na_test() -> ok.\n");
+    ConfigurationContext context = createContext(function(tests, "a_test"), tests);
+
+    ConfigurationFromContext fromContext = getProducer().createConfigurationFromContext(context);
+    assertNotNull(fromContext);
+    RebarEunitRunConfiguration configuration = (RebarEunitRunConfiguration) fromContext.getConfiguration();
+    assertEquals("", configuration.getWorkingDirectory());
+    assertEquals(rootConfig.getVirtualFile().getParent().getPath(),
+                 RebarRunningStateUtil.getWorkingDirectory(configuration));
+  }
+
+  public void testIsConfigurationFromContextDistinguishesWorkingDirectory() {
+    useRebar("rebar3");
+    myFixture.addFileToProject("services/foo/rebar.config", "{erl_opts, [debug_info]}.\n");
+    myFixture.addFileToProject("services/bar/rebar.config", "{erl_opts, [debug_info]}.\n");
+    String testText = "-module(foo_tests).\n-include_lib(\"eunit/include/eunit.hrl\").\na_test() -> ok.\n";
+    ErlangFile fooTests = (ErlangFile) myFixture.addFileToProject("services/foo/test/foo_tests.erl", testText);
+    ErlangFile barTests = (ErlangFile) myFixture.addFileToProject("services/bar/test/foo_tests.erl", testText);
+
+    ConfigurationContext fooContext = createContext(function(fooTests, "a_test"), fooTests);
+    ConfigurationContext barContext = createContext(function(barTests, "a_test"), barTests);
+
+    RebarEunitConfigurationProducer producer = getProducer();
+    ConfigurationFromContext fromContext = producer.createConfigurationFromContext(fooContext);
+    assertNotNull(fromContext);
+    RebarEunitRunConfiguration configuration = (RebarEunitRunConfiguration) fromContext.getConfiguration();
+
+    assertTrue(producer.isConfigurationFromContext(configuration, fooContext));
+    assertFalse(producer.isConfigurationFromContext(configuration, barContext));
+  }
+
+  public void testSuitesInDifferentRebarProjectsDeclineRebarAndOfferEunit() {
+    useRebar("rebar3");
+    myFixture.addFileToProject("services/foo/rebar.config", "{erl_opts, [debug_info]}.\n");
+    myFixture.addFileToProject("services/bar/rebar.config", "{erl_opts, [debug_info]}.\n");
+    ErlangFile a = (ErlangFile) myFixture.addFileToProject("services/foo/test/a.erl", A);
+    ErlangFile b = (ErlangFile) myFixture.addFileToProject("services/bar/test/b.erl", B);
+    ConfigurationContext context = createContext(a.getFirstChild(), a, b);
+
+    assertNull(getProducer().createConfigurationFromContext(context));
+    assertNotNull(RunConfigurationProducer.getInstance(ErlangUnitRunConfigurationProducer.class).createConfigurationFromContext(context));
+  }
+
   public void testNoConfigurationWithoutElement() {
     useRebar("rebar3");
     ErlangFile a = addRebarProjectFile("a.erl", A);
@@ -179,6 +283,81 @@ public class RebarEunitConfigurationProducerTest extends BasePlatformTestCase {
     dataContext.put(CommonDataKeys.PROJECT, getProject());
     ConfigurationContext context = ConfigurationContext.getFromContext(dataContext, null);
     assertFalse(getProducer().isConfigurationFromContext(configuration("eunit", true), context));
+  }
+
+  public void testIsConfigurationFromContextRejectsWhenNoRebarConfig() {
+    useRebar("rebar3");
+    ErlangFile a = (ErlangFile) myFixture.addFileToProject("a.erl", A);
+    ConfigurationContext context = createContext(function(a, "a1_test"), a);
+    assertFalse(getProducer().isConfigurationFromContext(configuration("eunit --test=a:a1_test", true), context));
+  }
+
+  public void testIsConfigurationFromContextWithModuleBoundConfiguration() {
+    useRebar("rebar3");
+    ErlangFile a = addRebarProjectFile("a.erl", A);
+    ConfigurationContext rootContext = createContext(function(a, "a1_test"), a);
+    RebarEunitRunConfiguration configuration = configuration("eunit --test=a:a1_test", true);
+    configuration.setModule(getModule());
+
+    assertTrue(getProducer().isConfigurationFromContext(configuration, rootContext));
+  }
+
+  public void testIsConfigurationFromContextRejectsModuleBoundConfigurationForNestedRebarProject() {
+    useRebar("rebar3");
+    myFixture.addFileToProject("services/foo/rebar.config", "{erl_opts, [debug_info]}.\n");
+    ErlangFile a = (ErlangFile) myFixture.addFileToProject("services/foo/test/a.erl", A);
+    ConfigurationContext nestedContext = createContext(function(a, "a1_test"), a);
+    RebarEunitRunConfiguration configuration = configuration("eunit --test=a:a1_test", true);
+    configuration.setModule(getModule());
+
+    assertFalse(getProducer().isConfigurationFromContext(configuration, nestedContext));
+  }
+
+  public void testIsConfigurationFromContextMatchesModuleLessConfigurationAtProjectBase() throws IOException {
+    useRebar("rebar3");
+    String basePath = getProject().getBasePath();
+    assertNotNull(basePath);
+    File baseIo = new File(basePath);
+    File rebarConfigIo = new File(baseIo, "rebar.config");
+    File testFileIo = new File(baseIo, "a.erl");
+    FileUtil.writeToFile(rebarConfigIo, "{erl_opts, [debug_info]}.\n");
+    FileUtil.writeToFile(testFileIo, A);
+    VirtualFile baseDir = LocalFileSystem.getInstance().refreshAndFindFileByIoFile(baseIo);
+    assertNotNull(baseDir);
+    VirtualFile testVFile = LocalFileSystem.getInstance().refreshAndFindFileByIoFile(testFileIo);
+    assertNotNull(testVFile);
+    PsiTestUtil.addContentRoot(getModule(), baseDir);
+    try {
+      PsiFile psiFile = PsiManager.getInstance(getProject()).findFile(testVFile);
+      assertInstanceOf(psiFile, ErlangFile.class);
+      ErlangFile a = (ErlangFile) psiFile;
+      ConfigurationContext context = createContext(function(a, "a1_test"), a);
+      RebarEunitRunConfiguration configuration = configuration("eunit --test=a:a1_test", true);
+      assertNull(configuration.getConfigurationModule().getModule());
+      assertTrue(getProducer().isConfigurationFromContext(configuration, context));
+    }
+    finally {
+      PsiTestUtil.removeContentEntry(getModule(), baseDir);
+      FileUtil.delete(rebarConfigIo);
+      FileUtil.delete(testFileIo);
+    }
+  }
+
+  public void testWorkingDirectoryPreservesTrailingSpace() {
+    useRebar("rebar3");
+    PsiFile rebarConfig = myFixture.addFileToProject("services/foo /rebar.config", "{erl_opts, [debug_info]}.\n");
+    ErlangFile tests = (ErlangFile) myFixture.addFileToProject(
+      "services/foo /test/foo_tests.erl",
+      "-module(foo_tests).\n-include_lib(\"eunit/include/eunit.hrl\").\na_test() -> ok.\n");
+    ConfigurationContext context = createContext(function(tests, "a_test"), tests);
+
+    RebarEunitConfigurationProducer producer = getProducer();
+    ConfigurationFromContext fromContext = producer.createConfigurationFromContext(context);
+    assertNotNull(fromContext);
+    RebarEunitRunConfiguration configuration = (RebarEunitRunConfiguration) fromContext.getConfiguration();
+    assertEquals(rebarConfig.getVirtualFile().getParent().getPath(),
+                 RebarRunningStateUtil.getWorkingDirectory(configuration));
+    assertTrue(producer.isConfigurationFromContext(configuration, context));
   }
 
   @NotNull

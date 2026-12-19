@@ -16,29 +16,89 @@
 
 package org.intellij.erlang.eunit;
 
+import com.intellij.execution.actions.ConfigurationContext;
 import com.intellij.openapi.module.Module;
 import com.intellij.openapi.project.Project;
+import com.intellij.openapi.roots.ModuleRootManager;
 import com.intellij.openapi.util.text.StringUtil;
+import com.intellij.openapi.vfs.VfsUtilCore;
 import com.intellij.openapi.vfs.VirtualFile;
-import com.intellij.psi.search.FilenameIndex;
+import com.intellij.psi.PsiElement;
+import com.intellij.psi.PsiFile;
+import org.intellij.erlang.psi.ErlangFile;
 import org.intellij.erlang.rebar.settings.RebarSettings;
+import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.Collection;
 
 public class ErlangTestRunConfigProducersUtil {
+  private static final String REBAR_CONFIG = "rebar.config";
+
   private ErlangTestRunConfigProducersUtil() {
   }
 
-  public static boolean shouldProduceEunitTestRunConfiguration(@Nullable Project project, @Nullable Module module) {
-    return !shouldProduceRebarTestRunConfiguration(project, module);
+  public static boolean shouldProduceEunitTestRunConfiguration(@NotNull ConfigurationContext context, @Nullable PsiElement psiElement) {
+    return findRebarConfigDirectory(context, psiElement) == null;
   }
 
-  //TODO think of a more elegant way to learn if rebar is used in a module.
-  public static boolean shouldProduceRebarTestRunConfiguration(@Nullable Project project, @Nullable Module module) {
-    if (project == null || module == null) return false;
-    if (StringUtil.isEmpty(RebarSettings.getInstance(project).getRebarPath())) return false;
-    Collection<VirtualFile> configs = FilenameIndex.getVirtualFilesByName("rebar.config", module.getModuleContentScope());
-    return !configs.isEmpty();
+  @Nullable
+  public static VirtualFile findRebarConfigDirectory(@NotNull ConfigurationContext context, @Nullable PsiElement psiElement) {
+    Project project = context.getProject();
+    Module module = context.getModule();
+    if (project == null || module == null) return null;
+    if (StringUtil.isEmpty(RebarSettings.getInstance(project).getRebarPath())) return null;
+
+    Collection<ErlangFile> suites = ErlangUnitTestElementUtil.findFileTestElements(project, context.getDataContext());
+    if (!suites.isEmpty()) {
+      VirtualFile commonDir = null;
+      for (ErlangFile suite : suites) {
+        VirtualFile rebarDir = findRebarConfigDirectory(module, suite.getVirtualFile());
+        if (rebarDir == null) return null;
+        if (commonDir == null) {
+          commonDir = rebarDir;
+        }
+        else if (!commonDir.equals(rebarDir)) {
+          return null;
+        }
+      }
+      return commonDir;
+    }
+
+    PsiFile containingFile = psiElement != null ? psiElement.getContainingFile() : null;
+    return containingFile != null ? findRebarConfigDirectory(module, containingFile.getVirtualFile()) : null;
+  }
+
+  @Nullable
+  private static VirtualFile findRebarConfigDirectory(@NotNull Module module, @Nullable VirtualFile file) {
+    if (file == null) return null;
+    VirtualFile contentRoot = findContentRoot(module, file);
+    if (contentRoot == null) return null;
+
+    // Prefer the outermost rebar.config within the content root so umbrella projects run from their root.
+    VirtualFile rebarDir = null;
+    VirtualFile dir = file.isDirectory() ? file : file.getParent();
+    while (dir != null) {
+      VirtualFile config = dir.findChild(REBAR_CONFIG);
+      if (config != null && !config.isDirectory()) {
+        rebarDir = dir;
+      }
+      if (dir.equals(contentRoot)) break;
+      dir = dir.getParent();
+    }
+    return rebarDir;
+  }
+
+  @Nullable
+  private static VirtualFile findContentRoot(@NotNull Module module, @NotNull VirtualFile file) {
+    VirtualFile best = null;
+    for (VirtualFile root : ModuleRootManager.getInstance(module).getContentRoots()) {
+      if (VfsUtilCore.isAncestor(root, file, false)) {
+        if (best == null || VfsUtilCore.isAncestor(best, root, true)) {
+          best = root;
+        }
+      }
+    }
+    return best;
   }
 }

@@ -60,11 +60,13 @@ public class RebarEunitRerunFailedTestsActionTest extends BasePlatformTestCase {
     RebarEunitRunConfiguration original = new RebarEunitRunConfiguration(getProject(), "eunit");
     original.setEnvData(envData);
     original.setModule(getModule());
+    original.setWorkingDirectory("/repo/services/foo");
 
     RebarEunitRunConfiguration rerun = RebarEunitRerunFailedTestsAction.createRerunConfiguration(original, "eunit --module=sample_tests");
 
     assertEquals(envData, rerun.getEnvData());
     assertEquals(getModule(), rerun.getConfigurationModule().getModule());
+    assertEquals("/repo/services/foo", rerun.getWorkingDirectory());
     assertEquals("eunit --module=sample_tests", rerun.getCommand());
     assertTrue(rerun.isSkipDependencies());
   }

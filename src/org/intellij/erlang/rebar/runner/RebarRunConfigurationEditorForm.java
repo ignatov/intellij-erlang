@@ -20,9 +20,11 @@ import com.intellij.application.options.ModulesComboBox;
 import com.intellij.execution.configuration.EnvironmentVariablesComponent;
 import com.intellij.openapi.module.Module;
 import com.intellij.openapi.project.Project;
+import com.intellij.openapi.ui.TextFieldWithBrowseButton;
 import org.intellij.erlang.module.ErlangModuleType;
 import org.intellij.erlang.runconfig.ui.ErlangSettingsEditor;
 import org.intellij.erlang.sdk.ErlangSystemUtil;
+import org.intellij.erlang.utils.ErlangUiUtil;
 import org.jetbrains.annotations.NotNull;
 
 import javax.swing.*;
@@ -32,6 +34,7 @@ final class RebarRunConfigurationEditorForm extends ErlangSettingsEditor<RebarRu
   private JTextField myCommandText;
   private JCheckBox myRunInModuleCheckBox;
   private ModulesComboBox myModulesComboBox;
+  private TextFieldWithBrowseButton myWorkingDirectoryComponent;
   private JCheckBox mySkipDependenciesCheckBox;
   private EnvironmentVariablesComponent myEnvironmentVariablesComponent;
 
@@ -40,11 +43,13 @@ final class RebarRunConfigurationEditorForm extends ErlangSettingsEditor<RebarRu
     myRunInModuleCheckBox.addActionListener(e -> myModulesComboBox.setEnabled(myRunInModuleCheckBox.isSelected()));
     myModulesComboBox.setVisible(!ErlangSystemUtil.isSmallIde());
     myRunInModuleCheckBox.setVisible(!ErlangSystemUtil.isSmallIde());
+    ErlangUiUtil.installWorkingDirectoryChooser(myWorkingDirectoryComponent, project);
   }
 
   @Override
   protected void resetEditorFrom(@NotNull RebarRunConfigurationBase configuration) {
     myCommandText.setText(configuration.getCommand());
+    myWorkingDirectoryComponent.setText(configuration.getWorkingDirectory());
     mySkipDependenciesCheckBox.setSelected(configuration.isSkipDependencies());
     myEnvironmentVariablesComponent.setEnvData(configuration.getEnvData());
     Module module = null;
@@ -64,6 +69,7 @@ final class RebarRunConfigurationEditorForm extends ErlangSettingsEditor<RebarRu
   @Override
   protected void applyEditorTo(@NotNull RebarRunConfigurationBase rebarRunConfiguration) {
     rebarRunConfiguration.setCommand(myCommandText.getText());
+    rebarRunConfiguration.setWorkingDirectory(myWorkingDirectoryComponent.getText());
     rebarRunConfiguration.setSkipDependencies(mySkipDependenciesCheckBox.isSelected());
     rebarRunConfiguration.setEnvData(myEnvironmentVariablesComponent.getEnvData());
     Module selectedModule = myRunInModuleCheckBox.isSelected() ? myModulesComboBox.getSelectedModule() : null;
