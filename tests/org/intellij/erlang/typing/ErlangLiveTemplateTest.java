@@ -122,6 +122,38 @@ public class ErlangLiveTemplateTest extends ErlangLightPlatformCodeInsightFixtur
     );
   }
 
+  public void testCaseIsNotExpandedInComment() {
+    doNotExpandedTest(
+      """
+        foo(X) ->
+          %% handle the other case<caret>
+          ok."""
+    );
+  }
+
+  public void testCaseIsNotExpandedInString() {
+    doNotExpandedTest(
+      """
+        foo(X) ->
+          "the other case<caret>"."""
+    );
+  }
+
+  public void testDeclarationTemplateIsNotExpandedInComment() {
+    doNotExpandedTest(
+      """
+        %% some spec<caret>
+        foo() -> ok."""
+    );
+  }
+
+  private void doNotExpandedTest(@NotNull String text) {
+    myFixture.configureByText("a.erl", text);
+    myFixture.performEditorAction(IdeActions.ACTION_EXPAND_LIVE_TEMPLATE_BY_TAB);
+    assertNull("Template should not be started", TemplateManagerImpl.getTemplateState(myFixture.getEditor()));
+    myFixture.checkResult(text);
+  }
+
   private void doTabTest(@NotNull String before, @NotNull String after, String @NotNull ... stops) {
     myFixture.configureByText("a.erl", before);
     myFixture.performEditorAction(IdeActions.ACTION_EXPAND_LIVE_TEMPLATE_BY_TAB);
