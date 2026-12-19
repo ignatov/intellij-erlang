@@ -42,6 +42,7 @@ import com.intellij.patterns.PsiElementPattern;
 import com.intellij.psi.*;
 import com.intellij.psi.formatter.FormatterUtil;
 import com.intellij.psi.impl.ResolveScopeManager;
+import com.intellij.psi.impl.source.PostprocessReformattingAspect;
 import com.intellij.psi.impl.source.resolve.reference.ReferenceProvidersRegistry;
 import com.intellij.psi.impl.source.resolve.reference.impl.PsiMultiReference;
 import com.intellij.psi.scope.PsiScopeProcessor;
@@ -1235,8 +1236,8 @@ public class ErlangPsiImplUtil {
 
   @NotNull
   public static PsiElement setName(@NotNull ErlangQVar o, @NotNull String newName) {
-    o.replace(ErlangElementFactory.createQVarFromText(o.getProject(), newName));
-    return o;
+    PsiElement replacement = ErlangElementFactory.createQVarFromText(o.getProject(), newName);
+    return PostprocessReformattingAspect.getInstance(o.getProject()).disablePostprocessFormattingInside(() -> o.replace(replacement));
   }
 
   @NotNull
