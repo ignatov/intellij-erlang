@@ -388,6 +388,31 @@ public class ErlangRenameTest extends ErlangLightPlatformCodeInsightFixtureTestC
     myFixture.renameElementAtCaret("Y");
     myFixture.checkResult("-export([i/2]).\ni(Y, F) -> case Y = F() of _ -> Y = 1 end.\n");
   }
+
+  // issue 2339: renaming a variable on an indented line after a case must not re-indent that line
+  public void testVariableRenameAfterCaseKeepsIndent() {
+    myFixture.configureByText("a.erl", """
+      -module(a).
+      -export([f/1]).
+      f(X) ->
+          case X of
+              1 -> <caret>Y = 1;
+              _ -> Y = 2
+          end,
+          Y.
+      """);
+    myFixture.renameElementAtCaret("New");
+    assertEquals("""
+      -module(a).
+      -export([f/1]).
+      f(X) ->
+          case X of
+              1 -> New = 1;
+              _ -> New = 2
+          end,
+          New.
+      """, myFixture.getFile().getText());
+  }
   public void testCaseClausePatternTwice()        { doTest("Zz"); } // issue 1650
   public void testMatchLeftSeesEarlierBinding()   { doTest("Zz"); } // issue 1650
   public void testMatchLeftSeesEarlierCasePattern() { doTest("Zz"); } // issue 1650
