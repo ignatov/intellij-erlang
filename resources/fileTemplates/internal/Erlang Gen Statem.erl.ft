@@ -13,7 +13,7 @@
 
 -define(SERVER, ?MODULE).
 
--record(${NAME_ATOM}_state, {}).
+-record(${NAME_STATE_ATOM}, {}).
 
 %%%===================================================================
 %%% API
@@ -34,7 +34,7 @@ start_link() ->
 %% gen_statem:start_link/[3,4], this function is called by the new
 %% process to initialize.
 init([]) ->
-    {ok, state_name, #${NAME_ATOM}_state{}}.
+    {ok, state_name, #${NAME_STATE_ATOM}{}}.
 
 %% @private
 %% @doc This function is called by a gen_statem when it needs to find out
@@ -55,7 +55,7 @@ format_status(_Opt, [_PDict, _StateName, _State]) ->
 %% state name.  If callback_mode is state_functions, one of these
 %% functions is called when gen_statem receives and event from
 %% call/2, cast/2, or as a normal process message.
-state_name(_EventType, _EventContent, State = #${NAME_ATOM}_state{}) ->
+state_name(_EventType, _EventContent, State = #${NAME_STATE_ATOM}{}) ->
     NextStateName = next_state,
     {next_state, NextStateName, State}.
 
@@ -63,7 +63,7 @@ state_name(_EventType, _EventContent, State = #${NAME_ATOM}_state{}) ->
 %% @doc If callback_mode is handle_event_function, then whenever a
 %% gen_statem receives an event from call/2, cast/2, or as a normal
 %% process message, this function is called.
-handle_event(_EventType, _EventContent, _StateName, State = #${NAME_ATOM}_state{}) ->
+handle_event(_EventType, _EventContent, _StateName, State = #${NAME_STATE_ATOM}{}) ->
     NextStateName = the_next_state_name,
     {next_state, NextStateName, State}.
 
@@ -72,12 +72,12 @@ handle_event(_EventType, _EventContent, _StateName, State = #${NAME_ATOM}_state{
 %% terminate. It should be the opposite of Module:init/1 and do any
 %% necessary cleaning up. When it returns, the gen_statem terminates with
 %% Reason. The return value is ignored.
-terminate(_Reason, _StateName, _State = #${NAME_ATOM}_state{}) ->
+terminate(_Reason, _StateName, _State = #${NAME_STATE_ATOM}{}) ->
     ok.
 
 %% @private
 %% @doc Convert process state when code is changed
-code_change(_OldVsn, StateName, State = #${NAME_ATOM}_state{}, _Extra) ->
+code_change(_OldVsn, StateName, State = #${NAME_STATE_ATOM}{}, _Extra) ->
     {ok, StateName, State}.
 
 %%%===================================================================
