@@ -17,6 +17,8 @@ package org.intellij.erlang.template;
 
 import com.intellij.codeInsight.template.TemplateActionContext;
 import com.intellij.codeInsight.template.TemplateContextType;
+import com.intellij.openapi.util.TextRange;
+import com.intellij.psi.PsiComment;
 import com.intellij.psi.PsiElement;
 import com.intellij.psi.PsiErrorElement;
 import com.intellij.psi.PsiFile;
@@ -24,6 +26,7 @@ import com.intellij.psi.PsiWhiteSpace;
 import com.intellij.psi.util.PsiTreeUtil;
 import com.intellij.psi.util.PsiUtilCore;
 import org.intellij.erlang.ErlangLanguage;
+import org.intellij.erlang.ErlangParserDefinition;
 import org.intellij.erlang.ErlangTypes;
 import org.intellij.erlang.parser.ErlangParserUtil;
 import org.intellij.erlang.psi.ErlangClauseBody;
@@ -44,10 +47,22 @@ public abstract class ErlangContextType extends TemplateContextType {
     int offset = templateActionContext.getStartOffset();
     if (!PsiUtilCore.getLanguageAtOffset(file, offset).isKindOf(ErlangLanguage.INSTANCE)) return false;
     PsiElement element = file.findElementAt(offset);
-    if (element instanceof PsiWhiteSpace) {
+    if (element == null || element instanceof PsiWhiteSpace) {
       return false;
     }
-    return element != null && isInContext(element);
+    if (isCommentOrString(element)) {
+      if (!templateActionContext.isSurrounding()) return false;
+      TextRange range = element.getTextRange();
+      if (offset > range.getStartOffset() || templateActionContext.getEndOffset() < range.getEndOffset()) {
+        return false;
+      }
+    }
+    return isInContext(element);
+  }
+
+  private static boolean isCommentOrString(@NotNull PsiElement element) {
+    return element instanceof PsiComment ||
+           ErlangParserDefinition.LITERALS.contains(PsiUtilCore.getElementType(element));
   }
 
   protected abstract boolean isInContext(PsiElement element);
