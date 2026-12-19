@@ -20,6 +20,8 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.intellij.ide.actions.CreateFileFromTemplateDialog;
 import com.intellij.ide.fileTemplates.FileTemplateManager;
+import com.intellij.ide.fileTemplates.FileTemplateUtil;
+import com.intellij.ide.fileTemplates.impl.CustomFileTemplate;
 import com.intellij.openapi.ui.InputValidatorEx;
 import com.intellij.psi.PsiDirectory;
 import com.intellij.psi.PsiErrorElement;
@@ -29,12 +31,15 @@ import org.intellij.erlang.ErlangFileType;
 import org.intellij.erlang.psi.ErlangFile;
 import org.intellij.erlang.statistics.ErlangUsageCollector;
 import org.intellij.erlang.statistics.ErlangUsageStatistics;
+import org.intellij.erlang.template.ErlangCreateFromTemplateHandler;
 import org.intellij.erlang.utils.ErlangLightPlatformCodeInsightFixtureTestCase;
 import org.jetbrains.annotations.NotNull;
 
 import java.lang.reflect.Proxy;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 public class CreateErlangFileActionTest extends ErlangLightPlatformCodeInsightFixtureTestCase {
   private static final List<String> TEMPLATES = List.of(
@@ -211,6 +216,35 @@ public class CreateErlangFileActionTest extends ErlangLightPlatformCodeInsightFi
     assertTrue(file.getText(), file.getText().contains("'my-app_sup':start_link().\n"));
     assertFalse(file.getText(), file.getText().contains("'my-app'_sup"));
     assertNull(file.getText(), PsiTreeUtil.findChildOfType(file, PsiErrorElement.class));
+  }
+
+  public void testCustomTemplatePreservesOperatorAfterQuotedNameAtom() throws Exception {
+    CustomFileTemplate template = new CustomFileTemplate("custom_op", "erl");
+    template.setReformatCode(false);
+    template.setText("-module(${NAME_ATOM}).\nf(X) -> X =:= ${NAME_ATOM}andalso true.\n");
+    PsiFile file = (PsiFile) FileTemplateUtil.createFromTemplate(template, "MyServer", null, directory());
+    assertNotNull(file);
+    assertTrue(file.getText(), file.getText().contains("f(X) -> X =:= 'MyServer'andalso true.\n"));
+    assertNull(file.getText(), PsiTreeUtil.findChildOfType(file, PsiErrorElement.class));
+  }
+
+  public void testCustomTemplatePreservesStringLiteralContainingQuotedName() throws Exception {
+    CustomFileTemplate template = new CustomFileTemplate("custom_str", "erl");
+    template.setReformatCode(false);
+    template.setText("-module(${NAME_ATOM}).\nf() -> \"'MyServer'_state\".\n");
+    PsiFile file = (PsiFile) FileTemplateUtil.createFromTemplate(template, "MyServer", null, directory());
+    assertNotNull(file);
+    assertTrue(file.getText(), file.getText().contains("f() -> \"'MyServer'_state\".\n"));
+    assertNull(file.getText(), PsiTreeUtil.findChildOfType(file, PsiErrorElement.class));
+  }
+
+  public void testPreparePropertiesPopulatesSuffixedAtomsWhenMissing() {
+    Map<String, Object> props = new HashMap<>();
+    props.put("NAME", "My-App");
+    new ErlangCreateFromTemplateHandler().prepareProperties(props);
+    assertEquals("'My-App'", props.get("NAME_ATOM"));
+    assertEquals("'My-App_state'", props.get("NAME_STATE_ATOM"));
+    assertEquals("'My-App_sup'", props.get("NAME_SUP_ATOM"));
   }
 
   public void testCreateAppResourceKeepsExtensionOfAnotherKind() {
