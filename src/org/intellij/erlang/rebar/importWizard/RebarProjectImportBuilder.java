@@ -24,6 +24,7 @@ import com.intellij.openapi.diagnostic.Logger;
 import com.intellij.openapi.module.ModifiableModuleModel;
 import com.intellij.openapi.module.Module;
 import com.intellij.openapi.module.ModuleManager;
+import com.intellij.openapi.module.ModuleWithNameAlreadyExists;
 import com.intellij.openapi.progress.ProgressIndicator;
 import com.intellij.openapi.progress.ProgressManager;
 import com.intellij.openapi.progress.Task;
@@ -36,6 +37,7 @@ import com.intellij.openapi.roots.ex.ProjectRootManagerEx;
 import com.intellij.openapi.roots.ui.configuration.ModulesProvider;
 import com.intellij.openapi.ui.DialogWrapper;
 import com.intellij.openapi.ui.Messages;
+import com.intellij.openapi.util.io.FileUtil;
 import com.intellij.openapi.util.text.StringUtil;
 import com.intellij.openapi.vfs.VfsUtilCore;
 import com.intellij.openapi.vfs.VirtualFile;
@@ -56,10 +58,12 @@ import org.intellij.erlang.sdk.ErlangSdkType;
 import org.jetbrains.annotations.NonNls;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
+import org.jetbrains.jps.model.serialization.CannotLoadJpsModelException;
 
 import javax.swing.*;
 import java.io.File;
 import java.io.IOException;
+import java.nio.file.Path;
 import java.util.*;
 import java.util.regex.Pattern;
 
@@ -255,14 +259,23 @@ public class RebarProjectImportBuilder extends ProjectImportBuilder<ImportedOtpA
     final List<ModifiableRootModel> createdRootModels = new ArrayList<>();
     final ModifiableModuleModel obtainedModuleModel =
       moduleModel != null ? moduleModel : ModuleManager.getInstance(project).getModifiableModel();
+    Set<String> skippedAppNames = findCollidingAppNames(obtainedModuleModel, mySelectedOtpApps);
+    Map<ImportedOtpApp, Module> loadedModules = loadExistingModules(project, obtainedModuleModel, mySelectedOtpApps, skippedAppNames);
     for (ImportedOtpApp importedOtpApp : mySelectedOtpApps) {
+      if (skippedAppNames.contains(importedOtpApp.getName())) {
+        continue;
+      }
       VirtualFile ideaModuleDir = importedOtpApp.getRoot();
-      String ideaModuleDirPath = ideaModuleDir.getCanonicalPath();
-      String ideaModuleFile = ideaModuleDirPath + File.separator + importedOtpApp.getName() + ".iml";
-      Module module = obtainedModuleModel.newModule(ideaModuleFile, ErlangModuleType.getInstance().getId());
+      Module module = loadedModules.get(importedOtpApp);
+      boolean configureModule = module == null;
+      if (module == null) {
+        String ideaModuleDirPath = ideaModuleDir.getCanonicalPath();
+        String ideaModuleFile = ideaModuleDirPath + File.separator + importedOtpApp.getName() + ".iml";
+        module = obtainedModuleModel.newModule(ideaModuleFile, ErlangModuleType.getInstance().getId());
+      }
       createdModules.add(module);
       importedOtpApp.setModule(module);
-      if (importedOtpApp.getIdeaModuleFile() == null) {
+      if (configureModule) {
         ModifiableRootModel rootModel = ModuleRootManager.getInstance(module).getModifiableModel();
         // Make it inherit SDK from the project.
         rootModel.inheritSdk();
@@ -282,12 +295,24 @@ public class RebarProjectImportBuilder extends ProjectImportBuilder<ImportedOtpA
         compilerModuleExt.setCompilerOutputPathForTests(ideaModuleDir + File.separator + ".eunit");
         createdRootModels.add(rootModel);
         // Set inter-module dependencies
-        resolveModuleDeps(rootModel, importedOtpApp, projectSdk, selectedAppNames);
+        resolveModuleDeps(rootModel, importedOtpApp, projectSdk, selectedAppNames, skippedAppNames);
       }
     }
     // Commit project structure.
     LOG.info("Commit project structure");
     ApplicationManager.getApplication().runWriteAction(() -> {
+      for (Map.Entry<ImportedOtpApp, Module> entry : loadedModules.entrySet()) {
+        String expectedName = entry.getKey().getName();
+        Module loadedModule = entry.getValue();
+        if (!expectedName.equals(loadedModule.getName())) {
+          try {
+            obtainedModuleModel.renameModule(loadedModule, expectedName);
+          }
+          catch (ModuleWithNameAlreadyExists e) {
+            LOG.warn("Failed to rename loaded module '" + loadedModule.getName() + "' to '" + expectedName + "'", e);
+          }
+        }
+      }
       for (ModifiableRootModel rootModel : createdRootModels) {
         rootModel.commit();
       }
@@ -451,22 +476,105 @@ public class RebarProjectImportBuilder extends ProjectImportBuilder<ImportedOtpA
     }
   }
 
+  @NotNull
+  private static Set<String> findCollidingAppNames(@NotNull ModifiableModuleModel moduleModel,
+                                                   @NotNull List<ImportedOtpApp> importedOtpApps) {
+    Set<String> collidingAppNames = new HashSet<>();
+    for (ImportedOtpApp importedOtpApp : importedOtpApps) {
+      String appName = importedOtpApp.getName();
+      Module existing = moduleModel.findModuleByName(appName);
+      if (existing == null) continue;
+      String moduleFilePath = getModuleFilePath(importedOtpApp);
+      if (!isSameModuleFile(existing, moduleFilePath)) {
+        LOG.warn("Skipping module '" + appName + "' at " + moduleFilePath +
+                 ": a module with the same name already exists at " + existing.getModuleNioFile());
+        collidingAppNames.add(appName);
+      }
+    }
+    return collidingAppNames;
+  }
+
+  @NotNull
+  private static String getModuleFilePath(@NotNull ImportedOtpApp importedOtpApp) {
+    VirtualFile existingModuleFile = importedOtpApp.getIdeaModuleFile();
+    if (existingModuleFile != null && existingModuleFile.isValid()) {
+      return existingModuleFile.getPath();
+    }
+    VirtualFile ideaModuleDir = importedOtpApp.getRoot();
+    String ideaModuleDirPath = ideaModuleDir.getCanonicalPath();
+    if (ideaModuleDirPath == null) {
+      ideaModuleDirPath = ideaModuleDir.getPath();
+    }
+    return ideaModuleDirPath + File.separator + importedOtpApp.getName() + ".iml";
+  }
+
+  @NotNull
+  private static Map<ImportedOtpApp, Module> loadExistingModules(@NotNull Project project,
+                                                                 @NotNull ModifiableModuleModel moduleModel,
+                                                                 @NotNull List<ImportedOtpApp> importedOtpApps,
+                                                                 @NotNull Set<String> skippedAppNames) {
+    if (!ContainerUtil.exists(importedOtpApps,
+                              app -> app.getIdeaModuleFile() != null && !skippedAppNames.contains(app.getName()))) {
+      return Collections.emptyMap();
+    }
+    return ProgressManager.getInstance().runProcessWithProgressSynchronously(() -> {
+      Map<ImportedOtpApp, Module> loaded = new LinkedHashMap<>();
+      for (ImportedOtpApp importedOtpApp : importedOtpApps) {
+        ProgressManager.checkCanceled();
+        if (skippedAppNames.contains(importedOtpApp.getName())) continue;
+        VirtualFile existingModuleFile = importedOtpApp.getIdeaModuleFile();
+        if (existingModuleFile == null) continue;
+        Module module = loadExistingModule(moduleModel, importedOtpApp, existingModuleFile);
+        if (module != null) {
+          loaded.put(importedOtpApp, module);
+        }
+      }
+      return loaded;
+    }, "Loading Existing Modules", false, project);
+  }
+
+  @Nullable
+  private static Module loadExistingModule(@NotNull ModifiableModuleModel moduleModel,
+                                           @NotNull ImportedOtpApp importedOtpApp,
+                                           @NotNull VirtualFile existingModuleFile) {
+    if (!existingModuleFile.isValid()) return null;
+    String expectedName = importedOtpApp.getName();
+    String moduleFilePath = existingModuleFile.getPath();
+    Module existing = moduleModel.findModuleByName(expectedName);
+    if (existing != null) {
+      return isSameModuleFile(existing, moduleFilePath) ? existing : null;
+    }
+    String fileModuleName = StringUtil.trimEnd(existingModuleFile.getName(), ".iml");
+    if (!expectedName.equals(fileModuleName) && moduleModel.findModuleByName(fileModuleName) != null) {
+      return null;
+    }
+    try {
+      return moduleModel.loadModule(moduleFilePath);
+    }
+    catch (IOException | ModuleWithNameAlreadyExists | CannotLoadJpsModelException e) {
+      LOG.warn("Failed to load existing module file " + moduleFilePath, e);
+      return null;
+    }
+  }
+
+  private static boolean isSameModuleFile(@NotNull Module existing, @NotNull String moduleFilePath) {
+    String existingPath = existing.getModuleNioFile().toAbsolutePath().normalize().toString();
+    String candidatePath = Path.of(moduleFilePath).toAbsolutePath().normalize().toString();
+    return FileUtil.pathsEqual(existingPath, candidatePath);
+  }
+
   private static boolean findIdeaModuleFiles(@NotNull List<ImportedOtpApp> importedOtpApps) {
     boolean ideaModuleFileExists = false;
     for (ImportedOtpApp importedOtpApp : importedOtpApps) {
       VirtualFile applicationRoot = importedOtpApp.getRoot();
       String ideaModuleName = importedOtpApp.getName();
       VirtualFile imlFile = applicationRoot.findChild(ideaModuleName + ".iml");
-      if (imlFile != null) {
+      if (imlFile != null && !imlFile.isDirectory()) {
         ideaModuleFileExists = true;
         importedOtpApp.setIdeaModuleFile(imlFile);
       }
       else {
-        VirtualFile emlFile = applicationRoot.findChild(ideaModuleName + ".eml");
-        if (emlFile != null) {
-          ideaModuleFileExists = true;
-          importedOtpApp.setIdeaModuleFile(emlFile);
-        }
+        importedOtpApp.setIdeaModuleFile(null);
       }
     }
     return ideaModuleFileExists;
@@ -476,10 +584,16 @@ public class RebarProjectImportBuilder extends ProjectImportBuilder<ImportedOtpA
   private static Set<String> resolveModuleDeps(@NotNull ModifiableRootModel rootModel,
                                                @NotNull ImportedOtpApp importedOtpApp,
                                                @Nullable Sdk projectSdk,
-                                               @NotNull Set<String> allImportedAppNames) {
+                                               @NotNull Set<String> allImportedAppNames,
+                                               @NotNull Set<String> skippedAppNames) {
     HashSet<String> unresolvedAppNames = new HashSet<>();
     for (String depAppName : importedOtpApp.getDeps()) {
-      if (allImportedAppNames.contains(depAppName)) {
+      if (skippedAppNames.contains(depAppName)) {
+        LOG.warn("Skipping dependency of module '" + importedOtpApp.getName() + "' on '" + depAppName +
+                 "': imported application was skipped due to a module name collision");
+        unresolvedAppNames.add(depAppName);
+      }
+      else if (allImportedAppNames.contains(depAppName)) {
         rootModel.addInvalidModuleEntry(depAppName);
       }
       else if (projectSdk != null && isSdkOtpApp(depAppName, projectSdk)) {
