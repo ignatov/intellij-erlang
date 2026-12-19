@@ -161,6 +161,26 @@ public class CreateErlangFileActionTest extends ErlangLightPlatformCodeInsightFi
     assertNull(file.getText(), PsiTreeUtil.findChildOfType(file, PsiErrorElement.class));
   }
 
+  public void testCreateGenServerWithNameThatNeedsQuotes() {
+    PsiFile file = new CreateErlangFileAction().createFile("MyServer", "Erlang Gen Server", directory());
+    assertNotNull(file);
+    assertEquals("MyServer.erl", file.getName());
+    assertTrue(file.getText(), file.getText().contains("-module('MyServer').\n"));
+    assertTrue(file.getText(), file.getText().contains("-record('MyServer_state', {}).\n"));
+    assertFalse(file.getText(), file.getText().contains("'MyServer'_state"));
+    assertNull(file.getText(), PsiTreeUtil.findChildOfType(file, PsiErrorElement.class));
+  }
+
+  public void testCreateMinimalApplicationWithNameThatNeedsQuotes() {
+    PsiFile file = new CreateErlangFileAction().createFile("my-app", "Erlang Application Minimal", directory());
+    assertNotNull(file);
+    assertEquals("my-app.erl", file.getName());
+    assertTrue(file.getText(), file.getText().contains("-module('my-app').\n"));
+    assertTrue(file.getText(), file.getText().contains("'my-app_sup':start_link().\n"));
+    assertFalse(file.getText(), file.getText().contains("'my-app'_sup"));
+    assertNull(file.getText(), PsiTreeUtil.findChildOfType(file, PsiErrorElement.class));
+  }
+
   public void testCreateAppResourceKeepsExtensionOfAnotherKind() {
     PsiFile file = new CreateErlangFileAction().createFile("my_app.erl", "Erlang Application Resource File", directory());
     assertNotNull(file);
