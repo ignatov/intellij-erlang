@@ -102,6 +102,130 @@ public class ErlangMacroResolveTest extends ErlangLightPlatformCodeInsightFixtur
     assertEquals(List.of("-define(X, a)."), resolveAllBare(module("-module(m).\n-ifdef(MODULE).\n" + branches), "X"));
   }
 
+  public void testResolveAllWithoutAUseIfdefOfUndefinedPredefinedMacros() {
+    String branches = "-define(X, a).\n-else.\n-define(X, b).\n-endif.\n";
+    for (String macro : List.of("FUNCTION_NAME", "FUNCTION_ARITY", "BASE_MODULE", "BASE_MODULE_STRING")) {
+      assertEquals(macro, List.of("-define(X, b)."),
+                   resolveAllBare(module("-module(m).\n-ifdef(" + macro + ").\n" + branches), "X"));
+    }
+  }
+
+  public void testResolveAllWithoutAUseIfndefOfUndefinedPredefinedMacros() {
+    String branches = "-define(X, a).\n-else.\n-define(X, b).\n-endif.\n";
+    for (String macro : List.of("FUNCTION_NAME", "FUNCTION_ARITY", "BASE_MODULE", "BASE_MODULE_STRING")) {
+      assertEquals(macro, List.of("-define(X, a)."),
+                   resolveAllBare(module("-module(m).\n-ifndef(" + macro + ").\n" + branches), "X"));
+    }
+  }
+
+  public void testResolveAllWithoutAUseModuleAndBaseModuleTrackAttributes() {
+    String branches = "-define(X, a).\n-else.\n-define(X, b).\n-endif.\n";
+    for (String macro : List.of("MODULE", "MODULE_STRING")) {
+      assertEquals(macro + " before -module", List.of("-define(X, b)."),
+                   resolveAllBare(module("-ifdef(" + macro + ").\n" + branches + "-module(m).\n"), "X"));
+      assertEquals(macro + " after -module", List.of("-define(X, a)."),
+                   resolveAllBare(module("-module(m).\n-ifdef(" + macro + ").\n" + branches), "X"));
+      assertEquals(macro + " after conditional -module", List.of("-define(X, a).", "-define(X, b)."),
+                   resolveAllBare(module("-ifdef(FLAG).\n-module(m).\n-endif.\n-ifdef(" + macro + ").\n" + branches), "X"));
+    }
+    for (String macro : List.of("BASE_MODULE", "BASE_MODULE_STRING")) {
+      assertEquals(macro + " after -extends", List.of("-define(X, a)."),
+                   resolveAllBare(module("-module(m).\n-extends(base).\n-ifdef(" + macro + ").\n" + branches), "X"));
+      assertEquals(macro + " after -extends in ifndef", List.of("-define(X, b)."),
+                   resolveAllBare(module("-module(m).\n-extends(base).\n-ifndef(" + macro + ").\n" + branches), "X"));
+      assertEquals(macro + " after conditional -extends", List.of("-define(X, a).", "-define(X, b)."),
+                   resolveAllBare(module("-module(m).\n-ifdef(FLAG).\n-extends(base).\n-endif.\n-ifdef(" + macro + ").\n" + branches), "X"));
+    }
+  }
+
+  public void testResolveAllWithoutAUsePredefinedMacrosInHeader() {
+    String branches = "-define(X, a).\n-else.\n-define(X, b).\n-endif.\n";
+    for (String macro : List.of("MODULE", "MODULE_STRING", "BASE_MODULE", "BASE_MODULE_STRING")) {
+      ErlangFile h = (ErlangFile)myFixture.configureByText("h" + myCount++ + ".hrl", "-ifdef(" + macro + ").\n" + branches);
+      assertEquals(macro + " in header", List.of("-define(X, a).", "-define(X, b)."), resolveAllBare(h, "X"));
+    }
+    for (String macro : List.of("FUNCTION_NAME", "FUNCTION_ARITY")) {
+      ErlangFile h = (ErlangFile)myFixture.configureByText("h" + myCount++ + ".hrl", "-ifdef(" + macro + ").\n" + branches);
+      assertEquals(macro + " in header", List.of("-define(X, b)."), resolveAllBare(h, "X"));
+    }
+    ErlangFile h = (ErlangFile)myFixture.configureByText("h" + myCount++ + ".hrl", "-ifdef(MACHINE).\n" + branches);
+    assertEquals(List.of("-define(X, a)."), resolveAllBare(h, "X"));
+  }
+
+  public void testResolveAllWithoutAUseElifAfterDecidedPredefinedIfdef() {
+    String rest = "-define(X, a).\n-elif(?OTP_RELEASE >= 20).\n-define(X, b).\n-else.\n-define(X, c).\n-endif.\n";
+    assertEquals(List.of("-define(X, a)."), resolveAllBare(module("-module(m).\n-ifdef(MACHINE).\n" + rest), "X"));
+    assertEquals(List.of("-define(X, b).", "-define(X, c)."),
+                 resolveAllBare(module("-module(m).\n-ifdef(FUNCTION_NAME).\n" + rest), "X"));
+  }
+
+  public void testMacroReferenceResolvesToElseBranchOfUndefinedPredefinedIfdef() {
+    ErlangFile f = module("-module(m).\n-export([f/0]).\n-ifdef(FUNCTION_NAME).\n-define(X, a).\n-else.\n-define(X, b).\n-endif.\n" +
+                          "f() -> ?X.\n");
+    PsiElement ref = f.findReferenceAt(f.getText().indexOf("?X") + 1).resolve();
+    assertNotNull(ref);
+    assertEquals("-define(X, b).", ref.getText());
+  }
+
+  public void testResolveAllWithModuleAndExtendsFromIncludedHeader() {
+    String branches = "-define(X, a).\n-else.\n-define(X, b).\n-endif.\n";
+    for (String macro : List.of("BASE_MODULE", "BASE_MODULE_STRING")) {
+      ErlangFile f = moduleWithHeaders("-module(m).\n-include(\"base.hrl\").\n-ifdef(" + macro + ").\n" + branches,
+                                       "base.hrl", "-extends(base).\n");
+      assertEquals(macro + " after included -extends", List.of("-define(X, a)."), resolveAllBare(f, "X"));
+    }
+    for (String macro : List.of("MODULE", "MODULE_STRING")) {
+      ErlangFile f = moduleWithHeaders("-include(\"mod.hrl\").\n-ifdef(" + macro + ").\n" + branches,
+                                       "mod.hrl", "-module(m).\n");
+      assertEquals(macro + " after included -module", List.of("-define(X, a)."), resolveAllBare(f, "X"));
+    }
+    ErlangFile cond = moduleWithHeaders("-module(m).\n-ifdef(FLAG).\n-include(\"base.hrl\").\n-endif.\n-ifdef(BASE_MODULE).\n" + branches,
+                                        "base.hrl", "-extends(base).\n");
+    assertEquals(List.of("-define(X, a).", "-define(X, b)."), resolveAllBare(cond, "X"));
+  }
+
+  public void testResolveAllInModuleUsingHeaderWithModuleIfdef() {
+    String header = "-ifdef(MODULE).\n-define(X, a).\n-else.\n-define(X, b).\n-endif.\n";
+    ErlangFile f = moduleWithHeaders("-module(m).\n-export([f/0]).\n-include(\"h.hrl\").\nf() -> ?X.\n", "h.hrl", header);
+    assertEquals(List.of("-define(X, a)."), resolveAllBare(f, "X"));
+    PsiElement ref = f.findReferenceAt(f.getText().indexOf("?X") + 1).resolve();
+    assertNotNull(ref);
+    assertEquals("-define(X, a).", ref.getText());
+
+    ErlangFile before = moduleWithHeaders("-include(\"h.hrl\").\n-module(m).\n-export([f/0]).\nf() -> ?X.\n", "h.hrl", header);
+    assertEquals(List.of("-define(X, b)."), resolveAllBare(before, "X"));
+  }
+
+  public void testResolveAllExcludesDefinitionsFromInactiveInclude() {
+    ErlangFile f = moduleWithHeaders(
+      "-module(m).\n-ifndef(MACHINE).\n-include(\"skip.hrl\").\n-endif.\n" +
+      "-ifdef(FLAG).\n-define(X, a).\n-else.\n-define(X, b).\n-endif.\n",
+      "skip.hrl", "-ifndef(MACHINE).\n-define(X, wrong).\n-endif.\n");
+    assertEquals(List.of("-define(X, a).", "-define(X, b)."), resolveAllBare(f, "X"));
+  }
+
+  public void testResolveAllWithRepeatedGuardedIncludeChainIsBounded() {
+    int depth = 7, fanout = 10;
+    String[] headers = new String[depth * 2];
+    for (int i = 0; i < depth; i++) {
+      StringBuilder sb = new StringBuilder("-ifndef(H").append(i).append(").\n-define(H").append(i).append(", true).\n");
+      if (i + 1 < depth) {
+        for (int j = 0; j < fanout; j++) sb.append("-include(\"h").append(i + 1).append(".hrl\").\n");
+      }
+      else {
+        sb.append("-ifdef(MODULE).\n-define(X, a).\n-else.\n-define(X, b).\n-endif.\n");
+      }
+      sb.append("-endif.\n");
+      headers[i * 2] = "h" + i + ".hrl";
+      headers[i * 2 + 1] = sb.toString();
+    }
+    ErlangFile f = moduleWithHeaders("-module(m).\n-include(\"h0.hrl\").\n", headers);
+    long start = System.nanoTime();
+    assertEquals(List.of("-define(X, a)."), resolveAllBare(f, "X"));
+    long elapsedMs = (System.nanoTime() - start) / 1_000_000L;
+    assertTrue("Expected bounded include traversal, took " + elapsedMs + "ms", elapsedMs < 2000);
+  }
+
   /** The plugin does not evaluate -if and -elif conditions: every branch. */
   public void testResolveAllWithoutAUseIfAndElifBranches() {
     ErlangFile f = module("-module(m).\n-if(?OTP_RELEASE >= 99).\n-define(X, a).\n-elif(?OTP_RELEASE >= 20).\n-define(X, b).\n" +
