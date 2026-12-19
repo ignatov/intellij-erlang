@@ -180,6 +180,14 @@ public class ErlangParameterInfoHandlerTest extends ErlangLightPlatformCodeInsig
     doPresentationTest("bar() -> hash(<caret>).", 0, "[Term], Range");
   }
 
+  public void testBifPresentationSecondParameter() {
+    doPresentationTest("bar() -> hash(1, <caret>).", 1, "Term, [Range]");
+  }
+
+  public void testBifPresentationMiddleParameter() {
+    doPresentationTest("bar() -> setelement(1, <caret>, 3).", 1, "Index, [Tuple1], Value");
+  }
+
   public void testBifPresentationParameterBeyondArity() {
     doPresentationTest("bar() -> hash(1, 2, <caret>).", 2, "disabled: Term, Range");
   }
