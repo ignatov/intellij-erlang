@@ -16,12 +16,16 @@
 
 package org.intellij.erlang.typing;
 
+import com.intellij.codeInsight.template.TemplateActionContext;
+import com.intellij.codeInsight.template.impl.TemplateImpl;
 import com.intellij.codeInsight.template.impl.TemplateManagerImpl;
 import com.intellij.codeInsight.template.impl.TemplateState;
 import com.intellij.openapi.actionSystem.IdeActions;
 import com.intellij.openapi.command.WriteCommandAction;
 import org.intellij.erlang.utils.ErlangLightPlatformCodeInsightFixtureTestCase;
 import org.jetbrains.annotations.NotNull;
+
+import java.util.List;
 
 public class ErlangLiveTemplateTest extends ErlangLightPlatformCodeInsightFixtureTestCase {
   @Override
@@ -145,6 +149,85 @@ public class ErlangLiveTemplateTest extends ErlangLightPlatformCodeInsightFixtur
         %% some spec<caret>
         foo() -> ok."""
     );
+  }
+
+  public void testCaseIsNotExpandedInSinglePercentComment() {
+    doNotExpandedTest(
+      """
+        foo(X) ->
+          % handle the other case<caret>
+          ok."""
+    );
+  }
+
+  public void testDeclarationTemplateIsNotExpandedInTriplePercentComment() {
+    doNotExpandedTest(
+      """
+        %%% some spec<caret>
+        foo() -> ok."""
+    );
+  }
+
+  public void testDeclarationTemplateIsNotExpandedInShebang() {
+    doNotExpandedTest(
+      """
+        #!/usr/bin/env escript spec<caret>
+        foo() -> ok."""
+    );
+  }
+
+  public void testCaseIsNotExpandedInTripleQuotedString() {
+    doNotExpandedTest(
+      """
+        foo(X) ->
+          \"\"\"
+          case<caret>
+          \"\"\"."""
+    );
+  }
+
+  public void testCaseIsNotExpandedInSigilString() {
+    doNotExpandedTest(
+      """
+        foo(X) ->
+          ~s(the other case<caret>)."""
+    );
+  }
+
+  public void testSurroundTemplateApplicableOnWholeStringLiteral() {
+    myFixture.configureByText("a.erl", """
+      foo() ->
+        <selection>"hello"</selection>.""");
+    List<String> keys = applicableSurroundTemplateKeys();
+    assertTrue("Expected B surround template, got: " + keys, keys.contains("B"));
+    assertTrue("Expected T surround template, got: " + keys, keys.contains("T"));
+  }
+
+  public void testSurroundTemplateNotApplicableInsideStringLiteral() {
+    myFixture.configureByText("a.erl", """
+      foo() ->
+        "the <selection>other</selection> case".""");
+    assertEmpty(applicableSurroundTemplateKeys());
+
+    myFixture.configureByText("b.erl", """
+      foo() ->
+        <selection>"the</selection> other".""");
+    assertEmpty(applicableSurroundTemplateKeys());
+  }
+
+  public void testSurroundTemplateNotApplicableInsideComment() {
+    myFixture.configureByText("a.erl", """
+      foo() ->
+        %% <selection>comment</selection>
+        ok.""");
+    assertEmpty(applicableSurroundTemplateKeys());
+  }
+
+  private @NotNull List<String> applicableSurroundTemplateKeys() {
+    TemplateActionContext context = TemplateActionContext.surrounding(myFixture.getFile(), myFixture.getEditor());
+    return TemplateManagerImpl.listApplicableTemplates(context).stream()
+      .map(TemplateImpl::getKey)
+      .toList();
   }
 
   private void doNotExpandedTest(@NotNull String text) {
