@@ -98,8 +98,11 @@ public class ErlangCompositeElementImpl extends ASTWrapperPsiElement implements 
     if (processor instanceof ErlangVarProcessor && lastParent != null && element instanceof ErlangFakeBinaryExpression match && ErlangVarProcessor.isEvaluatedMatch(match)
         && match.getLeft() == lastParent && match.getRight() != null
         && !ErlangPsiImplUtil.processDeclarationRecursive(match.getRight(), processor, state, true)) return false;
-    // a place inside a receive sees none of the variables of its other clauses, so the walk skips them
-    if (processor instanceof ErlangVarProcessor && lastParent != null && element instanceof ErlangReceiveExpression) return processor.execute(element, state);
+    // a place inside a receive sees none of the variables of its other clauses; after a receive, all its clauses export their bindings
+    if (processor instanceof ErlangVarProcessor && element instanceof ErlangReceiveExpression receive) {
+      if (lastParent != null) return processor.execute(element, state);
+      return ErlangPsiImplUtil.processReceiveDeclarations(receive, processor, state);
+    }
     // catch clauses of a try expression do not share variables with each other or with code outside the catch
     if (element instanceof ErlangTryClauses) return processor.execute(element, state);
     return processor.execute(element, state) && ResolveUtil.processChildren(element, processor, state, lastParent, place);

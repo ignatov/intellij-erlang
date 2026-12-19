@@ -30,6 +30,7 @@ import com.intellij.openapi.editor.Document;
 import com.intellij.openapi.editor.Editor;
 import com.intellij.openapi.module.Module;
 import com.intellij.openapi.module.ModuleUtilCore;
+import com.intellij.openapi.progress.ProgressManager;
 import com.intellij.openapi.project.DumbService;
 import com.intellij.openapi.project.Project;
 import com.intellij.openapi.util.*;
@@ -84,6 +85,7 @@ import org.jetbrains.annotations.Nullable;
 import javax.swing.*;
 import java.io.File;
 import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -1360,6 +1362,26 @@ public class ErlangPsiImplUtil {
     return result;
   }
 
+  static boolean processReceiveDeclarations(@NotNull ErlangReceiveExpression o, @NotNull PsiScopeProcessor processor, @NotNull ResolveState state) {
+    boolean result = true;
+    for (ErlangCrClause c : o.getCrClauseList()) {
+      ErlangClauseBody clauseBody = c.getClauseBody();
+      boolean found = clauseBody != null && !processDeclarationRecursive(clauseBody, processor, state);
+      ErlangArgumentDefinition pattern = c.getArgumentDefinition();
+      if (!found && pattern != null) found = !processDeclarationRecursive(pattern, processor, state);
+      result &= !found;
+    }
+    ErlangAfterClauseBody afterClause = o.getAfterClauseBody();
+    if (afterClause != null) {
+      ErlangClauseBody clauseBody = afterClause.getClauseBody();
+      boolean found = clauseBody != null && !processDeclarationRecursive(clauseBody, processor, state);
+      ErlangExpression timeout = afterClause.getExpression();
+      if (!found && timeout != null) found = !processDeclarationRecursive(timeout, processor, state, true);
+      result &= !found;
+    }
+    return result;
+  }
+
   @SuppressWarnings("UnusedParameters")
   public static boolean processDeclarations(@NotNull ErlangModule o, @NotNull PsiScopeProcessor processor, @NotNull ResolveState state, PsiElement lastParent, @NotNull PsiElement place) {
     return processDeclarationRecursive(o, processor, state);
@@ -2388,13 +2410,16 @@ public class ErlangPsiImplUtil {
       if (cr1 != null && cr2 != null) {
         ErlangCaseExpression ce1 = PsiTreeUtil.getParentOfType(element, ErlangCaseExpression.class);
         ErlangCaseExpression ce2 = PsiTreeUtil.getParentOfType(origin, ErlangCaseExpression.class);
-        if (Comparing.equal(ce1, ce2) && Comparing.equal(bindingScope(element), bindingScope(origin))) return true;
+        if (ce1 != null && ce1 == ce2 && Comparing.equal(bindingScope(element), bindingScope(origin))) return true;
       }
+      ErlangReceiveExpression re1 = receiveBindingScope(element);
+      ErlangReceiveExpression re2 = receiveBindingScope(origin);
+      if (re1 != null && re1 == re2 && isExportedFromReceive(re1, origin.getText())) return true;
     }
     return false;
   }
 
-  // a fun clause, a try clause, a try-of clause or a comprehension below the case starts a new scope;
+  // a fun clause, a try clause, a non-case cr clause, an after clause or a comprehension below the case starts a new scope;
   // a variable that resolves is in the scope of the variable it resolves to
   @Nullable
   private static PsiElement bindingScope(@NotNull PsiElement variable) {
@@ -2402,14 +2427,63 @@ public class ErlangPsiImplUtil {
     PsiElement binding = reference != null ? reference.resolve() : null;
     PsiElement target = binding instanceof ErlangQVar ? binding : variable;
     for (PsiElement e = target.getParent(); e != null; e = e.getParent()) {
-      if (e instanceof ErlangCaseExpression || e instanceof ErlangFunClause || e instanceof ErlangTryClause || e instanceof ErlangListComprehension) {
+      if (e instanceof ErlangCaseExpression || e instanceof ErlangFunClause || e instanceof ErlangTryClause
+          || e instanceof ErlangListComprehension || e instanceof ErlangAfterClauseBody) {
         return e;
       }
-      if (e instanceof ErlangCrClause && e.getParent() instanceof ErlangTryExpression) {
+      if (e instanceof ErlangCrClause && !(e.getParent() instanceof ErlangCaseExpression)) {
         return e;
       }
     }
     return null;
+  }
+
+  @Nullable
+  private static ErlangReceiveExpression receiveBindingScope(@NotNull PsiElement variable) {
+    PsiReference reference = variable.getReference();
+    PsiElement binding = reference != null ? reference.resolve() : null;
+    PsiElement target = binding instanceof ErlangQVar ? binding : variable;
+    for (PsiElement e = target.getParent(); e != null; e = e.getParent()) {
+      if (e instanceof ErlangReceiveExpression receive) {
+        return receive;
+      }
+      if (e instanceof ErlangFunClause || e instanceof ErlangTryClause || e instanceof ErlangListComprehension) {
+        return null;
+      }
+      if (e instanceof ErlangCrClause && (e.getParent() instanceof ErlangTryExpression || e.getParent() instanceof ErlangMaybeExpression)) {
+        return null;
+      }
+    }
+    return null;
+  }
+
+  private static boolean isExportedFromReceive(@NotNull ErlangReceiveExpression receive, @NotNull String name) {
+    Map<String, Boolean> cache = CachedValuesManager.getCachedValue(receive, () ->
+      CachedValueProvider.Result.create(new ConcurrentHashMap<>(), receive.getContainingFile()));
+    return cache.computeIfAbsent(name, varName -> computeExportedFromReceive(receive, varName));
+  }
+
+  private static boolean computeExportedFromReceive(@NotNull ErlangReceiveExpression receive, @NotNull String name) {
+    PsiElement scope = PsiTreeUtil.getParentOfType(receive, ErlangClauseBody.class, ErlangMacrosDefinition.class);
+    if (scope == null) return false;
+    for (PsiElement current = receive; current != null && current != scope; current = current.getParent()) {
+      for (PsiElement sibling = current.getNextSibling(); sibling != null; sibling = sibling.getNextSibling()) {
+        ProgressManager.checkCanceled();
+        if (!(sibling instanceof ErlangCompositeElement)) continue;
+        for (ErlangQVar var : PsiTreeUtil.findChildrenOfAnyType(sibling, false, ErlangQVar.class)) {
+          ProgressManager.checkCanceled();
+          if (!name.equals(var.getText())) continue;
+          PsiReference ref = var.getReference();
+          if (ref instanceof PsiPolyVariantReference poly) {
+            for (ResolveResult result : poly.multiResolve(false)) {
+              PsiElement resolved = result.getElement();
+              if (resolved != null && PsiTreeUtil.isAncestor(receive, resolved, false)) return true;
+            }
+          }
+        }
+      }
+    }
+    return false;
   }
 
   public static class ErlangFunctionCallArgumentBase<T extends PsiElement> extends PatternCondition<T> {
