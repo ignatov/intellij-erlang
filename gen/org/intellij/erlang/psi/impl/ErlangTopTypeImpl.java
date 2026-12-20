@@ -28,6 +28,18 @@ public class ErlangTopTypeImpl extends ErlangTypeImpl implements ErlangTopType {
   }
 
   @Override
+  @Nullable
+  public ErlangArgumentList getArgumentList() {
+    return PsiTreeUtil.getChildOfType(this, ErlangArgumentList.class);
+  }
+
+  @Override
+  @Nullable
+  public ErlangMacros getMacros() {
+    return PsiTreeUtil.getChildOfType(this, ErlangMacros.class);
+  }
+
+  @Override
   @NotNull
   public List<ErlangType> getTypeList() {
     return PsiTreeUtil.getChildrenOfTypeAsList(this, ErlangType.class);

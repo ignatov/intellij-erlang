@@ -5775,7 +5775,7 @@ public class ErlangParser implements PsiParser, LightPsiParser {
   }
 
   /* ********************************************************** */
-  // [q_var '::'] type_list
+  // [(q_var | macros argument_list?) '::'] type_list
   public static boolean top_type(PsiBuilder b, int l) {
     if (!recursion_guard_(b, l, "top_type")) return false;
     boolean r;
@@ -5786,22 +5786,51 @@ public class ErlangParser implements PsiParser, LightPsiParser {
     return r;
   }
 
-  // [q_var '::']
+  // [(q_var | macros argument_list?) '::']
   private static boolean top_type_0(PsiBuilder b, int l) {
     if (!recursion_guard_(b, l, "top_type_0")) return false;
     top_type_0_0(b, l + 1);
     return true;
   }
 
-  // q_var '::'
+  // (q_var | macros argument_list?) '::'
   private static boolean top_type_0_0(PsiBuilder b, int l) {
     if (!recursion_guard_(b, l, "top_type_0_0")) return false;
     boolean r;
     Marker m = enter_section_(b);
-    r = q_var(b, l + 1);
+    r = top_type_0_0_0(b, l + 1);
     r = r && consumeToken(b, ERL_COLON_COLON);
     exit_section_(b, m, null, r);
     return r;
+  }
+
+  // q_var | macros argument_list?
+  private static boolean top_type_0_0_0(PsiBuilder b, int l) {
+    if (!recursion_guard_(b, l, "top_type_0_0_0")) return false;
+    boolean r;
+    Marker m = enter_section_(b);
+    r = q_var(b, l + 1);
+    if (!r) r = top_type_0_0_0_1(b, l + 1);
+    exit_section_(b, m, null, r);
+    return r;
+  }
+
+  // macros argument_list?
+  private static boolean top_type_0_0_0_1(PsiBuilder b, int l) {
+    if (!recursion_guard_(b, l, "top_type_0_0_0_1")) return false;
+    boolean r;
+    Marker m = enter_section_(b);
+    r = macros(b, l + 1);
+    r = r && top_type_0_0_0_1_1(b, l + 1);
+    exit_section_(b, m, null, r);
+    return r;
+  }
+
+  // argument_list?
+  private static boolean top_type_0_0_0_1_1(PsiBuilder b, int l) {
+    if (!recursion_guard_(b, l, "top_type_0_0_0_1_1")) return false;
+    argument_list(b, l + 1);
+    return true;
   }
 
   /* ********************************************************** */
@@ -6353,7 +6382,7 @@ public class ErlangParser implements PsiParser, LightPsiParser {
   }
 
   /* ********************************************************** */
-  // q_atom '(' top_type_list ')' | &macros top_type | var_type_guard
+  // q_atom '(' top_type_list ')' !'::' | &macros top_type | var_type_guard
   public static boolean type_guard(PsiBuilder b, int l) {
     if (!recursion_guard_(b, l, "type_guard")) return false;
     boolean r;
@@ -6365,7 +6394,7 @@ public class ErlangParser implements PsiParser, LightPsiParser {
     return r;
   }
 
-  // q_atom '(' top_type_list ')'
+  // q_atom '(' top_type_list ')' !'::'
   private static boolean type_guard_0(PsiBuilder b, int l) {
     if (!recursion_guard_(b, l, "type_guard_0")) return false;
     boolean r;
@@ -6374,7 +6403,18 @@ public class ErlangParser implements PsiParser, LightPsiParser {
     r = r && consumeToken(b, ERL_PAR_LEFT);
     r = r && top_type_list(b, l + 1);
     r = r && consumeToken(b, ERL_PAR_RIGHT);
+    r = r && type_guard_0_4(b, l + 1);
     exit_section_(b, m, null, r);
+    return r;
+  }
+
+  // !'::'
+  private static boolean type_guard_0_4(PsiBuilder b, int l) {
+    if (!recursion_guard_(b, l, "type_guard_0_4")) return false;
+    boolean r;
+    Marker m = enter_section_(b, l, _NOT_);
+    r = !consumeToken(b, ERL_COLON_COLON);
+    exit_section_(b, l, m, r, false, null);
     return r;
   }
 
