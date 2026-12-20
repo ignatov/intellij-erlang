@@ -221,10 +221,6 @@ public class ErlangAnnotator implements Annotator, DumbAware {
 
       @Override
       public void visitTypeGuard(@NotNull ErlangTypeGuard o) {
-        if (PsiTreeUtil.getParentOfType(o, ErlangMacrosDefinition.class) != null ||
-            ErlangPsiImplUtil.inParameterizedMacroCallArguments(o)) {
-          return;
-        }
         ErlangQVar constrainedVar = getConstrainedVariable(o);
         if (constrainedVar != null && "_".equals(constrainedVar.getName())) {
           annotationHolder.newAnnotation(HighlightSeverity.ERROR, "bad type variable")
