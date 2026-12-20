@@ -2153,6 +2153,62 @@ public class ErlangParser implements PsiParser, LightPsiParser {
   }
 
   /* ********************************************************** */
+  // q_atom '(' &(')' !('->' | when)) top_type_list ')'
+  static boolean empty_type_guard(PsiBuilder b, int l) {
+    if (!recursion_guard_(b, l, "empty_type_guard")) return false;
+    boolean r, p;
+    Marker m = enter_section_(b, l, _NONE_);
+    r = q_atom(b, l + 1);
+    r = r && consumeToken(b, ERL_PAR_LEFT);
+    r = r && empty_type_guard_2(b, l + 1);
+    p = r; // pin = 3
+    r = r && report_error_(b, top_type_list(b, l + 1));
+    r = p && consumeToken(b, ERL_PAR_RIGHT) && r;
+    exit_section_(b, l, m, r, p, null);
+    return r || p;
+  }
+
+  // &(')' !('->' | when))
+  private static boolean empty_type_guard_2(PsiBuilder b, int l) {
+    if (!recursion_guard_(b, l, "empty_type_guard_2")) return false;
+    boolean r;
+    Marker m = enter_section_(b, l, _AND_);
+    r = empty_type_guard_2_0(b, l + 1);
+    exit_section_(b, l, m, r, false, null);
+    return r;
+  }
+
+  // ')' !('->' | when)
+  private static boolean empty_type_guard_2_0(PsiBuilder b, int l) {
+    if (!recursion_guard_(b, l, "empty_type_guard_2_0")) return false;
+    boolean r;
+    Marker m = enter_section_(b);
+    r = consumeToken(b, ERL_PAR_RIGHT);
+    r = r && empty_type_guard_2_0_1(b, l + 1);
+    exit_section_(b, m, null, r);
+    return r;
+  }
+
+  // !('->' | when)
+  private static boolean empty_type_guard_2_0_1(PsiBuilder b, int l) {
+    if (!recursion_guard_(b, l, "empty_type_guard_2_0_1")) return false;
+    boolean r;
+    Marker m = enter_section_(b, l, _NOT_);
+    r = !empty_type_guard_2_0_1_0(b, l + 1);
+    exit_section_(b, l, m, r, false, null);
+    return r;
+  }
+
+  // '->' | when
+  private static boolean empty_type_guard_2_0_1_0(PsiBuilder b, int l) {
+    if (!recursion_guard_(b, l, "empty_type_guard_2_0_1_0")) return false;
+    boolean r;
+    r = consumeToken(b, ERL_ARROW);
+    if (!r) r = consumeToken(b, ERL_WHEN);
+    return r;
+  }
+
+  /* ********************************************************** */
   // 'export' <<attribute_tail export_functions>>
   public static boolean export(PsiBuilder b, int l) {
     if (!recursion_guard_(b, l, "export")) return false;
@@ -6353,13 +6409,14 @@ public class ErlangParser implements PsiParser, LightPsiParser {
   }
 
   /* ********************************************************** */
-  // q_atom '(' top_type_list ')' | &macros top_type | var_type_guard
+  // q_atom '(' top_type_list ')' | &macros top_type | empty_type_guard | var_type_guard
   public static boolean type_guard(PsiBuilder b, int l) {
     if (!recursion_guard_(b, l, "type_guard")) return false;
     boolean r;
     Marker m = enter_section_(b, l, _NONE_, ERL_TYPE_GUARD, "<type guard>");
     r = type_guard_0(b, l + 1);
     if (!r) r = type_guard_1(b, l + 1);
+    if (!r) r = empty_type_guard(b, l + 1);
     if (!r) r = var_type_guard(b, l + 1);
     exit_section_(b, l, m, r, false, null);
     return r;
@@ -6547,12 +6604,13 @@ public class ErlangParser implements PsiParser, LightPsiParser {
   public static boolean type_sig_guard(PsiBuilder b, int l) {
     if (!recursion_guard_(b, l, "type_sig_guard")) return false;
     if (!nextTokenIs(b, ERL_WHEN)) return false;
-    boolean r;
-    Marker m = enter_section_(b);
+    boolean r, p;
+    Marker m = enter_section_(b, l, _NONE_, ERL_TYPE_SIG_GUARD, null);
     r = consumeToken(b, ERL_WHEN);
+    p = r; // pin = 1
     r = r && type_guard_list(b, l + 1);
-    exit_section_(b, m, ERL_TYPE_SIG_GUARD, r);
-    return r;
+    exit_section_(b, l, m, r, p, null);
+    return r || p;
   }
 
   /* ********************************************************** */
