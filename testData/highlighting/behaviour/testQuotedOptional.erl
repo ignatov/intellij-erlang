@@ -1,0 +1,3 @@
+-module(testQuotedOptional).
+
+-behaviour(bQuotedOptional).
