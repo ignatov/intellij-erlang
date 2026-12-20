@@ -308,6 +308,16 @@ public class ErlangParserTest extends ErlangParserTestBase {
     assertEmpty("Parsed with a syntax error", rejected);
   }
 
+  // #2356: erlc compiles -define(V, X). with -spec f(X) -> X when ?V :: atom().
+  public void testSpecConstraintMacroVar() {
+    PsiFile file = parseText("-module(t).\n" +
+                             "-export([f/1]).\n" +
+                             "-define(V, X).\n" +
+                             "-spec f(X) -> X when ?V :: atom().\n" +
+                             "f(X) -> X.\n");
+    assertEmpty(PsiTreeUtil.findChildrenOfType(file, PsiErrorElement.class));
+  }
+
   // #1667: an unfinished `when X` above a function must not take the function into the constraint.
   public void testUnfinishedSpecConstraintKeepsNextFunction() {
     PsiFile file = parseText("-module(t).\n-export([f/1]).\n-spec f(X) -> X when X\nf(X) -> X.\n");
