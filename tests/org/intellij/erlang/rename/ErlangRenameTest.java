@@ -516,6 +516,25 @@ public class ErlangRenameTest extends ErlangLightPlatformCodeInsightFixtureTestC
     myFixture.checkResult("-type bar() :: [].\n-type t() :: foo | {foo} | bar().\n");
   }
 
+  // issue 2369: a remote type of a module that is not found is not the local type of the same name
+  public void testTypeNotRenamedInRemoteTypeOfUnknownModule() {
+    myFixture.configureByText("a.erl", """
+      -module(a).
+      -export([f/0]).
+      -type <caret>t() :: ok.
+      -spec f() -> no_such_mod:t().
+      f() -> ok.
+      """);
+    myFixture.renameElementAtCaret("u");
+    assertEquals("""
+      -module(a).
+      -export([f/0]).
+      -type u() :: ok.
+      -spec f() -> no_such_mod:t().
+      f() -> ok.
+      """, myFixture.getFile().getText());
+  }
+
   // issue 1992: rename started on an atom inside a type renames the atom, as it does when started in a body
   public void testAtomInType() {
     myFixture.configureByText("a.erl", "-type t() :: o<caret>k | {ok}.\nf() -> ok.\n");
