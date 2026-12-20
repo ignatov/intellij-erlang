@@ -54,6 +54,7 @@ public class ErlangGenerateDocIntentionTest extends ErlangQuickFixTestBase {
 
   public void testNoArgs()            { doGenerateDocTest(); }
   public void testWithArgs()          { doGenerateDocTest(); }
+  public void testLiteralBoundArguments() { doGenerateDocTest(); }
   public void testMultipleClauses()   { doGenerateDocTest(); }
   public void testAfterPlainComment() { doGenerateDocTest(); }
   public void testAfterDocumentedFunction() { doGenerateDocTest(); }
