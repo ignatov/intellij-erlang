@@ -7,6 +7,12 @@ import com.intellij.psi.PsiElement;
 
 public interface ErlangTopType extends ErlangType {
 
+  @Nullable
+  ErlangArgumentList getArgumentList();
+
+  @Nullable
+  ErlangMacros getMacros();
+
   @NotNull
   List<ErlangType> getTypeList();
 

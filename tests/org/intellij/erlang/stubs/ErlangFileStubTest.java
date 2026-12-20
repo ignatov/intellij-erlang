@@ -30,6 +30,7 @@ import org.intellij.erlang.psi.ErlangBehaviour;
 import org.intellij.erlang.psi.ErlangCallbackFunction;
 import org.intellij.erlang.psi.ErlangFile;
 import org.intellij.erlang.psi.ErlangFunction;
+import org.intellij.erlang.psi.ErlangSpecification;
 import org.intellij.erlang.psi.impl.ErlangBehaviourImpl;
 import org.intellij.erlang.stubs.types.ErlangFileElementType;
 import org.intellij.erlang.utils.ErlangLightPlatformCodeInsightFixtureTestCase;
@@ -177,6 +178,29 @@ public class ErlangFileStubTest extends ErlangLightPlatformCodeInsightFixtureTes
     List<String> optionalFromTree = new ArrayList<>();
     for (ErlangCallbackFunction f : file.getOptionalCallbacks()) optionalFromTree.add(f.getQAtom().getText());
     assertEquals(optionalFromStub, optionalFromTree);
+  }
+
+  // #2356: up to version 22, `when ?V :: atom().` created a spurious atom/0 function stub and
+  // `-spec h(?V :: atom(), integer()) -> ok.` recorded specification arity 1 instead of 2.
+  public void testMacroVarInSpecConstraintStubs() {
+    PsiFile file = myFixture.configureByText(
+      "t2356.erl",
+      "-module(t2356).\n" +
+      "-export([f/1, h/2]).\n" +
+      "-define(V, X).\n" +
+      "-spec f(X) -> X when ?V :: atom().\n" +
+      "f(X) -> X.\n" +
+      "-spec h(?V :: atom(), integer()) -> ok.\n" +
+      "h(_, _) -> ok.\n");
+    List<String> functions = new ArrayList<>();
+    List<String> specs = new ArrayList<>();
+    for (StubElement<?> stub : ((PsiFileImpl) file).calcStubTree().getPlainList()) {
+      if (stub.getPsi() instanceof ErlangFunction f) functions.add(f.getName() + "/" + f.getArity());
+      if (stub.getPsi() instanceof ErlangSpecification s) specs.add(s.getName() + "/" + s.getArity());
+    }
+    assertEquals(List.of("f/1", "h/2"), functions);
+    assertEquals(List.of("f/1", "h/2"), specs);
+    assertTrue(ErlangFileElementType.INSTANCE.getStubVersion() > 22);
   }
 
   private void doTestBehaviourFlag(String fileName, String text, boolean expected) {

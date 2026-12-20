@@ -308,6 +308,42 @@ public class ErlangParserTest extends ErlangParserTestBase {
     assertEmpty("Parsed with a syntax error", rejected);
   }
 
+  // #2356: erlc compiles -define(V, X). with -spec f(X) -> X when ?V :: atom().
+  public void testSpecConstraintMacroVar()              { doTest(false); }
+
+  // #2356: macro variables in spec guards (including parameterized macros) and top_type annotations.
+  public void testSpecConstraintMacroVarVariants() {
+    String[] forms = {
+      "-spec f(X) -> X when ?V :: atom() | integer().",
+      "-spec f(X) -> X when ?MV(X) :: atom().",
+      "-spec f(X) -> X when ?V :: atom(), ?MV(X) :: integer(), is_subtype(X, term()).",
+      "-spec f(X) -> X when ?MC(X, atom() | integer()).",
+      "-callback f(X) -> X when ?V :: atom().",
+      "-spec f(?V :: atom()) -> ok.",
+      "-spec f(?MV(X) :: atom()) -> ok.",
+      "-type t() :: {?V :: atom(), ?MV(Y) :: integer()}."
+    };
+    List<String> rejected = new ArrayList<>();
+    for (String form : forms) {
+      PsiFile file = parseText("-module(t).\n-export([f/1]).\n-define(V, X).\n-define(MV(A), A).\n-define(MC(A, T), A :: T).\n" +
+                               form + "\nf(X) -> X.\n");
+      if (PsiTreeUtil.hasErrorElements(file)) rejected.add(form);
+    }
+    assertEmpty("Parsed with a syntax error", rejected);
+  }
+
+  // #2356: non-macro calls before :: and incomplete macro variable constraints must still be errors.
+  public void testSpecConstraintMacroVarInvalid() {
+    String[] constraints = {"foo(X) :: atom()", "?V :: ", "?MV(X) :: "};
+    List<String> accepted = new ArrayList<>();
+    for (String constraint : constraints) {
+      PsiFile file = parseText("-module(t).\n-export([f/1]).\n-define(V, X).\n-define(MV(A), A).\n" +
+                               "-spec f(X) -> X when " + constraint + ".\nf(X) -> X.\n");
+      if (!PsiTreeUtil.hasErrorElements(file)) accepted.add(constraint);
+    }
+    assertEmpty("Parsed without a syntax error", accepted);
+  }
+
   // #1667: an unfinished `when X` above a function must not take the function into the constraint.
   public void testUnfinishedSpecConstraintKeepsNextFunction() {
     PsiFile file = parseText("-module(t).\n-export([f/1]).\n-spec f(X) -> X when X\nf(X) -> X.\n");

@@ -54,6 +54,7 @@ public final class ErlangStubChanges {
     "#1608 whether a function continues a form split by the parser's recovery",
     "#2042 a macro with arguments as the module of a remote type",
     "#2358 unfinished spec constraint after '::' keeps the next function",
+    "#2356 macros as constrained variables in spec guards and type annotations",
   };
 
   private ErlangStubChanges() {
