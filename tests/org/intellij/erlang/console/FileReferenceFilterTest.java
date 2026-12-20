@@ -223,6 +223,70 @@ public class FileReferenceFilterTest extends ErlangLightPlatformCodeInsightFixtu
     }
   }
 
+  public void testSeparatorFreePathWithSpaceInBasenamePreservesBasename() throws Exception {
+    VirtualFile indexedFile = myFixture.addFileToProject("src/my module.erl", "-module(my_module).\n").getVirtualFile();
+    File rootFile = new File(getProject().getBasePath(), "module.erl");
+    try {
+      FileUtil.writeToFile(rootFile, "-module(module).\n");
+      VirtualFile rootVFile = LocalFileSystem.getInstance().refreshAndFindFileByIoFile(rootFile);
+      assertNotNull(rootVFile);
+
+      FileReferenceFilter filter = new FileReferenceFilter(getProject(), ErlangConsoleUtil.COMPILATION_ERROR_PATH);
+
+      String directOutput = "my module.erl:12";
+      Filter.ResultItem directItem = filter.applyFilter(directOutput, directOutput.length()).getResultItems().getFirst();
+      assertEquals(0, directItem.getHighlightStartOffset());
+      assertEquals(16, directItem.getHighlightEndOffset());
+      assertEquals(indexedFile, getHyperlinkFile(directItem));
+
+      String proseOutput = "error in my module.erl:12";
+      Filter.ResultItem proseItem = filter.applyFilter(proseOutput, proseOutput.length()).getResultItems().getFirst();
+      assertEquals(9, proseItem.getHighlightStartOffset());
+      assertEquals(25, proseItem.getHighlightEndOffset());
+      assertEquals(indexedFile, getHyperlinkFile(proseItem));
+
+      String afterPunctOutput = "foo:bar(1) my module.erl:12";
+      Filter.ResultItem afterPunctItem = filter.applyFilter(afterPunctOutput, afterPunctOutput.length()).getResultItems().getFirst();
+      assertEquals(11, afterPunctItem.getHighlightStartOffset());
+      assertEquals(27, afterPunctItem.getHighlightEndOffset());
+      assertEquals(indexedFile, getHyperlinkFile(afterPunctItem));
+    }
+    finally {
+      FileUtil.delete(rootFile);
+      LocalFileSystem.getInstance().refreshIoFiles(List.of(rootFile));
+    }
+  }
+
+  public void testCompilationErrorLeadingSpaceDirectoryPreservedAtLineStart() throws Exception {
+    File leadingSpaceDir = new File(getProject().getBasePath(), " src");
+    File leadingSpaceFile = new File(leadingSpaceDir, "a_module.erl");
+    try {
+      FileUtil.writeToFile(leadingSpaceFile, "-module(a_module).\n");
+      VirtualFile leadingSpaceVFile = LocalFileSystem.getInstance().refreshAndFindFileByIoFile(leadingSpaceFile);
+      VirtualFile srcVFile = LocalFileSystem.getInstance().refreshAndFindFileByIoFile(new File(getProject().getBasePath(), "src/a_module.erl"));
+      assertNotNull(leadingSpaceVFile);
+      assertNotNull(srcVFile);
+
+      FileReferenceFilter filter = new FileReferenceFilter(getProject(), ErlangConsoleUtil.COMPILATION_ERROR_PATH);
+
+      String lineStartOutput = " src/a_module.erl:12";
+      Filter.ResultItem lineStartItem = filter.applyFilter(lineStartOutput, lineStartOutput.length()).getResultItems().getFirst();
+      assertEquals(0, lineStartItem.getHighlightStartOffset());
+      assertEquals(20, lineStartItem.getHighlightEndOffset());
+      assertEquals(leadingSpaceVFile, getHyperlinkFile(lineStartItem));
+
+      String afterTextOutput = "foo:bar(1) src/a_module.erl:12";
+      Filter.ResultItem afterTextItem = filter.applyFilter(afterTextOutput, afterTextOutput.length()).getResultItems().getFirst();
+      assertEquals(11, afterTextItem.getHighlightStartOffset());
+      assertEquals(30, afterTextItem.getHighlightEndOffset());
+      assertEquals(srcVFile, getHyperlinkFile(afterTextItem));
+    }
+    finally {
+      FileUtil.delete(leadingSpaceDir);
+      LocalFileSystem.getInstance().refreshIoFiles(List.of(leadingSpaceDir));
+    }
+  }
+
   private static VirtualFile getHyperlinkFile(@NotNull Filter.ResultItem item) {
     assertInstanceOf(item.getHyperlinkInfo(), OpenFileHyperlinkInfo.class);
     OpenFileDescriptor descriptor = ((OpenFileHyperlinkInfo) item.getHyperlinkInfo()).getDescriptor();

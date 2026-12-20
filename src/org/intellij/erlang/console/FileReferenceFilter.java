@@ -118,7 +118,8 @@ public final class FileReferenceFilter implements Filter {
     int fileLine = matchGroupToNumber(matcher, myLineMatchGroup);
     int fileCol = matchGroupToNumber(matcher, myColumnMatchGroup);
     boolean pathStartsMatch = matcher.start(0) == matcher.start(myFileMatchGroup);
-    ResolvedPath resolved = resolvePath(filePath, pathStartsMatch);
+    boolean atLineStart = matcher.start(myFileMatchGroup) == 0;
+    ResolvedPath resolved = resolvePath(filePath, pathStartsMatch, atLineStart);
     int startAdjustment = pathStartsMatch ? resolved.pathOffset() : 0;
     int highlightStartOffset = entireLength - line.length() + matcher.start(0) + startAdjustment;
     int highlightEndOffset = entireLength - line.length() + matcher.end(0);
@@ -139,7 +140,13 @@ public final class FileReferenceFilter implements Filter {
   }
 
   @NotNull
-  private ResolvedPath resolvePath(@NotNull String rawPath, boolean allowPrefixTrimming) {
+  private ResolvedPath resolvePath(@NotNull String rawPath, boolean allowPrefixTrimming, boolean atLineStart) {
+    if (!allowPrefixTrimming || atLineStart) {
+      VirtualFile literalFile = resolveByLocation(rawPath);
+      if (literalFile != null) {
+        return new ResolvedPath(literalFile, 0);
+      }
+    }
     int leadingSpaces = 0;
     if (allowPrefixTrimming) {
       while (leadingSpaces < rawPath.length() && rawPath.charAt(leadingSpaces) == ' ') {
@@ -147,24 +154,39 @@ public final class FileReferenceFilter implements Filter {
       }
     }
     String path = leadingSpaces > 0 ? rawPath.substring(leadingSpaces) : rawPath;
-    VirtualFile directFile = resolveByLocation(path);
-    if (directFile != null) {
-      return new ResolvedPath(directFile, leadingSpaces);
+    if (leadingSpaces > 0 || (allowPrefixTrimming && !atLineStart)) {
+      VirtualFile directFile = resolveByLocation(path);
+      if (directFile != null) {
+        return new ResolvedPath(directFile, leadingSpaces);
+      }
+    }
+    int lastSeparator = Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\'));
+    if (lastSeparator < 0) {
+      VirtualFile byFilename = resolveByFilename(path);
+      if (byFilename != null) {
+        return new ResolvedPath(byFilename, leadingSpaces);
+      }
     }
     if (allowPrefixTrimming) {
-      int[] suffixStarts = findSpaceSuffixStarts(path);
+      int[] suffixStarts = findSpaceSuffixStarts(path, lastSeparator);
       for (int start : suffixStarts) {
-        VirtualFile suffixFile = resolveByLocation(path.substring(start));
+        String suffix = path.substring(start);
+        VirtualFile suffixFile = resolveByLocation(suffix);
         if (suffixFile != null) {
           return new ResolvedPath(suffixFile, leadingSpaces + start);
         }
+        if (lastSeparator < 0) {
+          VirtualFile suffixByFilename = resolveByFilename(suffix);
+          if (suffixByFilename != null) {
+            return new ResolvedPath(suffixByFilename, leadingSpaces + start);
+          }
+        }
       }
     }
-    return new ResolvedPath(resolveByFilename(path), leadingSpaces);
+    return new ResolvedPath(lastSeparator >= 0 ? resolveByFilename(path) : null, leadingSpaces);
   }
 
-  private static int @NotNull [] findSpaceSuffixStarts(@NotNull String path) {
-    int lastSeparator = Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\'));
+  private static int @NotNull [] findSpaceSuffixStarts(@NotNull String path, int lastSeparator) {
     int maxStart = lastSeparator >= 0 ? lastSeparator : path.length() - 1;
     int[] reversed = new int[MAX_SPACE_SUFFIX_ATTEMPTS];
     int count = 0;
