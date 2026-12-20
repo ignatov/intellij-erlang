@@ -73,11 +73,9 @@ public final class PsiExprUtil {
         var rightQVar = getQVar(rightMaxExpr);
         if (rightQVar != null) return new AssignmentUnwrapResult(rightQVar, left);
       }
-      else {
-        if (right != null && left instanceof ErlangMaxExpression leftMaxExpr) {
-          var leftQVar = getQVar(leftMaxExpr);
-          if (leftQVar != null) return new AssignmentUnwrapResult(leftQVar, right);
-        }
+      if (right != null && left instanceof ErlangMaxExpression leftMaxExpr) {
+        var leftQVar = getQVar(leftMaxExpr);
+        if (leftQVar != null) return new AssignmentUnwrapResult(leftQVar, right);
       }
     }
 
