@@ -142,6 +142,7 @@ public class ErlangParserTest extends ErlangParserTestBase {
   public void testBinaryTypesErrors()                   { doTest(true);  }
   public void testBinaryTypeSizeExpressions()           { doTest(false); }
   public void testBinaryComprehensionTemplates()        { doTest(false); }
+  public void testFormFeed()                            { doTest(false); }
 
   public void testDeeplyNestedBinariesParseWithoutBacktracking() {
     int depth = 20;
