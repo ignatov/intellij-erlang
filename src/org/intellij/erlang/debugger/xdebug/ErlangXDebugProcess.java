@@ -85,6 +85,8 @@ public class ErlangXDebugProcess extends XDebugProcess implements ErlangDebugger
   private final ErlangDebuggerNode myDebuggerNode;
   private final OSProcessHandler myErlangProcessHandler;
   @Nullable
+  private final DeferredEventListener myEventListener;
+  @Nullable
   private final Runnable myStartTargetCommand;
   private final ErlangDebugLocationResolver myLocationResolver;
 
@@ -113,13 +115,13 @@ public class ErlangXDebugProcess extends XDebugProcess implements ErlangDebugger
     myRunningState = target.runningState();
     myDebuggerNode = target.debuggerNode();
     myErlangProcessHandler = target.processHandler();
+    myEventListener = target.eventListener();
     myStartTargetCommand = target.startCommand();
 
     ErlangRunConfigurationBase<?> runConfig = getRunConfiguration();
     myLocationResolver = new ErlangDebugLocationResolver(runConfig.getProject(),
                                                          runConfig.getConfigurationModule().getModule(),
                                                          runConfig.isUseTestCodePath());
-    target.eventListener().attach(this);
   }
 
   @TestOnly
@@ -132,6 +134,7 @@ public class ErlangXDebugProcess extends XDebugProcess implements ErlangDebugger
     myRunningState = null;
     myDebuggerNode = debuggerNode;
     myErlangProcessHandler = null;
+    myEventListener = null;
     myStartTargetCommand = null;
     myLocationResolver = locationResolver;
   }
@@ -407,6 +410,9 @@ public class ErlangXDebugProcess extends XDebugProcess implements ErlangDebugger
 
   @Override
   public void sessionInitialized() {
+    if (myEventListener != null) {
+      myEventListener.attach(this);
+    }
     if (myStartTargetCommand != null) {
       myStartTargetCommand.run();
     }
@@ -473,6 +479,9 @@ public class ErlangXDebugProcess extends XDebugProcess implements ErlangDebugger
 
   @Override
   public void stop() {
+    if (myEventListener != null) {
+      myEventListener.discard();
+    }
     myDebuggerNode.stop();
     List<PendingEvaluation> pending;
     synchronized (this) {
@@ -694,8 +703,8 @@ public class ErlangXDebugProcess extends XDebugProcess implements ErlangDebugger
     }
   }
 
-  // buffers debugger events that arrive after the node starts on a background thread and before ErlangXDebugProcess is
-  // constructed on the EDT, and drops them if session creation fails
+  // buffers debugger events that arrive after the node starts on a background thread and before sessionInitialized()
+  // attaches ErlangXDebugProcess once the session owns it, and drops them if startup fails or stops early
   static final class DeferredEventListener implements ErlangDebuggerEventListener {
     private final Queue<Consumer<ErlangDebuggerEventListener>> myPending = new ArrayDeque<>();
     private ErlangDebuggerEventListener myDelegate;
