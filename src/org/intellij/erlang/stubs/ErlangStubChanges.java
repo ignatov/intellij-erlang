@@ -53,6 +53,7 @@ public final class ErlangStubChanges {
     "#1115 a backslash in ~B and ~S sigils no longer escapes the closing delimiter",
     "#1608 whether a function continues a form split by the parser's recovery",
     "#2042 a macro with arguments as the module of a remote type",
+    "#2360 invalid spec constraint foo() no longer parsed as a function",
   };
 
   private ErlangStubChanges() {

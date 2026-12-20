@@ -25,6 +25,8 @@ import org.intellij.erlang.ErlangParserDefinition;
 import org.intellij.erlang.psi.ErlangFunction;
 import org.intellij.erlang.psi.ErlangRecordDefinition;
 import org.intellij.erlang.psi.ErlangStringLiteral;
+import org.intellij.erlang.psi.ErlangTypeGuard;
+import org.intellij.erlang.psi.ErlangTypeSig;
 
 import java.io.IOException;
 import java.util.ArrayList;
@@ -322,6 +324,55 @@ public class ErlangParserTest extends ErlangParserTestBase {
     Collection<ErlangFunction> functions = PsiTreeUtil.findChildrenOfType(file, ErlangFunction.class);
     assertSize(1, functions);
     assertEquals("f", functions.iterator().next().getName());
+  }
+
+  public void testInvalidSpecConstraintVariantsNotParsedAsFunction() {
+    String[] specs = {
+      "-spec(f(X) -> X when foo()).",
+      "-callback f(X) -> X when foo().",
+      "-spec f(X) -> X when V :: atom(), foo().",
+      "-spec f(X) -> X when foo(), V :: atom().",
+      "-spec f(X) -> X when foo(); (Y) -> Y.",
+      "-spec f(X) -> X when 'foo'()."
+    };
+    for (String spec : specs) {
+      PsiFile file = parseText("-module(t).\n-export([f/1]).\n" + spec + "\nf(X) -> X.\n");
+      assertTrue("Expected syntax error for: " + spec, PsiTreeUtil.hasErrorElements(file));
+      Collection<ErlangFunction> functions = PsiTreeUtil.findChildrenOfType(file, ErlangFunction.class);
+      assertSize(1, functions);
+      assertEquals("f", functions.iterator().next().getName());
+    }
+
+    PsiFile multiGuard = parseText("-module(t).\n-spec f(X) -> X when foo(), V :: atom().\nf(X) -> X.\n");
+    assertSize(2, PsiTreeUtil.findChildrenOfType(multiGuard, ErlangTypeGuard.class));
+
+    PsiFile multiClause = parseText("-module(t).\n-spec f(X) -> X when foo(); (Y) -> Y.\nf(X) -> X.\n");
+    assertSize(2, PsiTreeUtil.findChildrenOfType(multiClause, ErlangTypeSig.class));
+  }
+
+  public void testSpecConstraintMacroWithArguments() {
+    String[] sources = {
+      "-module(t).\n-export([f/1]).\n-define(C(), X :: atom()).\n-spec f(X) -> X when ?C().\nf(X) -> X.\n",
+      "-module(t).\n-export([f/1]).\n-define(C(T), X :: T).\n-spec f(X) -> X when ?C(integer() | atom()).\nf(X) -> X.\n"
+    };
+    for (String source : sources) {
+      PsiFile file = parseText(source);
+      assertFalse("Unexpected syntax error in:\n" + source, PsiTreeUtil.hasErrorElements(file));
+    }
+  }
+
+  public void testUnfinishedSpecWhenKeepsNextZeroArityFunction() {
+    String[] sources = {
+      "-module(t).\n-spec f(X) -> X when\nfoo() -> ok.\n",
+      "-module(t).\n-spec f(X) -> X when\nfoo() when true -> ok.\n"
+    };
+    for (String source : sources) {
+      PsiFile file = parseText(source);
+      assertTrue("Expected syntax error in:\n" + source, PsiTreeUtil.hasErrorElements(file));
+      Collection<ErlangFunction> functions = PsiTreeUtil.findChildrenOfType(file, ErlangFunction.class);
+      assertSize(1, functions);
+      assertEquals("foo", functions.iterator().next().getName());
+    }
   }
 
   public void testEmptyParenthesesAsFunctionBody() {
