@@ -315,6 +315,15 @@ public class ErlangParserTest extends ErlangParserTestBase {
     assertSize(1, PsiTreeUtil.findChildrenOfType(file, ErlangFunction.class));
   }
 
+  // #2360: an invalid spec constraint `foo()` must not be parsed as a top-level function.
+  public void testInvalidSpecConstraintNotParsedAsFunction() {
+    PsiFile file = parseText("-module(t).\n-export([f/1]).\n-spec f(X) -> X when foo().\nf(X) -> X.\n");
+    assertTrue(PsiTreeUtil.hasErrorElements(file));
+    Collection<ErlangFunction> functions = PsiTreeUtil.findChildrenOfType(file, ErlangFunction.class);
+    assertSize(1, functions);
+    assertEquals("f", functions.iterator().next().getName());
+  }
+
   public void testEmptyParenthesesAsFunctionBody() {
     assertHasSyntaxError("-module(t).\n-export([f/0]).\nf() ->\n    ().\n");
   }
