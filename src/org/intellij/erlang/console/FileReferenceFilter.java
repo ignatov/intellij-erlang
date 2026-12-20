@@ -41,12 +41,17 @@ public final class FileReferenceFilter implements Filter {
   private static final String COLUMN_MACROS = "$COLUMN$";
 
   private static final String PATH_CHARS = "[0-9 a-z_A-Z\\-\\\\./]";
+  private static final String NON_SPACE_PATH_CHARS = "[0-9a-z_A-Z\\-\\\\./]";
   // A path starts at a drive letter or at the beginning of a run of path characters, tried in that order. Retrying
   // the match from every character of a long run made filtering quadratic in the length of the line.
-  private static final String FILE_PATH_REGEXP = "((?:\\p{Alpha}\\:|(?<!" + PATH_CHARS + "))" + PATH_CHARS + "+)";
+  private static final String FILE_PATH_REGEXP = "((?:\\p{Alpha}\\:|(?<!" + PATH_CHARS + ") *+)" + NON_SPACE_PATH_CHARS + PATH_CHARS + "*)";
   private static final String NUMBER_REGEXP = "([0-9]+)";
+  private static final int MAX_SPACE_SUFFIX_ATTEMPTS = 16;
 
-  private static final Pattern PATTERN_FILENAME = Pattern.compile("[/\\\\]?([^/\\\\]*?\\.erl)$");
+  private static final Pattern PATTERN_FILENAME = Pattern.compile("(?:^|[/\\\\])([^/\\\\]*\\.erl)$");
+
+  private record ResolvedPath(@Nullable VirtualFile file, int pathOffset) {
+  }
 
   private final Pattern myPattern;
   private final Project myProject;
@@ -112,11 +117,13 @@ public final class FileReferenceFilter implements Filter {
     String filePath = matcher.group(myFileMatchGroup);
     int fileLine = matchGroupToNumber(matcher, myLineMatchGroup);
     int fileCol = matchGroupToNumber(matcher, myColumnMatchGroup);
-    int highlightStartOffset = entireLength - line.length() + matcher.start(0);
-    int highlightEndOffset = highlightStartOffset + matcher.end(0) - matcher.start(0);
-    VirtualFile absolutePath = resolveAbsolutePath(filePath);
-    HyperlinkInfo hyperLink = absolutePath != null
-      ? new OpenFileHyperlinkInfo(myProject, absolutePath, fileLine, fileCol) : null;
+    boolean pathStartsMatch = matcher.start(0) == matcher.start(myFileMatchGroup);
+    ResolvedPath resolved = resolvePath(filePath, pathStartsMatch);
+    int startAdjustment = pathStartsMatch ? resolved.pathOffset() : 0;
+    int highlightStartOffset = entireLength - line.length() + matcher.start(0) + startAdjustment;
+    int highlightEndOffset = entireLength - line.length() + matcher.end(0);
+    HyperlinkInfo hyperLink = resolved.file() != null
+      ? new OpenFileHyperlinkInfo(myProject, resolved.file(), fileLine, fileCol) : null;
     return new Result(highlightStartOffset, highlightEndOffset, hyperLink);
   }
 
@@ -131,8 +138,46 @@ public final class FileReferenceFilter implements Filter {
     return number > 0 ? number - 1 : 0;
   }
 
+  @NotNull
+  private ResolvedPath resolvePath(@NotNull String rawPath, boolean allowPrefixTrimming) {
+    int leadingSpaces = 0;
+    while (leadingSpaces < rawPath.length() && rawPath.charAt(leadingSpaces) == ' ') {
+      leadingSpaces++;
+    }
+    String path = leadingSpaces > 0 ? rawPath.substring(leadingSpaces) : rawPath;
+    VirtualFile directFile = resolveByLocation(path);
+    if (directFile != null) {
+      return new ResolvedPath(directFile, leadingSpaces);
+    }
+    if (allowPrefixTrimming) {
+      int[] suffixStarts = findSpaceSuffixStarts(path);
+      for (int start : suffixStarts) {
+        VirtualFile suffixFile = resolveByLocation(path.substring(start));
+        if (suffixFile != null) {
+          return new ResolvedPath(suffixFile, leadingSpaces + start);
+        }
+      }
+    }
+    return new ResolvedPath(resolveByFilename(path), leadingSpaces);
+  }
+
+  private static int @NotNull [] findSpaceSuffixStarts(@NotNull String path) {
+    int[] reversed = new int[MAX_SPACE_SUFFIX_ATTEMPTS];
+    int count = 0;
+    for (int i = path.length() - 1; i > 0 && count < MAX_SPACE_SUFFIX_ATTEMPTS; i--) {
+      if (path.charAt(i) != ' ' && path.charAt(i - 1) == ' ') {
+        reversed[count++] = i;
+      }
+    }
+    int[] result = new int[count];
+    for (int i = 0; i < count; i++) {
+      result[i] = reversed[count - 1 - i];
+    }
+    return result;
+  }
+
   @Nullable
-  private VirtualFile resolveAbsolutePath(@NotNull String path) {
+  private VirtualFile resolveByLocation(@NotNull String path) {
     VirtualFile asIsFile = pathToVirtualFile(path);
     if (asIsFile != null) {
       return asIsFile;
@@ -145,6 +190,11 @@ public final class FileReferenceFilter implements Filter {
         return projectBasedFile;
       }
     }
+    return null;
+  }
+
+  @Nullable
+  private VirtualFile resolveByFilename(@NotNull String path) {
     Matcher filenameMatcher = PATTERN_FILENAME.matcher(path);
     if (filenameMatcher.find()) {
       String filename = filenameMatcher.group(1);

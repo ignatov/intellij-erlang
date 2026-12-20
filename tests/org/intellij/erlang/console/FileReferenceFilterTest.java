@@ -17,6 +17,8 @@
 package org.intellij.erlang.console;
 
 import com.intellij.execution.filters.Filter;
+import com.intellij.execution.filters.OpenFileHyperlinkInfo;
+import com.intellij.openapi.fileEditor.OpenFileDescriptor;
 import com.intellij.openapi.projectRoots.Sdk;
 import com.intellij.openapi.util.io.FileUtil;
 import com.intellij.openapi.vfs.LocalFileSystem;
@@ -65,6 +67,120 @@ public class FileReferenceFilterTest extends ErlangLightPlatformCodeInsightFixtu
     assertEquals(11, item.getHighlightStartOffset());
     assertEquals(30, item.getHighlightEndOffset());
     assertNotNull(item.getHyperlinkInfo());
+  }
+
+  public void testCompilationErrorRelativePathDisambiguatesDirectoryAfterTextAndSpace() throws Exception {
+    File otherDir = new File(getProject().getBasePath(), "other");
+    File otherFile = new File(otherDir, "a_module.erl");
+    try {
+      FileUtil.writeToFile(otherFile, "-module(a_module).\n");
+      VirtualFile otherVFile = LocalFileSystem.getInstance().refreshAndFindFileByIoFile(otherFile);
+      VirtualFile srcVFile = LocalFileSystem.getInstance().refreshAndFindFileByIoFile(new File(getProject().getBasePath(), "src/a_module.erl"));
+      assertNotNull(otherVFile);
+      assertNotNull(srcVFile);
+
+      FileReferenceFilter filter = new FileReferenceFilter(getProject(), ErlangConsoleUtil.COMPILATION_ERROR_PATH);
+
+      String srcOutput = "foo:bar(1) src/a_module.erl:12";
+      Filter.ResultItem srcItem = filter.applyFilter(srcOutput, srcOutput.length()).getResultItems().getFirst();
+      assertEquals(11, srcItem.getHighlightStartOffset());
+      assertEquals(30, srcItem.getHighlightEndOffset());
+      assertEquals(srcVFile, getHyperlinkFile(srcItem));
+
+      String otherOutput = "foo:bar(1) other/a_module.erl:12";
+      Filter.ResultItem otherItem = filter.applyFilter(otherOutput, otherOutput.length()).getResultItems().getFirst();
+      assertEquals(11, otherItem.getHighlightStartOffset());
+      assertEquals(32, otherItem.getHighlightEndOffset());
+      assertEquals(otherVFile, getHyperlinkFile(otherItem));
+
+      String proseSrcOutput = "error in src/a_module.erl:12";
+      Filter.ResultItem proseSrcItem = filter.applyFilter(proseSrcOutput, proseSrcOutput.length()).getResultItems().getFirst();
+      assertEquals(9, proseSrcItem.getHighlightStartOffset());
+      assertEquals(28, proseSrcItem.getHighlightEndOffset());
+      assertEquals(srcVFile, getHyperlinkFile(proseSrcItem));
+
+      String proseOtherOutput = "error in other/a_module.erl:12";
+      Filter.ResultItem proseOtherItem = filter.applyFilter(proseOtherOutput, proseOtherOutput.length()).getResultItems().getFirst();
+      assertEquals(9, proseOtherItem.getHighlightStartOffset());
+      assertEquals(30, proseOtherItem.getHighlightEndOffset());
+      assertEquals(otherVFile, getHyperlinkFile(proseOtherItem));
+    }
+    finally {
+      FileUtil.delete(otherDir);
+      LocalFileSystem.getInstance().refreshIoFiles(List.of(otherDir));
+    }
+  }
+
+  public void testPathWithInternalSpaces() throws Exception {
+    File spaceDir = new File(getProject().getBasePath(), "my dir");
+    File spaceFile = new File(spaceDir, "space_module.erl");
+    try {
+      FileUtil.writeToFile(spaceFile, "-module(space_module).\n");
+      VirtualFile spaceVFile = LocalFileSystem.getInstance().refreshAndFindFileByIoFile(spaceFile);
+      assertNotNull(spaceVFile);
+
+      FileReferenceFilter compilationFilter = new FileReferenceFilter(getProject(), ErlangConsoleUtil.COMPILATION_ERROR_PATH);
+      String afterPunct = "foo:bar(1) my dir/space_module.erl:12";
+      Filter.ResultItem afterPunctItem = compilationFilter.applyFilter(afterPunct, afterPunct.length()).getResultItems().getFirst();
+      assertEquals(11, afterPunctItem.getHighlightStartOffset());
+      assertEquals(37, afterPunctItem.getHighlightEndOffset());
+      assertEquals(spaceVFile, getHyperlinkFile(afterPunctItem));
+
+      String afterProse = "error in my dir/space_module.erl:12";
+      Filter.ResultItem afterProseItem = compilationFilter.applyFilter(afterProse, afterProse.length()).getResultItems().getFirst();
+      assertEquals(9, afterProseItem.getHighlightStartOffset());
+      assertEquals(35, afterProseItem.getHighlightEndOffset());
+      assertEquals(spaceVFile, getHyperlinkFile(afterProseItem));
+
+      FileReferenceFilter eunitErrorFilter = new FileReferenceFilter(getProject(), ErlangConsoleUtil.EUNIT_ERROR_PATH);
+      String eunitErrorOutput = "error in my dir/space_module.erl, line 12";
+      Filter.ResultItem eunitErrorItem = eunitErrorFilter.applyFilter(eunitErrorOutput, eunitErrorOutput.length()).getResultItems().getFirst();
+      assertEquals(9, eunitErrorItem.getHighlightStartOffset());
+      assertEquals(41, eunitErrorItem.getHighlightEndOffset());
+      assertEquals(spaceVFile, getHyperlinkFile(eunitErrorItem));
+
+      FileReferenceFilter eunitFailureFilter = new FileReferenceFilter(getProject(), ErlangConsoleUtil.EUNIT_FAILURE_PATH);
+      String eunitFailureOutput = "some text [{file,\"my dir/space_module.erl\"},{line,12}] more text";
+      Filter.ResultItem eunitFailureItem = eunitFailureFilter.applyFilter(eunitFailureOutput, eunitFailureOutput.length()).getResultItems().getFirst();
+      assertEquals(10, eunitFailureItem.getHighlightStartOffset());
+      assertEquals(54, eunitFailureItem.getHighlightEndOffset());
+      assertEquals(spaceVFile, getHyperlinkFile(eunitFailureItem));
+    }
+    finally {
+      FileUtil.delete(spaceDir);
+      LocalFileSystem.getInstance().refreshIoFiles(List.of(spaceDir));
+    }
+  }
+
+  public void testEunitErrorPathAfterTextAndSpace() {
+    FileReferenceFilter eunitErrorFilter = new FileReferenceFilter(getProject(), ErlangConsoleUtil.EUNIT_ERROR_PATH);
+    String afterPunct = "foo:bar(1) src/a_module.erl, line 12";
+    Filter.ResultItem afterPunctItem = eunitErrorFilter.applyFilter(afterPunct, afterPunct.length()).getResultItems().getFirst();
+    assertEquals(11, afterPunctItem.getHighlightStartOffset());
+    assertEquals(36, afterPunctItem.getHighlightEndOffset());
+    assertNotNull(afterPunctItem.getHyperlinkInfo());
+
+    String afterProse = "error in src/a_module.erl, line 12";
+    Filter.ResultItem afterProseItem = eunitErrorFilter.applyFilter(afterProse, afterProse.length()).getResultItems().getFirst();
+    assertEquals(9, afterProseItem.getHighlightStartOffset());
+    assertEquals(34, afterProseItem.getHighlightEndOffset());
+    assertNotNull(afterProseItem.getHyperlinkInfo());
+  }
+
+  public void testSpacesOnlyBeforeColonSkipped() {
+    FileReferenceFilter filter = new FileReferenceFilter(getProject(), ErlangConsoleUtil.COMPILATION_ERROR_PATH);
+    String consoleOutput = "foo:   :12 src/a_module.erl:12";
+    Filter.ResultItem item = filter.applyFilter(consoleOutput, consoleOutput.length()).getResultItems().getFirst();
+    assertEquals(11, item.getHighlightStartOffset());
+    assertEquals(30, item.getHighlightEndOffset());
+    assertNotNull(item.getHyperlinkInfo());
+  }
+
+  private static VirtualFile getHyperlinkFile(@NotNull Filter.ResultItem item) {
+    assertInstanceOf(item.getHyperlinkInfo(), OpenFileHyperlinkInfo.class);
+    OpenFileDescriptor descriptor = ((OpenFileHyperlinkInfo) item.getHyperlinkInfo()).getDescriptor();
+    assertNotNull(descriptor);
+    return descriptor.getFile();
   }
 
   public void testCompilationErrorAbsolutePath() {
@@ -158,15 +274,28 @@ public class FileReferenceFilterTest extends ErlangLightPlatformCodeInsightFixtu
 
   // #965: a long run of path characters, such as a hex dump, must not take seconds to filter
   public void testLongLineWithoutPath() {
-    String consoleOutput = "deadbeef".repeat(6250);
-    for (String expression : List.of(ErlangConsoleUtil.COMPILATION_ERROR_PATH, ErlangConsoleUtil.EUNIT_ERROR_PATH,
-                                     ErlangConsoleUtil.EUNIT_FAILURE_PATH)) {
-      FileReferenceFilter filter = new FileReferenceFilter(getProject(), expression);
-      long start = System.nanoTime();
-      assertNull(filter.applyFilter(consoleOutput, consoleOutput.length()));
-      long millis = (System.nanoTime() - start) / 1_000_000;
-      assertTrue(expression + " took " + millis + " ms", millis < 2000);
+    List<String> lines = List.of("deadbeef".repeat(6250), "dead beef ".repeat(5000), " ".repeat(50000));
+    for (String consoleOutput : lines) {
+      for (String expression : List.of(ErlangConsoleUtil.COMPILATION_ERROR_PATH, ErlangConsoleUtil.EUNIT_ERROR_PATH,
+                                       ErlangConsoleUtil.EUNIT_FAILURE_PATH)) {
+        FileReferenceFilter filter = new FileReferenceFilter(getProject(), expression);
+        long start = System.nanoTime();
+        assertNull(filter.applyFilter(consoleOutput, consoleOutput.length()));
+        long millis = (System.nanoTime() - start) / 1_000_000;
+        assertTrue(expression + " took " + millis + " ms", millis < 2000);
+      }
     }
+  }
+
+  public void testLongLineWithManySpacesBeforeMissingPath() {
+    String consoleOutput = "word ".repeat(5000) + "src/missing.erl:12";
+    FileReferenceFilter filter = new FileReferenceFilter(getProject(), ErlangConsoleUtil.COMPILATION_ERROR_PATH);
+    long start = System.nanoTime();
+    Filter.Result result = filter.applyFilter(consoleOutput, consoleOutput.length());
+    long millis = (System.nanoTime() - start) / 1_000_000;
+    assertNotNull(result);
+    assertNull(result.getFirstHyperlinkInfo());
+    assertTrue("filtering took " + millis + " ms", millis < 2000);
   }
 
   @NotNull
