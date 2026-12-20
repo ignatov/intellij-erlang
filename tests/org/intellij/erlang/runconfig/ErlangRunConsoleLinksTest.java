@@ -19,6 +19,7 @@ package org.intellij.erlang.runconfig;
 import com.intellij.execution.ExecutionException;
 import com.intellij.execution.Executor;
 import com.intellij.execution.configurations.CommandLineState;
+import com.intellij.execution.executors.DefaultDebugExecutor;
 import com.intellij.execution.executors.DefaultRunExecutor;
 import com.intellij.execution.impl.ConsoleViewImpl;
 import com.intellij.execution.impl.EditorHyperlinkSupport;
@@ -37,6 +38,8 @@ import org.intellij.erlang.application.ErlangApplicationRunConfigurationType;
 import org.intellij.erlang.application.ErlangApplicationRunningState;
 import org.intellij.erlang.console.ErlangConsoleCommandLineState;
 import org.intellij.erlang.console.ErlangConsoleRunConfiguration;
+import org.intellij.erlang.debugger.remote.ErlangRemoteDebugRunConfiguration;
+import org.intellij.erlang.debugger.remote.ErlangRemoteDebugRunningState;
 import org.intellij.erlang.sdk.ErlangSdkRelease;
 import org.intellij.erlang.sdk.ErlangSdkType;
 import org.intellij.erlang.utils.ErlangLightPlatformCodeInsightFixtureTestCase;
@@ -75,6 +78,14 @@ public class ErlangRunConsoleLinksTest extends ErlangLightPlatformCodeInsightFix
 
   public void testErlangApplicationDebugConsole() {
     assertLinksOnEveryLine(createApplicationState().createConsoleView(DefaultRunExecutor.getRunExecutorInstance()));
+  }
+
+  public void testErlangRemoteDebugConsole() throws ExecutionException {
+    ErlangRemoteDebugRunConfiguration configuration = new ErlangRemoteDebugRunConfiguration(getProject(), "remote");
+    Executor executor = DefaultDebugExecutor.getDebugExecutorInstance();
+    ExecutionEnvironment environment = ExecutionEnvironmentBuilder.create(getProject(), executor, configuration).build();
+    ErlangRemoteDebugRunningState state = new ErlangRemoteDebugRunningState(environment, getModule(), configuration);
+    assertLinksOnEveryLine(state.createConsoleView(executor));
   }
 
   public void testErlangConsole() throws ExecutionException {
