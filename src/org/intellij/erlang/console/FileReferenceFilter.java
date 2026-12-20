@@ -48,6 +48,8 @@ public final class FileReferenceFilter implements Filter {
   // the match from every character of a long run made filtering quadratic in the length of the line.
   private static final String FILE_PATH_REGEXP = "((?:\\p{Alpha}\\:|(?<!" + PATH_CHARS + "))" + PATH_CHARS + "+)";
   private static final String NUMBER_REGEXP = "([0-9]+)";
+  private static final int MAX_PATH_COMPONENT_LENGTH = 255;
+  private static final int MAX_PATH_LENGTH = 4095;
 
   private final Pattern myPattern;
   private final Project myProject;
@@ -155,15 +157,17 @@ public final class FileReferenceFilter implements Filter {
     if (path.endsWith(".erl")) {
       int lastSeparator = Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\'));
       String filename = lastSeparator >= 0 ? path.substring(lastSeparator + 1) : path;
-      GlobalSearchScope projectScope = ProjectScope.getProjectScope(myProject);
-      var projectFiles = FilenameIndex.getVirtualFilesByName(filename, projectScope);
-      if (!projectFiles.isEmpty()) {
-        return projectFiles.iterator().next();
-      }
-      GlobalSearchScope libraryScope = ProjectScope.getLibrariesScope(myProject);
-      var libraryFiles = FilenameIndex.getVirtualFilesByName(filename, libraryScope);
-      if (!libraryFiles.isEmpty()) {
-        return libraryFiles.iterator().next();
+      if (filename.length() <= MAX_PATH_COMPONENT_LENGTH) {
+        GlobalSearchScope projectScope = ProjectScope.getProjectScope(myProject);
+        var projectFiles = FilenameIndex.getVirtualFilesByName(filename, projectScope);
+        if (!projectFiles.isEmpty()) {
+          return projectFiles.iterator().next();
+        }
+        GlobalSearchScope libraryScope = ProjectScope.getLibrariesScope(myProject);
+        var libraryFiles = FilenameIndex.getVirtualFilesByName(filename, libraryScope);
+        if (!libraryFiles.isEmpty()) {
+          return libraryFiles.iterator().next();
+        }
       }
     }
     return null;
@@ -172,6 +176,26 @@ public final class FileReferenceFilter implements Filter {
   @Nullable
   private static VirtualFile pathToVirtualFile(@NotNull String path) {
     String normalizedPath = path.replace(File.separatorChar, '/');
+    if (!isLookupablePath(normalizedPath)) {
+      return null;
+    }
     return LocalFileSystem.getInstance().findFileByPath(normalizedPath);
+  }
+
+  private static boolean isLookupablePath(@NotNull String normalizedPath) {
+    int length = normalizedPath.length();
+    if (length > MAX_PATH_LENGTH) {
+      return false;
+    }
+    int segmentStart = 0;
+    for (int i = 0; i < length; i++) {
+      if (normalizedPath.charAt(i) == '/') {
+        if (i - segmentStart > MAX_PATH_COMPONENT_LENGTH) {
+          return false;
+        }
+        segmentStart = i + 1;
+      }
+    }
+    return length - segmentStart <= MAX_PATH_COMPONENT_LENGTH;
   }
 }
