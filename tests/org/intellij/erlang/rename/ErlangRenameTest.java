@@ -20,13 +20,15 @@ import com.intellij.codeInsight.daemon.impl.HighlightInfo;
 import com.intellij.lang.annotation.HighlightSeverity;
 import com.intellij.openapi.util.text.StringUtil;
 import com.intellij.psi.PsiFile;
+import com.intellij.psi.util.PsiTreeUtil;
 import com.intellij.refactoring.BaseRefactoringProcessor;
+import com.intellij.refactoring.rename.RenameUtil;
 import com.intellij.refactoring.rename.inplace.MemberInplaceRenameHandler;
 import com.intellij.testFramework.fixtures.CodeInsightTestUtil;
 import com.intellij.util.containers.ContainerUtil;
 import org.intellij.erlang.inspection.ErlangIncorrectModuleNameInspection;
 import org.intellij.erlang.macrolayer.ErlangMacroLayer;
-import org.intellij.erlang.psi.ErlangFile;
+import org.intellij.erlang.psi.*;
 import org.intellij.erlang.utils.ErlangLightPlatformCodeInsightFixtureTestCase;
 
 import java.util.List;
@@ -503,10 +505,22 @@ public class ErlangRenameTest extends ErlangLightPlatformCodeInsightFixtureTestC
     myFixture.checkResult("-record(r, {c, b}).\n-type t() :: #r{c :: integer()}.\nf() -> #r{c = 1}.\n");
   }
 
+  public void testRecordFieldToReservedWord() { // issue 2371
+    myFixture.configureByText("a.erl", "-module(a).\n-export([f/0]).\n-record(r, {<caret>stop, b}).\nf() -> #r{stop = 1}.\n");
+    myFixture.renameElementAtCaret("end");
+    myFixture.checkResult("-module(a).\n-export([f/0]).\n-record(r, {'end', b}).\nf() -> #r{'end' = 1}.\n");
+  }
+
   public void testTypeFromDefinition() {
     myFixture.configureByText("a.erl", "-type <caret>foo() :: ok.\n-spec f() -> foo().\nf() -> ok.\n");
     myFixture.renameElementAtCaret("bar");
     myFixture.checkResult("-type bar() :: ok.\n-spec f() -> bar().\nf() -> ok.\n");
+  }
+
+  public void testTypeToReservedWord() { // issue 2371
+    myFixture.configureByText("a.erl", "-module(a).\n-export([f/0]).\n-type <caret>t() :: ok.\n-spec f() -> t().\nf() -> ok.\n");
+    myFixture.renameElementAtCaret("end");
+    myFixture.checkResult("-module(a).\n-export([f/0]).\n-type 'end'() :: ok.\n-spec f() -> 'end'().\nf() -> ok.\n");
   }
 
   // issue 1554: atoms with the name of the type are not uses of the type
@@ -571,6 +585,68 @@ public class ErlangRenameTest extends ErlangLightPlatformCodeInsightFixtureTestC
     myFixture.enableInspections(ErlangIncorrectModuleNameInspection.class);
     List<HighlightInfo> infos = myFixture.doHighlighting(HighlightSeverity.WARNING);
     assertEmpty(ContainerUtil.filter(infos, info -> info.getDescription() != null && info.getDescription().startsWith("Module with name")));
+  }
+
+  public void testFileRenameToReservedWord() { // issue 2371
+    myFixture.configureByText("a.erl", "-module(a).\n-export([f/0]).\nf() -> ok.\n");
+    myFixture.renameElement(myFixture.getFile(), "receive.erl");
+    assertEquals("receive.erl", myFixture.getFile().getName());
+    myFixture.checkResult("-module('receive').\n-export([f/0]).\nf() -> ok.\n");
+  }
+
+  public void testFileRenameToReservedWordWithReferences() { // issue 2371
+    myFixture.addFileToProject("b.erl", "-module(b).\n-export([g/0]).\ng() -> a:f().\n");
+    myFixture.configureByText("a.erl", "-module(a).\n-export([f/0]).\nf() -> ok.\n");
+    myFixture.renameElement(myFixture.getFile(), "receive.erl");
+    assertEquals("receive.erl", myFixture.getFile().getName());
+    myFixture.checkResult("-module('receive').\n-export([f/0]).\nf() -> ok.\n");
+    myFixture.checkResult("b.erl", "-module(b).\n-export([g/0]).\ng() -> 'receive':f().\n", false);
+    myFixture.enableInspections(ErlangIncorrectModuleNameInspection.class);
+    List<HighlightInfo> infos = myFixture.doHighlighting(HighlightSeverity.WARNING);
+    assertEmpty(ContainerUtil.filter(infos, info -> info.getDescription() != null && info.getDescription().startsWith("Module with name")));
+  }
+
+  public void testFunctionToReservedWord() { // issue 2371
+    myFixture.configureByText("a.erl", "-module(a).\n-export([f/0]).\n<caret>foo(1) -> ok;\nfoo(2) -> ok.\nf() -> foo(1).\n");
+    myFixture.renameElementAtCaret("case");
+    myFixture.checkResult("-module(a).\n-export([f/0]).\n'case'(1) -> ok;\n'case'(2) -> ok.\nf() -> 'case'(1).\n");
+  }
+
+  public void testRecordToReservedWord() { // issue 2371
+    myFixture.configureByText("a.erl", "-module(a).\n-export([f/0]).\n-record(<caret>r, {a}).\nf() -> #r{a = 1}.\n");
+    myFixture.renameElementAtCaret("after");
+    myFixture.checkResult("-module(a).\n-export([f/0]).\n-record('after', {a}).\nf() -> #'after'{a = 1}.\n");
+  }
+
+  public void testRenameInputValidatorAcceptsReservedWords() { // issue 2371
+    PsiFile file = myFixture.configureByText("a.erl",
+      "-module(a).\n-record(r, {stop}).\n-type t() :: ok.\nf() -> ok.\n");
+    ErlangModule module = PsiTreeUtil.findChildOfType(file, ErlangModule.class);
+    ErlangRecordDefinition record = PsiTreeUtil.findChildOfType(file, ErlangRecordDefinition.class);
+    ErlangTypedExpr field = PsiTreeUtil.findChildOfType(file, ErlangTypedExpr.class);
+    ErlangTypeDefinition type = PsiTreeUtil.findChildOfType(file, ErlangTypeDefinition.class);
+    ErlangFunction function = PsiTreeUtil.findChildOfType(file, ErlangFunction.class);
+    assertNotNull(module);
+    assertNotNull(record);
+    assertNotNull(field);
+    assertNotNull(type);
+    assertNotNull(function);
+
+    assertTrue(RenameUtil.isValidName(getProject(), field, "end"));
+    assertTrue(RenameUtil.isValidName(getProject(), field, "'end'"));
+    assertFalse(RenameUtil.isValidName(getProject(), field, "a'b"));
+
+    assertTrue(RenameUtil.isValidName(getProject(), type, "end"));
+    assertTrue(RenameUtil.isValidName(getProject(), type, "'end'"));
+    assertFalse(RenameUtil.isValidName(getProject(), type, "a'b"));
+
+    assertTrue(RenameUtil.isValidName(getProject(), function, "case"));
+    assertTrue(RenameUtil.isValidName(getProject(), function, "'case'"));
+    assertFalse(RenameUtil.isValidName(getProject(), function, "a'b"));
+
+    assertTrue(RenameUtil.isValidName(getProject(), record, "after"));
+    assertTrue(RenameUtil.isValidName(getProject(), module, "receive"));
+    assertFalse(RenameUtil.isValidName(getProject(), module, "a/b"));
   }
 
   private void doFileRenameTest(String newFileName) {

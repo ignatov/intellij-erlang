@@ -18,7 +18,13 @@ package org.intellij.erlang.marker;
 
 import com.intellij.codeInsight.daemon.GutterMark;
 import com.intellij.codeInsight.daemon.LineMarkerInfo;
+import com.intellij.openapi.application.ApplicationManager;
 import com.intellij.openapi.editor.Document;
+import com.intellij.openapi.projectRoots.ProjectJdkTable;
+import com.intellij.openapi.projectRoots.Sdk;
+import com.intellij.openapi.roots.ProjectRootManager;
+import org.intellij.erlang.sdk.ErlangSdkRelease;
+import org.intellij.erlang.sdk.ErlangSdkType;
 import org.intellij.erlang.utils.ErlangLightPlatformCodeInsightFixtureTestCase;
 
 import java.util.ArrayList;
@@ -42,6 +48,23 @@ public class ErlangBehaviourMarkerProviderTest extends ErlangLightPlatformCodeIn
   public void testCallAfterSplitFormHasNoMarker() {
     myFixture.configureByFiles("splitForm.erl", "splitFormBehaviour.erl");
     assertEquals(List.of("13: Implements callback 'terminate/2'"), callbackMarkers());
+  }
+
+  public void testUnquotedMaybeCallbackHasMarkerOnPreOtp25Sdk() {
+    Sdk sdk = ErlangSdkType.createMockSdk("testData/mockSdk-R15B02/", new ErlangSdkRelease("24", "12.0"));
+    Sdk prevSdk = ProjectRootManager.getInstance(getProject()).getProjectSdk();
+    ApplicationManager.getApplication().runWriteAction(() -> {
+      ProjectJdkTable.getInstance().addJdk(sdk, getTestRootDisposable());
+      ProjectRootManager.getInstance(getProject()).setProjectSdk(sdk);
+    });
+    try {
+      myFixture.addFileToProject("b_maybe.erl", "-module(b_maybe).\n-callback maybe() -> ok.\n");
+      myFixture.configureByText("m_maybe.erl", "-module(m_maybe).\n-behaviour(b_maybe).\n-export([maybe/0]).\nmaybe() -> ok.\n");
+      assertEquals(List.of("4: Implements callback ''maybe'/0'"), callbackMarkers());
+    }
+    finally {
+      ApplicationManager.getApplication().runWriteAction(() -> ProjectRootManager.getInstance(getProject()).setProjectSdk(prevSdk));
+    }
   }
 
   private List<String> callbackMarkers() {

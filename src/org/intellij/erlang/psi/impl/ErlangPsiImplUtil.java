@@ -1791,7 +1791,7 @@ public class ErlangPsiImplUtil {
       //check if it's a regular atom
       Matcher matcher = ATOM_PATTERN.matcher(atomName);
       if (matcher.matches()) {
-        return ThreeState.NO;
+        return RESERVED_WORDS.contains(atomName) ? ThreeState.YES : ThreeState.NO;
       }
       //check if it's a quoted atom name
       matcher = QUOTED_ATOM_NAME.matcher(atomName);

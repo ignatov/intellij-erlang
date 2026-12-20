@@ -244,6 +244,17 @@ public class ErlangPsiImplUtilTest extends ErlangLightPlatformCodeInsightFixture
     assertFalse(ErlangPsiImplUtil.needQuotation("a'b"));
   }
 
+  public void testReservedWordAtomNameRequiresQuotes() {
+    assertEquals("'end'", ErlangPsiImplUtil.toAtomName("end"));
+    assertTrue(ErlangPsiImplUtil.needQuotation("end"));
+    assertEquals("'end'", ErlangPsiImplUtil.toAtomName("'end'"));
+    assertFalse(ErlangPsiImplUtil.needQuotation("'end'"));
+    assertEquals("'maybe'", ErlangPsiImplUtil.toAtomName("maybe"));
+    assertTrue(ErlangPsiImplUtil.needQuotation("maybe"));
+    assertEquals("foo", ErlangPsiImplUtil.toAtomName("foo"));
+    assertFalse(ErlangPsiImplUtil.needQuotation("foo"));
+  }
+
   public void testAtomNameTooLongToMatchIsUnsure() {
     String name = "A" + "a".repeat(1_000_000);
     assertNull(ErlangPsiImplUtil.toAtomName(name));

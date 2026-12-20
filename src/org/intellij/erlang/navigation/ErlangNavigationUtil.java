@@ -42,9 +42,12 @@ public class ErlangNavigationUtil {
   @NotNull
   public static List<ErlangCallbackSpec> getCallbackSpecs(@NotNull ErlangFunction function) {
     final String functionPresentation = ErlangPsiImplUtil.createFunctionPresentation(function);
+    final String unquotedName = function.getName() + "/" + function.getArity();
     return ContainerUtil.mapNotNull(((ErlangFile) function.getContainingFile()).getBehaviours(), behaviour -> {
       ErlangFile behaviourModule = ErlangPsiImplUtil.resolveToFile(behaviour.getModuleRef());
-      return behaviourModule != null ? behaviourModule.getCallbackByName(functionPresentation) : null;
+      if (behaviourModule == null) return null;
+      ErlangCallbackSpec spec = behaviourModule.getCallbackByName(functionPresentation);
+      return spec != null || functionPresentation.equals(unquotedName) ? spec : behaviourModule.getCallbackByName(unquotedName);
     });
   }
 
