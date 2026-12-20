@@ -280,6 +280,15 @@ public class ErlangParserTest extends ErlangParserTestBase {
     assertEmpty("Parsed without a syntax error", accepted);
   }
 
+  // #2359: on `-spec f(X) -> X when x.`, `x` is already an atom; what is missing is `'('` before `'.'`.
+  public void testSpecConstraintAtomErrorExpectsParen() {
+    PsiFile file = parseText("-module(t).\n-export([f/1]).\n-spec f(X) -> X when x.\nf(X) -> X.\n");
+    Collection<PsiErrorElement> errors = PsiTreeUtil.findChildrenOfType(file, PsiErrorElement.class);
+    assertFalse("Expected a syntax error", errors.isEmpty());
+    PsiErrorElement first = errors.iterator().next();
+    assertEquals(toParseTreeText(file, skipSpaces(), includeRanges()), "'(' expected, got '.'", first.getErrorDescription());
+  }
+
   // #1667: the constraint forms that erlc accepts.
   public void testSpecConstraintVarTypeAndSubtype() {
     String[] constraints = {"V :: atom()", "is_subtype(V, atom())", "V :: atom(), is_subtype(V, term())"};
