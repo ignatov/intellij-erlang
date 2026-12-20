@@ -774,23 +774,24 @@ public class ErlangParser implements PsiParser, LightPsiParser {
   }
 
   /* ********************************************************** */
-  // &atom q_atom atom_type_guard_tail
-  static boolean atom_type_guard(PsiBuilder b, int l) {
-    if (!recursion_guard_(b, l, "atom_type_guard")) return false;
+  // &atom q_atom !'(' '('
+  static boolean atom_type_guard_missing_paren(PsiBuilder b, int l) {
+    if (!recursion_guard_(b, l, "atom_type_guard_missing_paren")) return false;
     if (!nextTokenIs(b, "", ERL_ATOM_NAME, ERL_SINGLE_QUOTE)) return false;
     boolean r, p;
     Marker m = enter_section_(b, l, _NONE_);
-    r = atom_type_guard_0(b, l + 1);
+    r = atom_type_guard_missing_paren_0(b, l + 1);
     r = r && q_atom(b, l + 1);
-    p = r; // pin = 2
-    r = r && atom_type_guard_tail(b, l + 1);
+    r = r && atom_type_guard_missing_paren_2(b, l + 1);
+    p = r; // pin = 3
+    r = r && consumeToken(b, ERL_PAR_LEFT);
     exit_section_(b, l, m, r, p, null);
     return r || p;
   }
 
   // &atom
-  private static boolean atom_type_guard_0(PsiBuilder b, int l) {
-    if (!recursion_guard_(b, l, "atom_type_guard_0")) return false;
+  private static boolean atom_type_guard_missing_paren_0(PsiBuilder b, int l) {
+    if (!recursion_guard_(b, l, "atom_type_guard_missing_paren_0")) return false;
     boolean r;
     Marker m = enter_section_(b, l, _AND_);
     r = atom(b, l + 1);
@@ -798,19 +799,14 @@ public class ErlangParser implements PsiParser, LightPsiParser {
     return r;
   }
 
-  /* ********************************************************** */
-  // '(' top_type_list ')'
-  static boolean atom_type_guard_tail(PsiBuilder b, int l) {
-    if (!recursion_guard_(b, l, "atom_type_guard_tail")) return false;
-    if (!nextTokenIs(b, ERL_PAR_LEFT)) return false;
-    boolean r, p;
-    Marker m = enter_section_(b, l, _NONE_);
-    r = consumeToken(b, ERL_PAR_LEFT);
-    p = r; // pin = 1
-    r = r && report_error_(b, top_type_list(b, l + 1));
-    r = p && consumeToken(b, ERL_PAR_RIGHT) && r;
-    exit_section_(b, l, m, r, p, null);
-    return r || p;
+  // !'('
+  private static boolean atom_type_guard_missing_paren_2(PsiBuilder b, int l) {
+    if (!recursion_guard_(b, l, "atom_type_guard_missing_paren_2")) return false;
+    boolean r;
+    Marker m = enter_section_(b, l, _NOT_);
+    r = !consumeToken(b, ERL_PAR_LEFT);
+    exit_section_(b, l, m, r, false, null);
+    return r;
   }
 
   /* ********************************************************** */
@@ -6393,13 +6389,13 @@ public class ErlangParser implements PsiParser, LightPsiParser {
   }
 
   /* ********************************************************** */
-  // atom_type_guard | q_atom '(' top_type_list ')' | &macros top_type | var_type_guard
+  // q_atom '(' top_type_list ')' | atom_type_guard_missing_paren | &macros top_type | var_type_guard
   public static boolean type_guard(PsiBuilder b, int l) {
     if (!recursion_guard_(b, l, "type_guard")) return false;
     boolean r;
     Marker m = enter_section_(b, l, _NONE_, ERL_TYPE_GUARD, "<type guard>");
-    r = atom_type_guard(b, l + 1);
-    if (!r) r = type_guard_1(b, l + 1);
+    r = type_guard_0(b, l + 1);
+    if (!r) r = atom_type_guard_missing_paren(b, l + 1);
     if (!r) r = type_guard_2(b, l + 1);
     if (!r) r = var_type_guard(b, l + 1);
     exit_section_(b, l, m, r, false, null);
@@ -6407,8 +6403,8 @@ public class ErlangParser implements PsiParser, LightPsiParser {
   }
 
   // q_atom '(' top_type_list ')'
-  private static boolean type_guard_1(PsiBuilder b, int l) {
-    if (!recursion_guard_(b, l, "type_guard_1")) return false;
+  private static boolean type_guard_0(PsiBuilder b, int l) {
+    if (!recursion_guard_(b, l, "type_guard_0")) return false;
     boolean r;
     Marker m = enter_section_(b);
     r = q_atom(b, l + 1);

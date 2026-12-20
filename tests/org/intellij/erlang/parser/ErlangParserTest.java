@@ -328,6 +328,26 @@ public class ErlangParserTest extends ErlangParserTestBase {
     assertFalse(toParseTreeText(zeroArityFile, skipSpaces(), includeRanges()), PsiTreeUtil.hasErrorElements(zeroArityFile));
   }
 
+  // #2359: an unfinished `when x(` above a function must not consume the following function head.
+  public void testUnfinishedSpecConstraintOpenParenKeepsNextFunction() {
+    PsiFile file = parseText("-module(t).\n-export([f/1]).\n-spec f(X) -> X when x(\nf(X) -> X.\n");
+    assertTrue(PsiTreeUtil.hasErrorElements(file));
+    Collection<ErlangFunction> functions = PsiTreeUtil.findChildrenOfType(file, ErlangFunction.class);
+    assertTrue(toParseTreeText(file, skipSpaces(), includeRanges()),
+               functions.stream().anyMatch(f -> "f".equals(f.getName()) && f.getArity() == 1));
+  }
+
+  // #2359: an unfinished `when` above a 0-arity function must not consume the following function head.
+  public void testUnfinishedSpecConstraintEmptyWhenKeepsNextZeroArityFunction() {
+    PsiFile file = parseText("-module(t).\n-export([f/0]).\n-spec f() -> atom() when\nf() -> ok.\n");
+    assertTrue(PsiTreeUtil.hasErrorElements(file));
+    Collection<ErlangFunction> functions = PsiTreeUtil.findChildrenOfType(file, ErlangFunction.class);
+    assertSize(1, functions);
+    ErlangFunction function = functions.iterator().next();
+    assertEquals("f", function.getName());
+    assertEquals(0, function.getArity());
+  }
+
   // #1667: the constraint forms that erlc accepts.
   public void testSpecConstraintVarTypeAndSubtype() {
     String[] constraints = {"V :: atom()", "is_subtype(V, atom())", "V :: atom(), is_subtype(V, term())"};
