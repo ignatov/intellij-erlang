@@ -309,14 +309,7 @@ public class ErlangParserTest extends ErlangParserTestBase {
   }
 
   // #2356: erlc compiles -define(V, X). with -spec f(X) -> X when ?V :: atom().
-  public void testSpecConstraintMacroVar() {
-    PsiFile file = parseText("-module(t).\n" +
-                             "-export([f/1]).\n" +
-                             "-define(V, X).\n" +
-                             "-spec f(X) -> X when ?V :: atom().\n" +
-                             "f(X) -> X.\n");
-    assertEmpty(PsiTreeUtil.findChildrenOfType(file, PsiErrorElement.class));
-  }
+  public void testSpecConstraintMacroVar()              { doTest(false); }
 
   // #2356: macro variables in spec guards (including parameterized macros) and top_type annotations.
   public void testSpecConstraintMacroVarVariants() {
