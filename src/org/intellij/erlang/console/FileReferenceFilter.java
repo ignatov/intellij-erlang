@@ -49,8 +49,6 @@ public final class FileReferenceFilter implements Filter {
   private static final String FILE_PATH_REGEXP = "((?:\\p{Alpha}\\:|(?<!" + PATH_CHARS + "))" + PATH_CHARS + "+)";
   private static final String NUMBER_REGEXP = "([0-9]+)";
 
-  private static final Pattern PATTERN_FILENAME = Pattern.compile("[/\\\\]?([^/\\\\]*?\\.erl)$");
-
   private final Pattern myPattern;
   private final Project myProject;
   private final int myFileMatchGroup;
@@ -154,9 +152,9 @@ public final class FileReferenceFilter implements Filter {
         return projectBasedFile;
       }
     }
-    Matcher filenameMatcher = PATTERN_FILENAME.matcher(path);
-    if (filenameMatcher.find()) {
-      String filename = filenameMatcher.group(1);
+    if (path.endsWith(".erl")) {
+      int lastSeparator = Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\'));
+      String filename = lastSeparator >= 0 ? path.substring(lastSeparator + 1) : path;
       GlobalSearchScope projectScope = ProjectScope.getProjectScope(myProject);
       var projectFiles = FilenameIndex.getVirtualFilesByName(filename, projectScope);
       if (!projectFiles.isEmpty()) {

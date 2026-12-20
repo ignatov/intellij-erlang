@@ -222,6 +222,20 @@ public class FileReferenceFilterTest extends ErlangLightPlatformCodeInsightFixtu
     }
   }
 
+  public void testLongBogusSecondMatch() {
+    FileReferenceFilter filter = new FileReferenceFilter(getProject(), ErlangConsoleUtil.COMPILATION_ERROR_PATH);
+    String consoleOutput = "src/a_module.erl:12||" + "a".repeat(50_000) + ":1";
+    long start = System.nanoTime();
+    Filter.Result result = filter.applyFilter(consoleOutput, consoleOutput.length());
+    long millis = (System.nanoTime() - start) / 1_000_000;
+    assertTrue("filtering long bogus second match took " + millis + " ms", millis < 2000);
+    assertNotNull(result);
+    List<Filter.ResultItem> resultItems = result.getResultItems();
+    assertEquals(2, resultItems.size());
+    assertNotNull(resultItems.get(0).getHyperlinkInfo());
+    assertNull(resultItems.get(1).getHyperlinkInfo());
+  }
+
   @NotNull
   @Override
   protected LightProjectDescriptor getProjectDescriptor() {
