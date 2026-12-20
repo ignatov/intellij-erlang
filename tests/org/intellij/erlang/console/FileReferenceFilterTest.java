@@ -176,6 +176,53 @@ public class FileReferenceFilterTest extends ErlangLightPlatformCodeInsightFixtu
     assertNotNull(item.getHyperlinkInfo());
   }
 
+  public void testMissingPathWithSpaceInBasenamePreservesBasename() throws Exception {
+    VirtualFile indexedFile = myFixture.addFileToProject("src/my module.erl", "-module(my_module).\n").getVirtualFile();
+    File rootFile = new File(getProject().getBasePath(), "module.erl");
+    try {
+      FileUtil.writeToFile(rootFile, "-module(module).\n");
+      VirtualFile rootVFile = LocalFileSystem.getInstance().refreshAndFindFileByIoFile(rootFile);
+      assertNotNull(rootVFile);
+
+      FileReferenceFilter filter = new FileReferenceFilter(getProject(), ErlangConsoleUtil.COMPILATION_ERROR_PATH);
+
+      String directOutput = "build/my module.erl:12";
+      Filter.ResultItem directItem = filter.applyFilter(directOutput, directOutput.length()).getResultItems().getFirst();
+      assertEquals(0, directItem.getHighlightStartOffset());
+      assertEquals(22, directItem.getHighlightEndOffset());
+      assertEquals(indexedFile, getHyperlinkFile(directItem));
+
+      String proseOutput = "error in build/my module.erl:12";
+      Filter.ResultItem proseItem = filter.applyFilter(proseOutput, proseOutput.length()).getResultItems().getFirst();
+      assertEquals(indexedFile, getHyperlinkFile(proseItem));
+    }
+    finally {
+      FileUtil.delete(rootFile);
+      LocalFileSystem.getInstance().refreshIoFiles(List.of(rootFile));
+    }
+  }
+
+  public void testEunitFailurePathPreservesLeadingSpace() throws Exception {
+    File leadingSpaceDir = new File(getProject().getBasePath(), " src");
+    File leadingSpaceFile = new File(leadingSpaceDir, "a_module.erl");
+    try {
+      FileUtil.writeToFile(leadingSpaceFile, "-module(a_module).\n");
+      VirtualFile leadingSpaceVFile = LocalFileSystem.getInstance().refreshAndFindFileByIoFile(leadingSpaceFile);
+      assertNotNull(leadingSpaceVFile);
+
+      FileReferenceFilter filter = new FileReferenceFilter(getProject(), ErlangConsoleUtil.EUNIT_FAILURE_PATH);
+      String consoleOutput = "some text [{file,\" src/a_module.erl\"},{line,12}] more text";
+      Filter.ResultItem item = filter.applyFilter(consoleOutput, consoleOutput.length()).getResultItems().getFirst();
+      assertEquals(10, item.getHighlightStartOffset());
+      assertEquals(48, item.getHighlightEndOffset());
+      assertEquals(leadingSpaceVFile, getHyperlinkFile(item));
+    }
+    finally {
+      FileUtil.delete(leadingSpaceDir);
+      LocalFileSystem.getInstance().refreshIoFiles(List.of(leadingSpaceDir));
+    }
+  }
+
   private static VirtualFile getHyperlinkFile(@NotNull Filter.ResultItem item) {
     assertInstanceOf(item.getHyperlinkInfo(), OpenFileHyperlinkInfo.class);
     OpenFileDescriptor descriptor = ((OpenFileHyperlinkInfo) item.getHyperlinkInfo()).getDescriptor();

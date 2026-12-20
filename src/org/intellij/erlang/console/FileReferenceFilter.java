@@ -141,8 +141,10 @@ public final class FileReferenceFilter implements Filter {
   @NotNull
   private ResolvedPath resolvePath(@NotNull String rawPath, boolean allowPrefixTrimming) {
     int leadingSpaces = 0;
-    while (leadingSpaces < rawPath.length() && rawPath.charAt(leadingSpaces) == ' ') {
-      leadingSpaces++;
+    if (allowPrefixTrimming) {
+      while (leadingSpaces < rawPath.length() && rawPath.charAt(leadingSpaces) == ' ') {
+        leadingSpaces++;
+      }
     }
     String path = leadingSpaces > 0 ? rawPath.substring(leadingSpaces) : rawPath;
     VirtualFile directFile = resolveByLocation(path);
@@ -162,9 +164,11 @@ public final class FileReferenceFilter implements Filter {
   }
 
   private static int @NotNull [] findSpaceSuffixStarts(@NotNull String path) {
+    int lastSeparator = Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\'));
+    int maxStart = lastSeparator >= 0 ? lastSeparator : path.length() - 1;
     int[] reversed = new int[MAX_SPACE_SUFFIX_ATTEMPTS];
     int count = 0;
-    for (int i = path.length() - 1; i > 0 && count < MAX_SPACE_SUFFIX_ATTEMPTS; i--) {
+    for (int i = maxStart; i > 0 && count < MAX_SPACE_SUFFIX_ATTEMPTS; i--) {
       if (path.charAt(i) != ' ' && path.charAt(i - 1) == ' ') {
         reversed[count++] = i;
       }
