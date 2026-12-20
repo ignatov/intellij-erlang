@@ -41,7 +41,8 @@ public class ErlangRenameInputValidator implements RenameInputValidator {
       @Override
       public boolean accepts(@Nullable Object o, ProcessingContext context) {
         return o instanceof ErlangQVar || o instanceof ErlangQAtom ||
-               o instanceof ErlangFunction || o instanceof ErlangRecordDefinition || o instanceof ErlangModule;
+               o instanceof ErlangFunction || o instanceof ErlangRecordDefinition || o instanceof ErlangModule ||
+               o instanceof ErlangTypedExpr || o instanceof ErlangTypeDefinition;
       }
 
       @Nullable
@@ -59,7 +60,8 @@ public class ErlangRenameInputValidator implements RenameInputValidator {
         ErlangElementFactory.createQVarFromText(o.getProject(), s);
         return true;
       }
-      else if (o instanceof ErlangQAtom || o instanceof ErlangFunction || o instanceof ErlangRecordDefinition || o instanceof ErlangModule) {
+      else if (o instanceof ErlangQAtom || o instanceof ErlangFunction || o instanceof ErlangRecordDefinition ||
+               o instanceof ErlangModule || o instanceof ErlangTypedExpr || o instanceof ErlangTypeDefinition) {
         String atomName = ErlangPsiImplUtil.toAtomName(s);
         if (atomName != null) {
           ErlangElementFactory.createAtomFromText(o.getProject(), atomName);
