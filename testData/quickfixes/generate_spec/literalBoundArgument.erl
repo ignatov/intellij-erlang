@@ -1,0 +1,1 @@
+foo<caret>(N = 0) -> ok.
