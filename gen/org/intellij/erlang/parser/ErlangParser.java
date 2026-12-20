@@ -3082,6 +3082,64 @@ public class ErlangParser implements PsiParser, LightPsiParser {
   }
 
   /* ********************************************************** */
+  // !<<isFunctionClauseHead>> type
+  static boolean guard_type(PsiBuilder b, int l) {
+    if (!recursion_guard_(b, l, "guard_type")) return false;
+    boolean r;
+    Marker m = enter_section_(b, l, _NONE_, null, "<type>");
+    r = guard_type_0(b, l + 1);
+    r = r && type(b, l + 1);
+    exit_section_(b, l, m, r, false, null);
+    return r;
+  }
+
+  // !<<isFunctionClauseHead>>
+  private static boolean guard_type_0(PsiBuilder b, int l) {
+    if (!recursion_guard_(b, l, "guard_type_0")) return false;
+    boolean r;
+    Marker m = enter_section_(b, l, _NOT_);
+    r = !isFunctionClauseHead(b, l + 1);
+    exit_section_(b, l, m, r, false, null);
+    return r;
+  }
+
+  /* ********************************************************** */
+  // guard_type ('|' guard_type)*
+  static boolean guard_type_list(PsiBuilder b, int l) {
+    if (!recursion_guard_(b, l, "guard_type_list")) return false;
+    boolean r, p;
+    Marker m = enter_section_(b, l, _NONE_);
+    r = guard_type(b, l + 1);
+    p = r; // pin = 1
+    r = r && guard_type_list_1(b, l + 1);
+    exit_section_(b, l, m, r, p, null);
+    return r || p;
+  }
+
+  // ('|' guard_type)*
+  private static boolean guard_type_list_1(PsiBuilder b, int l) {
+    if (!recursion_guard_(b, l, "guard_type_list_1")) return false;
+    while (true) {
+      int c = current_position_(b);
+      if (!guard_type_list_1_0(b, l + 1)) break;
+      if (!empty_element_parsed_guard_(b, "guard_type_list_1", c)) break;
+    }
+    return true;
+  }
+
+  // '|' guard_type
+  private static boolean guard_type_list_1_0(PsiBuilder b, int l) {
+    if (!recursion_guard_(b, l, "guard_type_list_1_0")) return false;
+    boolean r, p;
+    Marker m = enter_section_(b, l, _NONE_);
+    r = consumeToken(b, ERL_OP_OR);
+    p = r; // pin = 1
+    r = r && guard_type(b, l + 1);
+    exit_section_(b, l, m, r, p, null);
+    return r || p;
+  }
+
+  /* ********************************************************** */
   // <<guarded guard>>
   static boolean guard_with_mode(PsiBuilder b, int l) {
     return guarded(b, l + 1, ErlangParser::guard);
@@ -6833,7 +6891,7 @@ public class ErlangParser implements PsiParser, LightPsiParser {
   }
 
   /* ********************************************************** */
-  // '::' type_list
+  // '::' guard_type_list
   static boolean var_type_guard_tail(PsiBuilder b, int l) {
     if (!recursion_guard_(b, l, "var_type_guard_tail")) return false;
     if (!nextTokenIs(b, ERL_COLON_COLON)) return false;
@@ -6841,7 +6899,7 @@ public class ErlangParser implements PsiParser, LightPsiParser {
     Marker m = enter_section_(b, l, _NONE_);
     r = consumeToken(b, ERL_COLON_COLON);
     p = r; // pin = 1
-    r = r && type_list(b, l + 1);
+    r = r && guard_type_list(b, l + 1);
     exit_section_(b, l, m, r, p, null);
     return r || p;
   }

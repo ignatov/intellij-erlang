@@ -180,7 +180,7 @@ public class ErlangFileStubTest extends ErlangLightPlatformCodeInsightFixtureTes
     assertEquals(optionalFromStub, optionalFromTree);
   }
 
-  // #2356: up to version 21, `when ?V :: atom().` created a spurious atom/0 function stub and
+  // #2356: up to version 22, `when ?V :: atom().` created a spurious atom/0 function stub and
   // `-spec h(?V :: atom(), integer()) -> ok.` recorded specification arity 1 instead of 2.
   public void testMacroVarInSpecConstraintStubs() {
     PsiFile file = myFixture.configureByText(
@@ -200,7 +200,7 @@ public class ErlangFileStubTest extends ErlangLightPlatformCodeInsightFixtureTes
     }
     assertEquals(List.of("f/1", "h/2"), functions);
     assertEquals(List.of("f/1", "h/2"), specs);
-    assertTrue(ErlangFileElementType.INSTANCE.getStubVersion() > 21);
+    assertTrue(ErlangFileElementType.INSTANCE.getStubVersion() > 22);
   }
 
   private void doTestBehaviourFlag(String fileName, String text, boolean expected) {
