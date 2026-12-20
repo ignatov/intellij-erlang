@@ -375,6 +375,20 @@ public class ErlangParserTest extends ErlangParserTestBase {
     }
   }
 
+  public void testUnfinishedSpecWhenKeepsNextNonTypePatternFunction() {
+    String[] sources = {
+      "-module(t).\n-spec f(X) -> X when\nf(\"ok\") -> ok.\n",
+      "-module(t).\n-spec f(X) -> X when\nf(X = ok) -> X.\n"
+    };
+    for (String source : sources) {
+      PsiFile file = parseText(source);
+      assertTrue("Expected syntax error in:\n" + source, PsiTreeUtil.hasErrorElements(file));
+      Collection<ErlangFunction> functions = PsiTreeUtil.findChildrenOfType(file, ErlangFunction.class);
+      assertSize(1, functions);
+      assertEquals("f", functions.iterator().next().getName());
+    }
+  }
+
   public void testEmptyParenthesesAsFunctionBody() {
     assertHasSyntaxError("-module(t).\n-export([f/0]).\nf() ->\n    ().\n");
   }
