@@ -288,9 +288,11 @@ typed_expr ::= q_atom ['=' expression] ['::' top_type] {
   methods=[getName setName getNameIdentifier getTextOffset]
 }
 type_sig ::= fun_type type_sig_guard? {pin=1}
-type_sig_guard ::= when type_guard_list
+type_sig_guard ::= when type_guard_list {pin=1}
 private type_guard_list ::= type_guard (',' type_guard)*
-type_guard ::= q_atom '(' top_type_list ')' | &macros top_type | var_type_guard // the macro can expand to a whole constraint: when ?C
+type_guard ::= atom_type_guard | q_atom '(' top_type_list ')' | &macros top_type | var_type_guard // the macro can expand to a whole constraint: when ?C
+private atom_type_guard ::= &atom q_atom atom_type_guard_tail {pin=2}
+private atom_type_guard_tail ::= '(' top_type_list ')' {pin=1}
 var_type_guard ::= q_var var_type_guard_tail {pin=1 elementType=top_type}
 private var_type_guard_tail ::= '::' type_list {pin=1}
 private top_type_list ::= top_type (',' top_type)*
