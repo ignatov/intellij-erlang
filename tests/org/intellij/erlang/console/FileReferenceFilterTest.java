@@ -112,6 +112,27 @@ public class FileReferenceFilterTest extends ErlangLightPlatformCodeInsightFixtu
     assertNotNull(item.getHyperlinkInfo());
   }
 
+  public void testMultiplePathsOnSingleLine() {
+    FileReferenceFilter filter = new FileReferenceFilter(getProject(), ErlangConsoleUtil.EUNIT_FAILURE_PATH);
+    String first = "[{file,\"src/a_module.erl\"},{line,12}]";
+    String second = "[{file,\"lists.erl\"},{line,34}]";
+    String consoleOutput = "[{a_module,foo,0," + first + "},{lists,map,2," + second + "}]";
+    Filter.Result result = filter.applyFilter(consoleOutput, consoleOutput.length());
+    assertNotNull(result);
+    List<Filter.ResultItem> resultItems = result.getResultItems();
+    assertEquals(2, resultItems.size());
+
+    Filter.ResultItem firstItem = resultItems.get(0);
+    assertEquals(consoleOutput.indexOf(first), firstItem.getHighlightStartOffset());
+    assertEquals(consoleOutput.indexOf(first) + first.length(), firstItem.getHighlightEndOffset());
+    assertNotNull(firstItem.getHyperlinkInfo());
+
+    Filter.ResultItem secondItem = resultItems.get(1);
+    assertEquals(consoleOutput.indexOf(second), secondItem.getHighlightStartOffset());
+    assertEquals(consoleOutput.indexOf(second) + second.length(), secondItem.getHighlightEndOffset());
+    assertNotNull(secondItem.getHyperlinkInfo());
+  }
+
   public void testLinkToSdkFile() {
     FileReferenceFilter compilationErrorFilter = new FileReferenceFilter(getProject(), ErlangConsoleUtil.COMPILATION_ERROR_PATH);
     String consoleOutput = "some text||src/lists.erl:123: more text here";
