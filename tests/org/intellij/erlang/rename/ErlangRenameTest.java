@@ -503,10 +503,22 @@ public class ErlangRenameTest extends ErlangLightPlatformCodeInsightFixtureTestC
     myFixture.checkResult("-record(r, {c, b}).\n-type t() :: #r{c :: integer()}.\nf() -> #r{c = 1}.\n");
   }
 
+  public void testRecordFieldToReservedWord() { // issue 2371
+    myFixture.configureByText("a.erl", "-module(a).\n-export([f/0]).\n-record(r, {<caret>stop, b}).\nf() -> #r{stop = 1}.\n");
+    myFixture.renameElementAtCaret("end");
+    myFixture.checkResult("-module(a).\n-export([f/0]).\n-record(r, {'end', b}).\nf() -> #r{'end' = 1}.\n");
+  }
+
   public void testTypeFromDefinition() {
     myFixture.configureByText("a.erl", "-type <caret>foo() :: ok.\n-spec f() -> foo().\nf() -> ok.\n");
     myFixture.renameElementAtCaret("bar");
     myFixture.checkResult("-type bar() :: ok.\n-spec f() -> bar().\nf() -> ok.\n");
+  }
+
+  public void testTypeToReservedWord() { // issue 2371
+    myFixture.configureByText("a.erl", "-module(a).\n-export([f/0]).\n-type <caret>t() :: ok.\n-spec f() -> t().\nf() -> ok.\n");
+    myFixture.renameElementAtCaret("end");
+    myFixture.checkResult("-module(a).\n-export([f/0]).\n-type 'end'() :: ok.\n-spec f() -> 'end'().\nf() -> ok.\n");
   }
 
   // issue 1554: atoms with the name of the type are not uses of the type
@@ -571,6 +583,13 @@ public class ErlangRenameTest extends ErlangLightPlatformCodeInsightFixtureTestC
     myFixture.enableInspections(ErlangIncorrectModuleNameInspection.class);
     List<HighlightInfo> infos = myFixture.doHighlighting(HighlightSeverity.WARNING);
     assertEmpty(ContainerUtil.filter(infos, info -> info.getDescription() != null && info.getDescription().startsWith("Module with name")));
+  }
+
+  public void testFileRenameToReservedWord() { // issue 2371
+    myFixture.configureByText("a.erl", "-module(a).\n-export([f/0]).\nf() -> ok.\n");
+    myFixture.renameElement(myFixture.getFile(), "receive.erl");
+    assertEquals("receive.erl", myFixture.getFile().getName());
+    myFixture.checkResult("-module('receive').\n-export([f/0]).\nf() -> ok.\n");
   }
 
   private void doFileRenameTest(String newFileName) {
