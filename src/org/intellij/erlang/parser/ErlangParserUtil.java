@@ -499,6 +499,66 @@ public class ErlangParserUtil extends GeneratedParserUtilBase {
     }
   }
 
+  // Tells whether the current position starts a function clause head: q_atom '(' ... ')' ('->' | 'when').
+  // Used inside spec constraint type recovery so an unfinished `when X ::` does not consume the next function (#2358).
+  public static boolean isFunctionClauseHead(PsiBuilder builder, @SuppressWarnings("UnusedParameters") int level) {
+    PsiBuilder.Marker m = builder.mark();
+    try {
+      if (!skipQAtom(builder)) return false;
+      if (builder.getTokenType() != ErlangTypes.ERL_PAR_LEFT) return false;
+      builder.advanceLexer();
+      int depth = 1;
+      while (depth > 0) {
+        IElementType type = builder.getTokenType();
+        if (type == null) return false;
+        if (type == ErlangTypes.ERL_PAR_LEFT) depth++;
+        else if (type == ErlangTypes.ERL_PAR_RIGHT) depth--;
+        builder.advanceLexer();
+      }
+      IElementType after = builder.getTokenType();
+      return after == ErlangTypes.ERL_ARROW || after == ErlangTypes.ERL_WHEN;
+    }
+    finally {
+      m.rollbackTo();
+    }
+  }
+
+  private static boolean skipQAtom(PsiBuilder builder) {
+    IElementType type = builder.getTokenType();
+    if (type == ErlangTypes.ERL_QMARK) {
+      builder.advanceLexer();
+      type = builder.getTokenType();
+      if (type == ErlangTypes.ERL_QMARK) {
+        builder.advanceLexer();
+        if (builder.getTokenType() != ErlangTypes.ERL_VAR) return false;
+        builder.advanceLexer();
+        return true;
+      }
+      if (type == ErlangTypes.ERL_VAR) {
+        builder.advanceLexer();
+        return true;
+      }
+    }
+    return skipAtom(builder);
+  }
+
+  private static boolean skipAtom(PsiBuilder builder) {
+    IElementType type = builder.getTokenType();
+    if (type == ErlangTypes.ERL_ATOM_NAME) {
+      builder.advanceLexer();
+      return true;
+    }
+    if (type == ErlangTypes.ERL_SINGLE_QUOTE) {
+      builder.advanceLexer();
+      if (builder.getTokenType() != ErlangTypes.ERL_ATOM_NAME) return false;
+      builder.advanceLexer();
+      if (builder.getTokenType() != ErlangTypes.ERL_SINGLE_QUOTE) return false;
+      builder.advanceLexer();
+      return true;
+    }
+    return false;
+  }
+
   private static final Key<Boolean> IS_COMPREHENSION_KEY = Key.create("Erlang.IS_COMPREHENSION");
 
   public static boolean markComprehension(PsiBuilder builder, @SuppressWarnings("UnusedParameters") int level) {

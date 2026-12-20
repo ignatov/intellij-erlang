@@ -322,6 +322,51 @@ public class ErlangParserTest extends ErlangParserTestBase {
     assertSize(1, PsiTreeUtil.findChildrenOfType(file, ErlangFunction.class));
   }
 
+  public void testUnfinishedSpecConstraintAfterColonColonKeepsNextFunctionVariants() {
+    String[] cases = {
+      "-spec f(X) -> X when X ::\nf(X) when is_atom(X) -> X.\n",
+      "-spec f() -> ok when X ::\nf() -> ok.\n",
+      "-spec f(X) -> X when X ::\nf({A, B}) -> A.\n",
+      "-spec f(X) -> X when X ::\nf([H | T]) -> H.\n",
+      "-spec f(X) -> X when X ::\nf(X = 1) -> X.\n",
+      "-spec 'f'(X) -> X when X ::\n'f'(X) -> X.\n",
+      "-define(F, f).\n-spec ?F(X) -> X when X ::\n?F(X) -> X.\n",
+      "-spec f(X) -> X when X :: atom() |\nf(X) -> X.\n",
+      "-spec f(X, Y) -> X when X :: atom(), Y ::\nf(X, Y) -> X.\n",
+      "-spec(f(X) -> X when X ::\nf(X) -> X.\n",
+      "-callback f(X) -> X when X ::\ng(X) -> X.\n"
+    };
+    for (String snippet : cases) {
+      PsiFile file = parseText("-module(t).\n" + snippet);
+      assertTrue("Expected syntax error for:\n" + snippet, PsiTreeUtil.hasErrorElements(file));
+      Collection<ErlangFunction> functions = PsiTreeUtil.findChildrenOfType(file, ErlangFunction.class);
+      assertEquals("Expected 1 function for:\n" + snippet, 1, functions.size());
+      assertFalse("Expected valid function PSI for:\n" + snippet,
+                  PsiTreeUtil.hasErrorElements(functions.iterator().next()));
+    }
+  }
+
+  public void testMultilineSpecConstraintTypes() {
+    String[] specs = {
+      "-spec f(X) -> X when X ::\n    my_type(X).",
+      "-spec f(X) -> X when X ::\n    lists:list(integer()).",
+      "-spec f(X) -> X when X ::\n    fun((integer()) -> atom()).",
+      "-spec f(X) -> X when X ::\n    atom()\n    | my_type(X).",
+      "-spec f(X) -> X when X ::\n    my_type(X);\n         (Y) -> Y when Y :: atom().",
+      "-spec f(X) -> foo(X) when X :: atom().",
+      "-spec f(X) -> foo(X) when X :: fun((integer()) -> atom()).",
+      "-spec f(X) -> foo(X) when is_subtype(X, atom());\n             (Y) -> bar(Y)."
+    };
+    List<String> rejected = new ArrayList<>();
+    for (String spec : specs) {
+      PsiFile file = parseText("-module(t).\n" + spec + "\nf(X) -> X.\n");
+      if (PsiTreeUtil.hasErrorElements(file) || PsiTreeUtil.findChildrenOfType(file, ErlangFunction.class).size() != 1) {
+        rejected.add(spec);
+      }
+    }
+    assertEmpty("Parsed with a syntax error or missing function", rejected);
+  }
+
   public void testEmptyParenthesesAsFunctionBody() {
     assertHasSyntaxError("-module(t).\n-export([f/0]).\nf() ->\n    ().\n");
   }
