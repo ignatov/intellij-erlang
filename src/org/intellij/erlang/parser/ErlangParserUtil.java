@@ -527,14 +527,7 @@ public class ErlangParserUtil extends GeneratedParserUtilBase {
     IElementType type = builder.getTokenType();
     if (type == ErlangTypes.ERL_QMARK) {
       builder.advanceLexer();
-      type = builder.getTokenType();
-      if (type == ErlangTypes.ERL_QMARK) {
-        builder.advanceLexer();
-        if (builder.getTokenType() != ErlangTypes.ERL_VAR) return false;
-        builder.advanceLexer();
-        return true;
-      }
-      if (type == ErlangTypes.ERL_VAR) {
+      if (builder.getTokenType() == ErlangTypes.ERL_VAR) {
         builder.advanceLexer();
         return true;
       }
