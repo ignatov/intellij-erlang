@@ -315,6 +315,13 @@ public class ErlangParserTest extends ErlangParserTestBase {
     assertSize(1, PsiTreeUtil.findChildrenOfType(file, ErlangFunction.class));
   }
 
+  // #2358: an unfinished `when X ::` above a function must not swallow the function into the constraint.
+  public void testUnfinishedSpecConstraintAfterColonColonKeepsNextFunction() {
+    PsiFile file = parseText("-module(t).\n-export([f/1]).\n-spec f(X) -> X when X ::\nf(X) -> X.\n");
+    assertTrue(PsiTreeUtil.hasErrorElements(file));
+    assertSize(1, PsiTreeUtil.findChildrenOfType(file, ErlangFunction.class));
+  }
+
   public void testEmptyParenthesesAsFunctionBody() {
     assertHasSyntaxError("-module(t).\n-export([f/0]).\nf() ->\n    ().\n");
   }
