@@ -19,6 +19,7 @@ import com.intellij.execution.filters.Filter;
 import com.intellij.execution.filters.HyperlinkInfo;
 import com.intellij.execution.filters.InvalidExpressionException;
 import com.intellij.execution.filters.OpenFileHyperlinkInfo;
+import com.intellij.openapi.progress.ProgressManager;
 import com.intellij.openapi.project.Project;
 import com.intellij.openapi.util.text.StringUtil;
 import com.intellij.openapi.vfs.LocalFileSystem;
@@ -31,6 +32,8 @@ import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 import java.io.File;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.TreeMap;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -106,18 +109,24 @@ public final class FileReferenceFilter implements Filter {
   @Nullable
   public Result applyFilter(@NotNull String line, int entireLength) {
     Matcher matcher = myPattern.matcher(line);
-    if (!matcher.find()) {
-      return null;
+    List<ResultItem> items = null;
+    int lineStartOffset = entireLength - line.length();
+    while (matcher.find()) {
+      ProgressManager.checkCanceled();
+      String filePath = matcher.group(myFileMatchGroup);
+      int fileLine = matchGroupToNumber(matcher, myLineMatchGroup);
+      int fileCol = matchGroupToNumber(matcher, myColumnMatchGroup);
+      int highlightStartOffset = lineStartOffset + matcher.start(0);
+      int highlightEndOffset = lineStartOffset + matcher.end(0);
+      VirtualFile absolutePath = resolveAbsolutePath(filePath);
+      HyperlinkInfo hyperLink = absolutePath != null
+        ? new OpenFileHyperlinkInfo(myProject, absolutePath, fileLine, fileCol) : null;
+      if (items == null) {
+        items = new ArrayList<>();
+      }
+      items.add(new ResultItem(highlightStartOffset, highlightEndOffset, hyperLink));
     }
-    String filePath = matcher.group(myFileMatchGroup);
-    int fileLine = matchGroupToNumber(matcher, myLineMatchGroup);
-    int fileCol = matchGroupToNumber(matcher, myColumnMatchGroup);
-    int highlightStartOffset = entireLength - line.length() + matcher.start(0);
-    int highlightEndOffset = highlightStartOffset + matcher.end(0) - matcher.start(0);
-    VirtualFile absolutePath = resolveAbsolutePath(filePath);
-    HyperlinkInfo hyperLink = absolutePath != null
-      ? new OpenFileHyperlinkInfo(myProject, absolutePath, fileLine, fileCol) : null;
-    return new Result(highlightStartOffset, highlightEndOffset, hyperLink);
+    return items != null ? new Result(items) : null;
   }
 
   private static int matchGroupToNumber(@NotNull Matcher matcher, int matchGroup) {

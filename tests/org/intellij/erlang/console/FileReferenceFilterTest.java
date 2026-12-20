@@ -133,6 +133,50 @@ public class FileReferenceFilterTest extends ErlangLightPlatformCodeInsightFixtu
     assertNotNull(secondItem.getHyperlinkInfo());
   }
 
+  public void testMultipleEunitErrorPathsWithLineOffset() {
+    FileReferenceFilter filter = new FileReferenceFilter(getProject(), ErlangConsoleUtil.EUNIT_ERROR_PATH);
+    String first = "src/a_module.erl, line 12";
+    String second = "lists.erl, line 34";
+    String consoleOutput = "in function a_module:foo/0 (" + first + "), in function lists:map/2 (" + second + ")";
+    int lineStartOffset = 50;
+    Filter.Result result = filter.applyFilter(consoleOutput, lineStartOffset + consoleOutput.length());
+    assertNotNull(result);
+    List<Filter.ResultItem> resultItems = result.getResultItems();
+    assertEquals(2, resultItems.size());
+
+    Filter.ResultItem firstItem = resultItems.get(0);
+    assertEquals(lineStartOffset + consoleOutput.indexOf(first), firstItem.getHighlightStartOffset());
+    assertEquals(lineStartOffset + consoleOutput.indexOf(first) + first.length(), firstItem.getHighlightEndOffset());
+    assertNotNull(firstItem.getHyperlinkInfo());
+
+    Filter.ResultItem secondItem = resultItems.get(1);
+    assertEquals(lineStartOffset + consoleOutput.indexOf(second), secondItem.getHighlightStartOffset());
+    assertEquals(lineStartOffset + consoleOutput.indexOf(second) + second.length(), secondItem.getHighlightEndOffset());
+    assertNotNull(secondItem.getHyperlinkInfo());
+  }
+
+  public void testMultipleCompilationErrorPathsMixedMissingAndResolved() {
+    FileReferenceFilter filter = new FileReferenceFilter(getProject(), ErlangConsoleUtil.COMPILATION_ERROR_PATH);
+    String missing = "src/B_module.erl:12";
+    String resolved = "src/a_module.erl:34";
+    String consoleOutput = "err||" + missing + ": failed||" + resolved + ": ok";
+    Filter.Result result = filter.applyFilter(consoleOutput, consoleOutput.length());
+    assertNotNull(result);
+    List<Filter.ResultItem> resultItems = result.getResultItems();
+    assertEquals(2, resultItems.size());
+
+    Filter.ResultItem firstItem = resultItems.get(0);
+    assertEquals(consoleOutput.indexOf(missing), firstItem.getHighlightStartOffset());
+    assertEquals(consoleOutput.indexOf(missing) + missing.length(), firstItem.getHighlightEndOffset());
+    assertNull(firstItem.getHyperlinkInfo());
+
+    Filter.ResultItem secondItem = resultItems.get(1);
+    assertEquals(consoleOutput.indexOf(resolved), secondItem.getHighlightStartOffset());
+    assertEquals(consoleOutput.indexOf(resolved) + resolved.length(), secondItem.getHighlightEndOffset());
+    assertNotNull(secondItem.getHyperlinkInfo());
+    assertSame(secondItem.getHyperlinkInfo(), result.getFirstHyperlinkInfo());
+  }
+
   public void testLinkToSdkFile() {
     FileReferenceFilter compilationErrorFilter = new FileReferenceFilter(getProject(), ErlangConsoleUtil.COMPILATION_ERROR_PATH);
     String consoleOutput = "some text||src/lists.erl:123: more text here";
