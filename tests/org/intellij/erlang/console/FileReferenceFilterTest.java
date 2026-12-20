@@ -55,6 +55,18 @@ public class FileReferenceFilterTest extends ErlangLightPlatformCodeInsightFixtu
     assertNotNull(item.getHyperlinkInfo());
   }
 
+  public void testCompilationErrorRelativePathAfterTextAndSpace() {
+    FileReferenceFilter compilationErrorFilter = new FileReferenceFilter(getProject(), ErlangConsoleUtil.COMPILATION_ERROR_PATH);
+    String consoleOutput = "foo:bar(1) src/a_module.erl:12";
+    Filter.Result result = compilationErrorFilter.applyFilter(consoleOutput, consoleOutput.length());
+    assertNotNull(result);
+    List<Filter.ResultItem> resultItems = result.getResultItems();
+    Filter.ResultItem item = resultItems.getFirst();
+    assertEquals(11, item.getHighlightStartOffset());
+    assertEquals(30, item.getHighlightEndOffset());
+    assertNotNull(item.getHyperlinkInfo());
+  }
+
   public void testCompilationErrorAbsolutePath() {
     FileReferenceFilter compilationErrorFilter = new FileReferenceFilter(getProject(), ErlangConsoleUtil.COMPILATION_ERROR_PATH);
     String consoleOutput = "some text||" + getProject().getBasePath() + "/src/a_module.erl:123: more text here";
