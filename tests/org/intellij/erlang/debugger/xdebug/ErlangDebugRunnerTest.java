@@ -19,6 +19,8 @@ package org.intellij.erlang.debugger.xdebug;
 import com.intellij.execution.ExecutionException;
 import com.intellij.execution.configurations.GeneralCommandLine;
 import com.intellij.execution.executors.DefaultDebugExecutor;
+import com.intellij.execution.process.OSProcessHandler;
+import com.intellij.execution.process.ProcessHandler;
 import com.intellij.execution.runners.ExecutionEnvironment;
 import com.intellij.execution.runners.ExecutionEnvironmentBuilder;
 import com.intellij.execution.ui.ExecutionConsole;
@@ -31,6 +33,7 @@ import com.intellij.openapi.projectRoots.Sdk;
 import com.intellij.openapi.roots.ModuleRootManager;
 import com.intellij.openapi.roots.ModuleRootModificationUtil;
 import com.intellij.openapi.util.Disposer;
+import com.intellij.openapi.util.SystemInfo;
 import com.intellij.openapi.util.io.FileUtil;
 import com.intellij.testFramework.PlatformTestUtil;
 import com.intellij.testFramework.ServiceContainerUtil;
@@ -44,6 +47,8 @@ import com.intellij.xdebugger.XSessionStartedResult;
 import com.intellij.xdebugger.breakpoints.XBreakpointManager;
 import org.intellij.erlang.application.ErlangApplicationConfiguration;
 import org.intellij.erlang.application.ErlangApplicationRunConfigurationType;
+import org.intellij.erlang.debugger.node.ErlangDebuggerNode;
+import org.intellij.erlang.jps.model.JpsErlangSdkType;
 import org.intellij.erlang.sdk.ErlangSdkRelease;
 import org.intellij.erlang.sdk.ErlangSdkType;
 import org.jetbrains.annotations.NotNull;
@@ -56,55 +61,139 @@ import java.lang.reflect.Proxy;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 public class ErlangDebugRunnerTest extends BasePlatformTestCase {
   // XDebugSession.getRunContentDescriptor() logs "[Split debugger] RunContentDescriptor should not be used in split mode"
   // in the IDE, but not in unit test mode. So the debugger manager is replaced with one that fails on the deprecated
   // XDebuggerManager.startSession(environment, starter) and never hands out the session.
-  public void testReturnsDescriptorOfSessionBuilderResult() throws ExecutionException {
-    RecordingDebuggerManager manager = replaceDebuggerManager();
-    ExecutionEnvironment environment = createEnvironment();
+  public void testReturnsDescriptorOfSessionBuilderResult() throws Exception {
+    withStubErlSdk(() -> {
+      RecordingDebuggerManager manager = replaceDebuggerManager();
+      manager.myInvokeStarter = true;
+      Set<File> before = beamDirectories();
+      try {
+        ExecutionEnvironment environment = createEnvironment();
 
-    Promise<RunContentDescriptor> result = ((ErlangDebugRunner) environment.getRunner()).execute(environment, environment.getState());
+        Promise<RunContentDescriptor> result = ((ErlangDebugRunner) environment.getRunner()).execute(environment, environment.getState());
 
-    assertSame(manager.myDescriptor, PlatformTestUtil.waitForPromise(result));
-    assertNotNull(manager.myStarter);
-    assertSame(environment, manager.myEnvironment);
+        assertSame(manager.myDescriptor, PlatformTestUtil.waitForPromise(result));
+        assertNotNull(manager.myStarter);
+        assertSame(environment, manager.myEnvironment);
+      }
+      finally {
+        stopStartedProcess(manager.myStartedProcess, before);
+      }
+    });
   }
 
   // The platform starts the session and creates the debug process on the EDT. The debug process copied the debugger's
   // beams to a new directory of the system temp directory there, which froze the IDE for seconds when the temp directory
   // was large, so the beams must be in place before the session starts.
-  public void testCopiesBeamsBeforeSessionStarts() throws ExecutionException {
-    RecordingDebuggerManager manager = replaceDebuggerManager();
-    ExecutionEnvironment environment = createEnvironment();
-    Set<File> before = beamDirectories();
+  public void testCopiesBeamsBeforeSessionStarts() throws Exception {
+    withStubErlSdk(() -> {
+      RecordingDebuggerManager manager = replaceDebuggerManager();
+      manager.myInvokeStarter = true;
+      Set<File> before = beamDirectories();
+      try {
+        ExecutionEnvironment environment = createEnvironment();
 
-    environment.getRunner().execute(environment);
-    PlatformTestUtil.waitWithEventsDispatching("the debug session is not started", () -> manager.myBeamsAtSessionStart != null, 60);
+        environment.getRunner().execute(environment);
+        PlatformTestUtil.waitWithEventsDispatching("the debug session is not started", () -> manager.myBeamsAtSessionStart != null, 60);
 
-    Set<File> copied = new HashSet<>(manager.myBeamsAtSessionStart);
-    copied.removeAll(before);
-    assertSize(1, copied);
-    assertTrue(new File(copied.iterator().next(), "debugnode.beam").isFile());
+        Set<File> copied = new HashSet<>(manager.myBeamsAtSessionStart);
+        copied.removeAll(before);
+        assertSize(1, copied);
+        assertTrue(new File(copied.iterator().next(), "debugnode.beam").isFile());
+      }
+      finally {
+        stopStartedProcess(manager.myStartedProcess, before);
+      }
+    });
   }
 
-  public void testFailedSessionStartDeletesBeams() throws ExecutionException {
-    RecordingDebuggerManager manager = replaceDebuggerManager();
-    manager.myStartError = new ExecutionException("the session cannot start");
-    ExecutionEnvironment environment = createEnvironment();
-    Set<File> before = beamDirectories();
+  public void testFailedSessionStartDeletesBeams() throws Exception {
+    withStubErlSdk(() -> {
+      RecordingDebuggerManager manager = replaceDebuggerManager();
+      manager.myStartError = new ExecutionException("the session cannot start");
+      ExecutionEnvironment environment = createEnvironment();
+      Set<File> before = beamDirectories();
+      Set<Thread> serversBefore = debuggerServerThreads();
 
-    Promise<RunContentDescriptor> result = ((ErlangDebugRunner) environment.getRunner()).execute(environment, environment.getState());
-    List<Throwable> errors = new ArrayList<>();
-    result.onError(errors::add);
-    PlatformTestUtil.waitWithEventsDispatching("the debug start did not finish", () -> result.getState() != Promise.State.PENDING, 60);
+      Promise<RunContentDescriptor> result = ((ErlangDebugRunner) environment.getRunner()).execute(environment, environment.getState());
+      List<Throwable> errors = new ArrayList<>();
+      result.onError(errors::add);
+      PlatformTestUtil.waitWithEventsDispatching("the debug start did not finish", () -> result.getState() != Promise.State.PENDING, 60);
 
-    assertEquals(List.of(manager.myStartError), errors);
-    assertSize(1, manager.myBeamsAtSessionStart);
-    PlatformTestUtil.waitWithEventsDispatching("the beams of a failed debug start are left in the temp directory",
-                                               () -> before.containsAll(beamDirectories()), 60);
+      assertEquals(List.of(manager.myStartError), errors);
+      assertSize(1, manager.myBeamsAtSessionStart);
+      PlatformTestUtil.waitWithEventsDispatching("the beams of a failed debug start are left in the temp directory",
+                                                 () -> before.containsAll(beamDirectories()), 60);
+      PlatformTestUtil.waitWithEventsDispatching("a failed session start left a debugger server thread in accept()",
+                                                 () -> {
+                                                   Set<Thread> leaked = debuggerServerThreads();
+                                                   leaked.removeAll(serversBefore);
+                                                   return leaked.isEmpty();
+                                                 }, 30);
+    });
+  }
+
+  private void withStubErlSdk(@NotNull ThrowingAction action) throws Exception {
+    File sdkHome = FileUtil.createTempDirectory("mock_erl_sdk_", null);
+    assertTrue(new File(sdkHome, "lib").mkdirs());
+    File erl = JpsErlangSdkType.getByteCodeInterpreterExecutable(sdkHome.getPath());
+    assertTrue(erl.getParentFile().mkdirs());
+    if (SystemInfo.isWindows) {
+      FileUtil.copy(new File(System.getProperty("java.home"), "bin/java.exe"), erl);
+    }
+    else {
+      FileUtil.writeToFile(erl, "#!/bin/sh\nsleep 60\n");
+      assertTrue(erl.setExecutable(true));
+    }
+    Sdk previousSdk = ModuleRootManager.getInstance(getModule()).getSdk();
+    Sdk stubSdk = ErlangSdkType.createMockSdk(sdkHome.getPath(), ErlangSdkRelease.V_R15B02);
+    WriteAction.run(() -> ProjectJdkTable.getInstance().addJdk(stubSdk));
+    ModuleRootModificationUtil.setModuleSdk(getModule(), stubSdk);
+    try {
+      action.run();
+    }
+    finally {
+      ModuleRootModificationUtil.setModuleSdk(getModule(), previousSdk);
+      WriteAction.run(() -> ProjectJdkTable.getInstance().removeJdk(stubSdk));
+      FileUtil.delete(sdkHome);
+    }
+  }
+
+  private static void stopStartedProcess(@Nullable XDebugProcess process, @NotNull Set<File> beamsBefore) {
+    if (process == null) return;
+    process.stop();
+    ProcessHandler handler = process.getProcessHandler();
+    if (handler instanceof OSProcessHandler osHandler) {
+      osHandler.startNotify();
+      osHandler.destroyProcess();
+      PlatformTestUtil.waitWithEventsDispatching("the debug target process did not clean up its beams",
+                                                 () -> beamsBefore.containsAll(beamDirectories()), 30);
+    }
+  }
+
+  private static Set<Thread> debuggerServerThreads() {
+    Set<Thread> threads = new HashSet<>();
+    for (Map.Entry<Thread, StackTraceElement[]> entry : Thread.getAllStackTraces().entrySet()) {
+      for (StackTraceElement element : entry.getValue()) {
+        if (element.getClassName().equals(ErlangDebuggerNode.class.getName()) &&
+            element.getMethodName().equals("runDebuggerServerImpl")) {
+          threads.add(entry.getKey());
+          break;
+        }
+      }
+    }
+    return threads;
+  }
+
+  @FunctionalInterface
+  private interface ThrowingAction {
+    void run() throws Exception;
   }
 
   // #2376: XDebuggerManager starts the session and invokes XDebugProcessStarter.start() on the EDT;
@@ -137,6 +226,40 @@ public class ErlangDebugRunnerTest extends BasePlatformTestCase {
     }
   }
 
+  public void testFailedTargetStartDeletesBeams() throws ExecutionException {
+    Sdk previousSdk = ModuleRootManager.getInstance(getModule()).getSdk();
+    Sdk mockSdk = ErlangSdkType.createMockSdk("testData/mockSdk-R15B02/", ErlangSdkRelease.V_R15B02);
+    WriteAction.run(() -> ProjectJdkTable.getInstance().addJdk(mockSdk));
+    ModuleRootModificationUtil.setModuleSdk(getModule(), mockSdk);
+    replaceDebuggerManager();
+    Set<File> before = beamDirectories();
+    Set<Thread> serversBefore = debuggerServerThreads();
+    try {
+      ExecutionEnvironment environment = createEnvironment();
+
+      Promise<RunContentDescriptor> result = ((ErlangDebugRunner) environment.getRunner()).execute(environment, environment.getState());
+      List<Throwable> errors = new ArrayList<>();
+      result.onError(errors::add);
+      PlatformTestUtil.waitWithEventsDispatching("the debug start did not finish",
+                                                 () -> result.getState() != Promise.State.PENDING, 60);
+
+      assertSize(1, errors);
+      assertTrue("expected createProcess() failure, got: " + errors.get(0), hasCreateProcessFrame(errors.get(0)));
+      PlatformTestUtil.waitWithEventsDispatching("the beams of a failed target start are left in the temp directory",
+                                                 () -> before.containsAll(beamDirectories()), 60);
+      PlatformTestUtil.waitWithEventsDispatching("a failed target start left a debugger server thread in accept()",
+                                                 () -> {
+                                                   Set<Thread> leaked = debuggerServerThreads();
+                                                   leaked.removeAll(serversBefore);
+                                                   return leaked.isEmpty();
+                                                 }, 30);
+    }
+    finally {
+      ModuleRootModificationUtil.setModuleSdk(getModule(), previousSdk);
+      WriteAction.run(() -> ProjectJdkTable.getInstance().removeJdk(mockSdk));
+    }
+  }
+
   private static boolean hasCreateProcessFrame(@Nullable Throwable error) {
     for (Throwable t = error; t != null; t = t.getCause()) {
       for (StackTraceElement frame : t.getStackTrace()) {
@@ -164,6 +287,7 @@ public class ErlangDebugRunnerTest extends BasePlatformTestCase {
       new ErlangApplicationConfiguration(getProject(), "app", ErlangApplicationRunConfigurationType.getInstance());
     configuration.getConfigurationModule().setModule(getModule());
     configuration.setModuleAndFunction("app main");
+    configuration.setWorkDirectory(FileUtil.getTempDirectory());
     return ExecutionEnvironmentBuilder
       .create(getProject(), DefaultDebugExecutor.getDebugExecutorInstance(), configuration)
       .runner(new ErlangDebugRunner())

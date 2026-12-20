@@ -74,6 +74,7 @@ import org.jetbrains.annotations.TestOnly;
 import java.io.*;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Consumer;
 
 import static org.intellij.erlang.debugger.ErlangDebuggerLog.LOG;
 
@@ -83,6 +84,8 @@ public class ErlangXDebugProcess extends XDebugProcess implements ErlangDebugger
   private final ErlangRunningState myRunningState;
   private final ErlangDebuggerNode myDebuggerNode;
   private final OSProcessHandler myErlangProcessHandler;
+  @Nullable
+  private final Runnable myStartTargetCommand;
   private final ErlangDebugLocationResolver myLocationResolver;
 
   private final XBreakpointHandler<?>[] myBreakpointHandlers = new XBreakpointHandler[]{new ErlangLineBreakpointHandler(this)};
@@ -96,9 +99,10 @@ public class ErlangXDebugProcess extends XDebugProcess implements ErlangDebugger
   // The answers carry no request id, and the meta process of the debugged pid loses an answer when a second
   // evaluation reaches it during the first one, so only the head of the queue is sent to the node.
   private final Deque<PendingEvaluation> myEvaluations = new ArrayDeque<>();
-  private volatile boolean myStartFailed = false;
 
-  public ErlangXDebugProcess(@NotNull XDebugSession session, ExecutionEnvironment env, @NotNull SetUp setUp) throws ExecutionException {
+  ErlangXDebugProcess(@NotNull XDebugSession session,
+                      @NotNull ExecutionEnvironment env,
+                      @NotNull StartedTarget target) {
     //TODO add debug build targets and make sure the project is built using them.
     super(session);
     mySession = session;
@@ -106,35 +110,16 @@ public class ErlangXDebugProcess extends XDebugProcess implements ErlangDebugger
     session.setPauseActionSupported(false);
 
     myExecutionEnvironment = env;
-    myRunningState = getRunConfiguration().getState(myExecutionEnvironment.getExecutor(), myExecutionEnvironment);
-    if (myRunningState == null) {
-      throw new ExecutionException("Failed to execute a run configuration.");
-    }
-
-    try {
-      myDebuggerNode = new ErlangDebuggerNode(this);
-    }
-    catch (ErlangDebuggerNodeException e) {
-      throw new ExecutionException(e);
-    }
-
-    try {
-      // it's important to set modules to interpret before running the debug target
-      myDebuggerNode.interpretModules(setUp.moduleSourcePaths());
-      //TODO split running debug target and debugger process spawning
-      myErlangProcessHandler = runDebugTarget(setUp);
-    }
-    catch (ExecutionException | RuntimeException | Error e) {
-      // the session is not created, so nothing else would stop the debugger node
-      myStartFailed = true;
-      myDebuggerNode.stop();
-      throw e;
-    }
+    myRunningState = target.runningState();
+    myDebuggerNode = target.debuggerNode();
+    myErlangProcessHandler = target.processHandler();
+    myStartTargetCommand = target.startCommand();
 
     ErlangRunConfigurationBase<?> runConfig = getRunConfiguration();
     myLocationResolver = new ErlangDebugLocationResolver(runConfig.getProject(),
                                                          runConfig.getConfigurationModule().getModule(),
                                                          runConfig.isUseTestCodePath());
+    target.eventListener().attach(this);
   }
 
   @TestOnly
@@ -147,6 +132,7 @@ public class ErlangXDebugProcess extends XDebugProcess implements ErlangDebugger
     myRunningState = null;
     myDebuggerNode = debuggerNode;
     myErlangProcessHandler = null;
+    myStartTargetCommand = null;
     myLocationResolver = locationResolver;
   }
 
@@ -346,8 +332,6 @@ public class ErlangXDebugProcess extends XDebugProcess implements ErlangDebugger
 
   @Override
   public void debuggerStopped() {
-    // the start error is already reported, and a session without a debug process has nothing to stop
-    if (myStartFailed) return;
     getSession().reportMessage("Debug process stopped", MessageType.INFO);
     getSession().stop();
   }
@@ -419,6 +403,13 @@ public class ErlangXDebugProcess extends XDebugProcess implements ErlangDebugger
       }
     }
     return moduleSourcePaths;
+  }
+
+  @Override
+  public void sessionInitialized() {
+    if (myStartTargetCommand != null) {
+      myStartTargetCommand.run();
+    }
   }
 
   @NotNull
@@ -584,55 +575,220 @@ public class ErlangXDebugProcess extends XDebugProcess implements ErlangDebugger
   }
 
   @NotNull
-  private OSProcessHandler runDebugTarget(@NotNull SetUp setUp) throws ExecutionException {
-    OSProcessHandler erlangProcessHandler = null;
-    LOG.debug("Preparing to run debug target.");
+  static StartedTarget startTarget(@NotNull ExecutionEnvironment environment,
+                                   @NotNull ErlangRunningState runningState,
+                                   @NotNull SetUp setUp) throws ExecutionException {
+    ThreadingAssertions.assertBackgroundThread();
+    ErlangRunConfigurationBase<?> runConfiguration = (ErlangRunConfigurationBase<?>) environment.getRunProfile();
+    String remoteNodeName = null;
+    String remoteCookie = null;
+    ErlangRunningState.ErlangEntryPoint entryPoint = null;
+    if (runningState instanceof ErlangRemoteDebugRunningState) {
+      ErlangRemoteDebugRunConfiguration remoteConfiguration = (ErlangRemoteDebugRunConfiguration) runConfiguration;
+      remoteNodeName = remoteConfiguration.getRemoteErlangNodeName();
+      if (StringUtil.isEmptyOrSpaces(remoteNodeName)) {
+        throw new ExecutionException("Bad run configuration: remote Erlang node is not specified.");
+      }
+      remoteCookie = remoteConfiguration.getCookie();
+    }
+    else {
+      entryPoint = runningState.getDebugEntryPoint();
+    }
+
+    DeferredEventListener eventListener = new DeferredEventListener();
+    ErlangDebuggerNode debuggerNode;
     try {
-      GeneralCommandLine commandLine = new GeneralCommandLine();
-      myRunningState.setExePath(commandLine);
-      myRunningState.setWorkDirectory(commandLine);
-      myRunningState.setEnvironment(commandLine);
-      commandLine.addParameters("-pa", setUp.beamsDirectory().getPath());
-      addDebugTargetParameters(commandLine, myRunningState, setUp.codePath(), myDebuggerNode.getLocalDebuggerPort());
+      debuggerNode = new ErlangDebuggerNode(eventListener);
+    }
+    catch (ErlangDebuggerNodeException e) {
+      throw new ExecutionException(e);
+    }
 
-      LOG.debug("Running debugger process. Command line (platform-independent): ");
-      LOG.debug(commandLine.getCommandLineString());
+    OSProcessHandler erlangProcessHandler = null;
+    try {
+      // it's important to set modules to interpret before running the debug target
+      debuggerNode.interpretModules(setUp.moduleSourcePaths());
+      erlangProcessHandler = runDebugTarget(runningState, setUp, debuggerNode);
 
-      Process process = commandLine.createProcess();
-      erlangProcessHandler = new OSProcessHandler(process, commandLine.getCommandLineString());
-      stopDebuggerNodeOnTermination(erlangProcessHandler, myDebuggerNode);
-      deleteBeamsOnTermination(erlangProcessHandler, setUp);
-
-      LOG.debug("Debugger process started.");
-
-      if (myRunningState instanceof ErlangRemoteDebugRunningState) {
+      Runnable startCommand;
+      if (runningState instanceof ErlangRemoteDebugRunningState) {
         LOG.debug("Initializing remote node debugging.");
-        ErlangRemoteDebugRunConfiguration runConfiguration = (ErlangRemoteDebugRunConfiguration) getRunConfiguration();
-        if (StringUtil.isEmptyOrSpaces(runConfiguration.getRemoteErlangNodeName())) {
-          throw new ExecutionException("Bad run configuration: remote Erlang node is not specified.");
-        }
-        LOG.debug("Remote node: " + runConfiguration.getRemoteErlangNodeName());
-        LOG.debug("Cookie: " + runConfiguration.getCookie());
-        myDebuggerNode.debugRemoteNode(runConfiguration.getRemoteErlangNodeName(), runConfiguration.getCookie());
+        LOG.debug("Remote node: " + remoteNodeName);
+        LOG.debug("Cookie: " + remoteCookie);
+        debuggerNode.debugRemoteNode(remoteNodeName, remoteCookie);
+        startCommand = null;
       }
       else {
         LOG.debug("Initializing local debugging.");
-        ErlangRunningState.ErlangEntryPoint entryPoint = myRunningState.getDebugEntryPoint();
         LOG.debug("Entry point: " + entryPoint.getModuleName() + ":" + entryPoint.getFunctionName() +
                   "(" + StringUtil.join(entryPoint.getArgsList(), ", ") + ")");
-        myDebuggerNode.runDebugger(entryPoint.getModuleName(), entryPoint.getFunctionName(), entryPoint.getArgsList());
+        ErlangRunningState.ErlangEntryPoint targetEntryPoint = entryPoint;
+        startCommand = () -> debuggerNode.runDebugger(targetEntryPoint.getModuleName(),
+                                                      targetEntryPoint.getFunctionName(),
+                                                      targetEntryPoint.getArgsList());
       }
+      LOG.debug("Debug target should now be running.");
+      return new StartedTarget(runningState, setUp, debuggerNode, eventListener, erlangProcessHandler, startCommand);
     }
     catch (ExecutionException | RuntimeException | Error e) {
       LOG.debug("Failed to run debug target.", e);
+      eventListener.discard();
+      debuggerNode.stop();
       if (erlangProcessHandler != null) {
         // the handler is not start-notified yet, so destroyProcess() would not kill it
         erlangProcessHandler.getProcess().destroy();
       }
       throw e;
     }
-    LOG.debug("Debug target should now be running.");
+  }
+
+  @NotNull
+  private static OSProcessHandler runDebugTarget(@NotNull ErlangRunningState runningState,
+                                                 @NotNull SetUp setUp,
+                                                 @NotNull ErlangDebuggerNode debuggerNode) throws ExecutionException {
+    LOG.debug("Preparing to run debug target.");
+    GeneralCommandLine commandLine = new GeneralCommandLine();
+    ExecutionException exePathError = ReadAction.computeBlocking(() -> {
+      try {
+        runningState.setExePath(commandLine);
+        return null;
+      }
+      catch (ExecutionException e) {
+        return e;
+      }
+    });
+    if (exePathError != null) {
+      throw exePathError;
+    }
+    runningState.setWorkDirectory(commandLine);
+    runningState.setEnvironment(commandLine);
+    commandLine.addParameters("-pa", setUp.beamsDirectory().getPath());
+    addDebugTargetParameters(commandLine, runningState, setUp.codePath(), debuggerNode.getLocalDebuggerPort());
+
+    LOG.debug("Running debugger process. Command line (platform-independent): ");
+    LOG.debug(commandLine.getCommandLineString());
+
+    Process process = commandLine.createProcess();
+    OSProcessHandler erlangProcessHandler = new OSProcessHandler(process, commandLine.getCommandLineString());
+    stopDebuggerNodeOnTermination(erlangProcessHandler, debuggerNode);
+    deleteBeamsOnTermination(erlangProcessHandler, setUp);
+
+    LOG.debug("Debugger process started.");
     return erlangProcessHandler;
+  }
+
+  // what startTarget() started off the EDT; the session owns it once constructed, otherwise abort() cleans it up
+  record StartedTarget(@NotNull ErlangRunningState runningState,
+                       @NotNull SetUp setUp,
+                       @NotNull ErlangDebuggerNode debuggerNode,
+                       @NotNull DeferredEventListener eventListener,
+                       @NotNull OSProcessHandler processHandler,
+                       @Nullable Runnable startCommand) {
+    void abort() {
+      ThreadingAssertions.assertBackgroundThread();
+      eventListener.discard();
+      debuggerNode.stop();
+      // the handler is not start-notified yet, so destroyProcess() would not kill it
+      processHandler.getProcess().destroy();
+      setUp.deleteDirectories();
+    }
+  }
+
+  // buffers debugger events that arrive after the node starts on a background thread and before ErlangXDebugProcess is
+  // constructed on the EDT, and drops them if session creation fails
+  static final class DeferredEventListener implements ErlangDebuggerEventListener {
+    private final Queue<Consumer<ErlangDebuggerEventListener>> myPending = new ArrayDeque<>();
+    private ErlangDebuggerEventListener myDelegate;
+    private boolean myClosed;
+
+    void attach(@NotNull ErlangDebuggerEventListener delegate) {
+      while (true) {
+        Consumer<ErlangDebuggerEventListener> event;
+        synchronized (this) {
+          if (myClosed) return;
+          event = myPending.poll();
+          if (event == null) {
+            myDelegate = delegate;
+            return;
+          }
+        }
+        event.accept(delegate);
+      }
+    }
+
+    synchronized void discard() {
+      myClosed = true;
+      myDelegate = null;
+      myPending.clear();
+    }
+
+    private void dispatch(@NotNull Consumer<ErlangDebuggerEventListener> event) {
+      ErlangDebuggerEventListener delegate;
+      synchronized (this) {
+        if (myClosed) return;
+        delegate = myDelegate;
+        if (delegate == null) {
+          myPending.add(event);
+          return;
+        }
+      }
+      event.accept(delegate);
+    }
+
+    @Override
+    public void debuggerStarted() {
+      dispatch(ErlangDebuggerEventListener::debuggerStarted);
+    }
+
+    @Override
+    public void failedToInterpretModules(String nodeName, List<String> modules) {
+      dispatch(listener -> listener.failedToInterpretModules(nodeName, modules));
+    }
+
+    @Override
+    public void failedToDebugRemoteNode(String nodeName, String error) {
+      dispatch(listener -> listener.failedToDebugRemoteNode(nodeName, error));
+    }
+
+    @Override
+    public void unknownMessage(String messageText) {
+      dispatch(listener -> listener.unknownMessage(messageText));
+    }
+
+    @Override
+    public void failedToReceiveMessage(String error) {
+      dispatch(listener -> listener.failedToReceiveMessage(error));
+    }
+
+    @Override
+    public void failedToSetBreakpoint(String module, int line, String errorMessage) {
+      dispatch(listener -> listener.failedToSetBreakpoint(module, line, errorMessage));
+    }
+
+    @Override
+    public void breakpointIsSet(String module, int line) {
+      dispatch(listener -> listener.breakpointIsSet(module, line));
+    }
+
+    @Override
+    public void breakpointReached(OtpErlangPid pid, List<ErlangProcessSnapshot> snapshots) {
+      dispatch(listener -> listener.breakpointReached(pid, snapshots));
+    }
+
+    @Override
+    public void debuggerStopped() {
+      dispatch(ErlangDebuggerEventListener::debuggerStopped);
+    }
+
+    @Override
+    public void handleEvaluationResponse(OtpErlangObject response) {
+      dispatch(listener -> listener.handleEvaluationResponse(response));
+    }
+
+    @Override
+    public void evaluationFailed(String errorMessage) {
+      dispatch(listener -> listener.evaluationFailed(errorMessage));
+    }
   }
 
   static void addDebugTargetParameters(@NotNull GeneralCommandLine commandLine,

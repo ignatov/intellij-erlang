@@ -36,7 +36,6 @@ import com.intellij.testFramework.fixtures.DefaultLightProjectDescriptor;
 import com.intellij.util.PathUtil;
 import com.intellij.util.TimeoutUtil;
 import com.intellij.util.containers.ContainerUtil;
-import com.intellij.xdebugger.XDebugSession;
 import org.intellij.erlang.application.ErlangApplicationConfiguration;
 import org.intellij.erlang.application.ErlangApplicationRunConfigurationType;
 import org.intellij.erlang.application.ErlangApplicationRunningState;
@@ -55,9 +54,7 @@ import org.intellij.erlang.utils.ErlangLightPlatformCodeInsightFixtureTestCase;
 import org.jetbrains.annotations.NotNull;
 
 import java.io.File;
-import java.lang.reflect.Proxy;
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -254,37 +251,24 @@ public class ErlangDebugTargetTest extends ErlangLightPlatformCodeInsightFixture
     ExecutionEnvironment environment = ExecutionEnvironmentBuilder
       .create(getProject(), DefaultDebugExecutor.getDebugExecutorInstance(), configuration)
       .build();
-    List<String> sessionCalls = Collections.synchronizedList(new ArrayList<>());
-    XDebugSession session = (XDebugSession)Proxy.newProxyInstance(
-      getClass().getClassLoader(), new Class<?>[]{XDebugSession.class},
-      (proxy, method, args) -> {
-        if (method.getName().equals("reportMessage") || method.getName().equals("stop")) {
-          sessionCalls.add(method.getName() + (args != null && args.length > 0 ? "(" + args[0] + ")" : "()"));
-        }
-        if (method.getName().equals("getRunProfile")) return configuration;
-        if (method.getName().equals("getProject")) return getProject();
-        if (method.getName().equals("toString")) return "session";
-        if (method.getName().equals("hashCode")) return System.identityHashCode(proxy);
-        if (method.getName().equals("equals")) return proxy == args[0];
-        Class<?> type = method.getReturnType();
-        if (type == boolean.class) return false;
-        if (type == int.class) return 0;
-        if (type == long.class) return 0L;
-        return null;
-      });
+    ErlangApplicationRunningState state = new ErlangApplicationRunningState(environment, getModule(), configuration);
     Set<Thread> serversBefore = debuggerServerThreads();
 
     File beams = FileUtil.createTempDirectory("intellij_erlang_debugger_", null);
     ErlangXDebugProcess.SetUp setUp = new ErlangXDebugProcess.SetUp(beams, List.of(), List.of(), List.of());
 
-    String startError = null;
-    try {
-      new ErlangXDebugProcess(session, environment, setUp);
-    }
-    catch (ExecutionException e) {
-      startError = e.getMessage();
-    }
-    assertNotNull("starting the debug target must fail without bin/erl in the SDK", startError);
+    AtomicReference<ExecutionException> startError = new AtomicReference<>();
+    Future<?> started = ApplicationManager.getApplication().executeOnPooledThread(() -> {
+      try {
+        ErlangXDebugProcess.startTarget(environment, state, setUp);
+      }
+      catch (ExecutionException e) {
+        startError.set(e);
+      }
+    });
+    PlatformTestUtil.waitWithEventsDispatching("startTarget did not finish", started::isDone, 30);
+    started.get();
+    assertNotNull("starting the debug target must fail without bin/erl in the SDK", startError.get());
 
     Set<Thread> leaked;
     long deadline = System.currentTimeMillis() + 10_000;
@@ -295,10 +279,45 @@ public class ErlangDebugTargetTest extends ErlangLightPlatformCodeInsightFixture
       Thread.sleep(100);
     }
     while (System.currentTimeMillis() < deadline);
-    assertTrue("a failed debug start (" + startError + ") left " + leaked.size() + " debugger server thread(s) in accept(): " + leaked, leaked.isEmpty());
-    synchronized (sessionCalls) {
-      assertEquals("a failed debug start must report only its error to the session", List.of(), sessionCalls);
-    }
+    assertTrue("a failed debug start (" + startError.get().getMessage() + ") left " + leaked.size() + " debugger server thread(s) in accept(): " + leaked, leaked.isEmpty());
+  }
+
+  public void testDeferredEventListenerReplaysEarlyEventsAndDiscardsOnFailure() {
+    List<String> events = new ArrayList<>();
+    ErlangDebuggerEventListener recording = new StoppedListener(new CountDownLatch(1)) {
+      @Override
+      public void debuggerStarted() {
+        events.add("started");
+      }
+
+      @Override
+      public void unknownMessage(String messageText) {
+        events.add("unknown:" + messageText);
+      }
+
+      @Override
+      public void debuggerStopped() {
+        events.add("stopped");
+      }
+    };
+
+    ErlangXDebugProcess.DeferredEventListener listener = new ErlangXDebugProcess.DeferredEventListener();
+    listener.debuggerStarted();
+    listener.unknownMessage("early");
+    assertEmpty(events);
+
+    listener.attach(recording);
+    listener.debuggerStopped();
+    assertEquals(List.of("started", "unknown:early", "stopped"), events);
+
+    events.clear();
+    ErlangXDebugProcess.DeferredEventListener discarded = new ErlangXDebugProcess.DeferredEventListener();
+    discarded.debuggerStarted();
+    discarded.discard();
+    discarded.debuggerStopped();
+    discarded.attach(recording);
+    discarded.debuggerStopped();
+    assertEmpty(events);
   }
 
   private static Set<Thread> debuggerServerThreads() {

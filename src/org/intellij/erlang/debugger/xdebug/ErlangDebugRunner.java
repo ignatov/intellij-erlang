@@ -43,7 +43,8 @@ import org.jetbrains.concurrency.Promise;
 public class ErlangDebugRunner extends AsyncProgramRunner<RunnerSettings> {
   private static final String ERLANG_DEBUG_RUNNER_ID = "ErlangDebugRunner";
 
-  // The platform creates the debug process on the EDT, so what it needs from the disk is prepared on a background thread first.
+  // The platform creates the debug process on the EDT, so preparing the session and starting the debug target run on a
+  // background thread first.
   @NotNull
   @Override
   protected Promise<RunContentDescriptor> execute(@NotNull ExecutionEnvironment environment, @NotNull RunProfileState state) {
@@ -51,11 +52,17 @@ public class ErlangDebugRunner extends AsyncProgramRunner<RunnerSettings> {
     ModalityState modalityState = ModalityState.defaultModalityState();
     Application application = ApplicationManager.getApplication();
     application.executeOnPooledThread(() -> {
-      ErlangXDebugProcess.SetUp setUp;
+      ErlangRunningState runningState = (ErlangRunningState) state;
+      ErlangXDebugProcess.SetUp setUp = null;
+      ErlangXDebugProcess.StartedTarget target;
       try {
-        setUp = ErlangXDebugProcess.prepare(environment, (ErlangRunningState) state);
+        setUp = ErlangXDebugProcess.prepare(environment, runningState);
+        target = ErlangXDebugProcess.startTarget(environment, runningState, setUp);
       }
       catch (Throwable e) {
+        if (setUp != null) {
+          setUp.deleteDirectories();
+        }
         // settled on the EDT, as below: the caller adds its error handler there after this method returns
         application.invokeLater(() -> result.setError(e), modalityState);
         return;
@@ -65,10 +72,11 @@ public class ErlangDebugRunner extends AsyncProgramRunner<RunnerSettings> {
           if (environment.getProject().isDisposed()) {
             throw new ExecutionException("The project is closed");
           }
-          result.setResult(startSession(environment, setUp));
+          result.setResult(startSession(environment, target));
         }
         catch (Throwable e) {
-          application.executeOnPooledThread(setUp::deleteDirectories);
+          target.eventListener().discard();
+          application.executeOnPooledThread(target::abort);
           result.setError(e);
         }
       }, modalityState);
@@ -78,13 +86,13 @@ public class ErlangDebugRunner extends AsyncProgramRunner<RunnerSettings> {
 
   @Nullable
   private static RunContentDescriptor startSession(@NotNull ExecutionEnvironment environment,
-                                                   @NotNull ErlangXDebugProcess.SetUp setUp) throws ExecutionException {
+                                                   @NotNull ErlangXDebugProcess.StartedTarget target) throws ExecutionException {
     XDebuggerManager xDebuggerManager = XDebuggerManager.getInstance(environment.getProject());
     return xDebuggerManager.newSessionBuilder(new XDebugProcessStarter() {
       @NotNull
       @Override
-      public XDebugProcess start(@NotNull XDebugSession session) throws ExecutionException {
-        return new ErlangXDebugProcess(session, environment, setUp);
+      public XDebugProcess start(@NotNull XDebugSession session) {
+        return new ErlangXDebugProcess(session, environment, target);
       }
     }).environment(environment).startSession().getRunContentDescriptor();
   }
