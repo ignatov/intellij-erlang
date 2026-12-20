@@ -17,11 +17,19 @@
 package org.intellij.erlang.debugger.xdebug;
 
 import com.intellij.execution.ExecutionException;
+import com.intellij.execution.configurations.GeneralCommandLine;
 import com.intellij.execution.executors.DefaultDebugExecutor;
 import com.intellij.execution.runners.ExecutionEnvironment;
 import com.intellij.execution.runners.ExecutionEnvironmentBuilder;
 import com.intellij.execution.ui.ExecutionConsole;
 import com.intellij.execution.ui.RunContentDescriptor;
+import com.intellij.openapi.application.ApplicationManager;
+import com.intellij.openapi.application.WriteAction;
+import com.intellij.openapi.project.Project;
+import com.intellij.openapi.projectRoots.ProjectJdkTable;
+import com.intellij.openapi.projectRoots.Sdk;
+import com.intellij.openapi.roots.ModuleRootManager;
+import com.intellij.openapi.roots.ModuleRootModificationUtil;
 import com.intellij.openapi.util.Disposer;
 import com.intellij.openapi.util.io.FileUtil;
 import com.intellij.testFramework.PlatformTestUtil;
@@ -36,12 +44,15 @@ import com.intellij.xdebugger.XSessionStartedResult;
 import com.intellij.xdebugger.breakpoints.XBreakpointManager;
 import org.intellij.erlang.application.ErlangApplicationConfiguration;
 import org.intellij.erlang.application.ErlangApplicationRunConfigurationType;
+import org.intellij.erlang.sdk.ErlangSdkRelease;
+import org.intellij.erlang.sdk.ErlangSdkType;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import org.jetbrains.concurrency.Promise;
 
 import javax.swing.*;
 import java.io.File;
+import java.lang.reflect.Proxy;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -96,11 +107,53 @@ public class ErlangDebugRunnerTest extends BasePlatformTestCase {
                                                () -> before.containsAll(beamDirectories()), 60);
   }
 
+  // #2376: XDebuggerManager starts the session and invokes XDebugProcessStarter.start() on the EDT;
+  // calling GeneralCommandLine.createProcess() there triggers SlowOperations.assertNonCancelableSlowOperationsAreAllowed.
+  public void testDoesNotCreateDebugTargetProcessOnEdt() throws ExecutionException {
+    Sdk previousSdk = ModuleRootManager.getInstance(getModule()).getSdk();
+    Sdk mockSdk = ErlangSdkType.createMockSdk("testData/mockSdk-R15B02/", ErlangSdkRelease.V_R15B02);
+    WriteAction.run(() -> ProjectJdkTable.getInstance().addJdk(mockSdk));
+    ModuleRootModificationUtil.setModuleSdk(getModule(), mockSdk);
+    RecordingDebuggerManager manager = replaceDebuggerManager();
+    manager.myInvokeStarter = true;
+    try {
+      ExecutionEnvironment environment = createEnvironment();
+
+      Promise<RunContentDescriptor> result = ((ErlangDebugRunner) environment.getRunner()).execute(environment, environment.getState());
+      List<Throwable> errors = new ArrayList<>();
+      result.onError(errors::add);
+      PlatformTestUtil.waitWithEventsDispatching("the debug start did not finish",
+                                                 () -> result.getState() != Promise.State.PENDING, 60);
+
+      assertFalse("GeneralCommandLine.createProcess() was called on the EDT: " + manager.myStarterError,
+                  manager.myStarterRanOnEdt && hasCreateProcessFrame(manager.myStarterError));
+    }
+    finally {
+      if (manager.myStartedProcess != null) {
+        manager.myStartedProcess.stop();
+      }
+      ModuleRootModificationUtil.setModuleSdk(getModule(), previousSdk);
+      WriteAction.run(() -> ProjectJdkTable.getInstance().removeJdk(mockSdk));
+    }
+  }
+
+  private static boolean hasCreateProcessFrame(@Nullable Throwable error) {
+    for (Throwable t = error; t != null; t = t.getCause()) {
+      for (StackTraceElement frame : t.getStackTrace()) {
+        if (frame.getClassName().equals(GeneralCommandLine.class.getName()) &&
+            frame.getMethodName().equals("createProcess")) {
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+
   @NotNull
   private RecordingDebuggerManager replaceDebuggerManager() {
     RunContentDescriptor descriptor = new RunContentDescriptor(null, null, new JPanel(), "debug");
     Disposer.register(getTestRootDisposable(), descriptor);
-    RecordingDebuggerManager manager = new RecordingDebuggerManager(XDebuggerManager.getInstance(getProject()), descriptor);
+    RecordingDebuggerManager manager = new RecordingDebuggerManager(getProject(), XDebuggerManager.getInstance(getProject()), descriptor);
     ServiceContainerUtil.replaceService(getProject(), XDebuggerManager.class, manager, getTestRootDisposable());
     return manager;
   }
@@ -110,10 +163,29 @@ public class ErlangDebugRunnerTest extends BasePlatformTestCase {
     ErlangApplicationConfiguration configuration =
       new ErlangApplicationConfiguration(getProject(), "app", ErlangApplicationRunConfigurationType.getInstance());
     configuration.getConfigurationModule().setModule(getModule());
+    configuration.setModuleAndFunction("app main");
     return ExecutionEnvironmentBuilder
       .create(getProject(), DefaultDebugExecutor.getDebugExecutorInstance(), configuration)
       .runner(new ErlangDebugRunner())
       .build();
+  }
+
+  @NotNull
+  private static XDebugSession createSessionProxy(@NotNull Project project, @NotNull ExecutionEnvironment environment) {
+    return (XDebugSession) Proxy.newProxyInstance(
+      ErlangDebugRunnerTest.class.getClassLoader(), new Class<?>[]{XDebugSession.class},
+      (proxy, method, args) -> {
+        if (method.getName().equals("getRunProfile")) return environment.getRunProfile();
+        if (method.getName().equals("getProject")) return project;
+        if (method.getName().equals("toString")) return "session";
+        if (method.getName().equals("hashCode")) return System.identityHashCode(proxy);
+        if (method.getName().equals("equals")) return proxy == args[0];
+        Class<?> type = method.getReturnType();
+        if (type == boolean.class) return false;
+        if (type == int.class) return 0;
+        if (type == long.class) return 0L;
+        return null;
+      });
   }
 
   @NotNull
@@ -123,14 +195,20 @@ public class ErlangDebugRunnerTest extends BasePlatformTestCase {
   }
 
   private static class RecordingDebuggerManager extends XDebuggerManager {
+    private final Project myProject;
     private final XDebuggerManager myDelegate;
     private final RunContentDescriptor myDescriptor;
     private XDebugProcessStarter myStarter;
     private ExecutionEnvironment myEnvironment;
     private volatile Set<File> myBeamsAtSessionStart;
     private ExecutionException myStartError;
+    private boolean myInvokeStarter;
+    private boolean myStarterRanOnEdt;
+    private Throwable myStarterError;
+    private XDebugProcess myStartedProcess;
 
-    RecordingDebuggerManager(@NotNull XDebuggerManager delegate, @NotNull RunContentDescriptor descriptor) {
+    RecordingDebuggerManager(@NotNull Project project, @NotNull XDebuggerManager delegate, @NotNull RunContentDescriptor descriptor) {
+      myProject = project;
       myDelegate = delegate;
       myDescriptor = descriptor;
     }
@@ -144,6 +222,16 @@ public class ErlangDebugRunnerTest extends BasePlatformTestCase {
           myBeamsAtSessionStart = beamDirectories();
           if (myStartError != null) {
             throw myStartError;
+          }
+          if (myInvokeStarter) {
+            myStarterRanOnEdt = ApplicationManager.getApplication().isDispatchThread();
+            try {
+              myStartedProcess = myStarter.start(createSessionProxy(myProject, myEnvironment));
+            }
+            catch (ExecutionException | RuntimeException | Error e) {
+              myStarterError = e;
+              throw e;
+            }
           }
           return new XSessionStartedResult() {
             @Override
