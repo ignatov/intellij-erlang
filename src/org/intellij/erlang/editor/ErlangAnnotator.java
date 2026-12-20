@@ -218,7 +218,35 @@ public class ErlangAnnotator implements Annotator, DumbAware {
           setHighlighting(qAtom, annotationHolder, ErlangSyntaxHighlighter.CALLBACK);
         }
       }
+
+      @Override
+      public void visitTypeGuard(@NotNull ErlangTypeGuard o) {
+        ErlangQVar constrainedVar = getConstrainedVariable(o);
+        if (constrainedVar != null && "_".equals(constrainedVar.getName())) {
+          annotationHolder.newAnnotation(HighlightSeverity.ERROR, "bad type variable")
+            .range(constrainedVar)
+            .create();
+        }
+      }
     });
+  }
+
+  private static @Nullable ErlangQVar getConstrainedVariable(@NotNull ErlangTypeGuard guard) {
+    List<ErlangType> types = guard.getTypeList();
+    ErlangQAtom qAtom = guard.getQAtom();
+    if (qAtom == null) {
+      if (types.size() != 1) return null;
+      ErlangType constraint = types.get(0);
+      return constraint.getColonColon() != null ? constraint.getQVar() : null;
+    }
+    ErlangAtom atom = qAtom.getAtom();
+    if (atom == null || !"is_subtype".equals(atom.getName()) || types.size() != 2) return null;
+    ErlangType first = types.get(0);
+    while (first != null && first.getFirstChild() != null &&
+           first.getFirstChild().getNode().getElementType() == ErlangTypes.ERL_PAR_LEFT) {
+      first = first.getType();
+    }
+    return first != null ? first.getQVar() : null;
   }
 
   public static @Nullable PsiElement nextCodeLeaf(@NotNull PsiElement element) {
