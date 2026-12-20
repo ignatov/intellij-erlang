@@ -260,6 +260,38 @@ public class ErlangDebugRunnerTest extends BasePlatformTestCase {
     }
   }
 
+  public void testMissingModuleSdkPropagatesErrorAndCleansUp() throws ExecutionException {
+    Sdk previousSdk = ModuleRootManager.getInstance(getModule()).getSdk();
+    ModuleRootModificationUtil.setModuleSdk(getModule(), null);
+    replaceDebuggerManager();
+    Set<File> before = beamDirectories();
+    Set<Thread> serversBefore = debuggerServerThreads();
+    try {
+      ExecutionEnvironment environment = createEnvironment();
+
+      Promise<RunContentDescriptor> result = ((ErlangDebugRunner) environment.getRunner()).execute(environment, environment.getState());
+      List<Throwable> errors = new ArrayList<>();
+      result.onError(errors::add);
+      PlatformTestUtil.waitWithEventsDispatching("the debug start did not finish",
+                                                 () -> result.getState() != Promise.State.PENDING, 60);
+
+      assertSize(1, errors);
+      assertInstanceOf(errors.get(0), ExecutionException.class);
+      assertEquals("Invalid module SDK.", errors.get(0).getMessage());
+      PlatformTestUtil.waitWithEventsDispatching("the beams of a missing-SDK debug start are left in the temp directory",
+                                                 () -> before.containsAll(beamDirectories()), 60);
+      PlatformTestUtil.waitWithEventsDispatching("a missing-SDK debug start left a debugger server thread in accept()",
+                                                 () -> {
+                                                   Set<Thread> leaked = debuggerServerThreads();
+                                                   leaked.removeAll(serversBefore);
+                                                   return leaked.isEmpty();
+                                                 }, 30);
+    }
+    finally {
+      ModuleRootModificationUtil.setModuleSdk(getModule(), previousSdk);
+    }
+  }
+
   private static boolean hasCreateProcessFrame(@Nullable Throwable error) {
     for (Throwable t = error; t != null; t = t.getCause()) {
       for (StackTraceElement frame : t.getStackTrace()) {

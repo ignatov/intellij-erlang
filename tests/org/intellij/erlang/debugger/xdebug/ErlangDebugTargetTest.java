@@ -311,8 +311,48 @@ public class ErlangDebugTargetTest extends ErlangLightPlatformCodeInsightFixture
       }
 
       @Override
+      public void failedToInterpretModules(String nodeName, List<String> modules) {
+        events.add("interpretFailed:" + nodeName + ":" + modules);
+      }
+
+      @Override
+      public void failedToDebugRemoteNode(String nodeName, String error) {
+        events.add("remoteFailed:" + nodeName + ":" + error);
+      }
+
+      @Override
       public void unknownMessage(String messageText) {
         events.add("unknown:" + messageText);
+      }
+
+      @Override
+      public void failedToReceiveMessage(String error) {
+        events.add("receiveFailed:" + error);
+      }
+
+      @Override
+      public void failedToSetBreakpoint(String module, int line, String errorMessage) {
+        events.add("bpFailed:" + module + ":" + line + ":" + errorMessage);
+      }
+
+      @Override
+      public void breakpointIsSet(String module, int line) {
+        events.add("bpSet:" + module + ":" + line);
+      }
+
+      @Override
+      public void breakpointReached(OtpErlangPid pid, List<ErlangProcessSnapshot> snapshots) {
+        events.add("bpReached:" + pid + ":" + snapshots.size());
+      }
+
+      @Override
+      public void handleEvaluationResponse(OtpErlangObject response) {
+        events.add("evalOk:" + response);
+      }
+
+      @Override
+      public void evaluationFailed(String errorMessage) {
+        events.add("evalFailed:" + errorMessage);
       }
 
       @Override
@@ -321,14 +361,34 @@ public class ErlangDebugTargetTest extends ErlangLightPlatformCodeInsightFixture
       }
     };
 
+    OtpErlangPid pid = new OtpErlangPid("node@host", 1, 2, 3);
     ErlangXDebugProcess.DeferredEventListener listener = new ErlangXDebugProcess.DeferredEventListener();
     listener.debuggerStarted();
+    listener.failedToInterpretModules("node@host", List.of("mod_a", "mod_b"));
+    listener.failedToDebugRemoteNode("remote@host", "failed_to_connect");
     listener.unknownMessage("early");
+    listener.failedToReceiveMessage("bad_packet");
+    listener.failedToSetBreakpoint("app", 4, "no_debug_info");
+    listener.breakpointIsSet("app", 5);
+    listener.breakpointReached(pid, List.of());
+    listener.handleEvaluationResponse(new OtpErlangAtom("ok"));
+    listener.evaluationFailed("timeout");
     assertEmpty(events);
 
     listener.attach(recording);
     listener.debuggerStopped();
-    assertEquals(List.of("started", "unknown:early", "stopped"), events);
+    assertEquals(List.of("started",
+                         "interpretFailed:node@host:[mod_a, mod_b]",
+                         "remoteFailed:remote@host:failed_to_connect",
+                         "unknown:early",
+                         "receiveFailed:bad_packet",
+                         "bpFailed:app:4:no_debug_info",
+                         "bpSet:app:5",
+                         "bpReached:" + pid + ":0",
+                         "evalOk:ok",
+                         "evalFailed:timeout",
+                         "stopped"),
+                 events);
 
     events.clear();
     ErlangXDebugProcess.DeferredEventListener discarded = new ErlangXDebugProcess.DeferredEventListener();
