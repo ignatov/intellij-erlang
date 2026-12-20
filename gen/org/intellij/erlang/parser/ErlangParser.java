@@ -774,6 +774,42 @@ public class ErlangParser implements PsiParser, LightPsiParser {
   }
 
   /* ********************************************************** */
+  // &atom q_atom !'(' '('
+  static boolean atom_type_guard_missing_paren(PsiBuilder b, int l) {
+    if (!recursion_guard_(b, l, "atom_type_guard_missing_paren")) return false;
+    if (!nextTokenIs(b, "", ERL_ATOM_NAME, ERL_SINGLE_QUOTE)) return false;
+    boolean r, p;
+    Marker m = enter_section_(b, l, _NONE_);
+    r = atom_type_guard_missing_paren_0(b, l + 1);
+    r = r && q_atom(b, l + 1);
+    r = r && atom_type_guard_missing_paren_2(b, l + 1);
+    p = r; // pin = 3
+    r = r && consumeToken(b, ERL_PAR_LEFT);
+    exit_section_(b, l, m, r, p, null);
+    return r || p;
+  }
+
+  // &atom
+  private static boolean atom_type_guard_missing_paren_0(PsiBuilder b, int l) {
+    if (!recursion_guard_(b, l, "atom_type_guard_missing_paren_0")) return false;
+    boolean r;
+    Marker m = enter_section_(b, l, _AND_);
+    r = atom(b, l + 1);
+    exit_section_(b, l, m, r, false, null);
+    return r;
+  }
+
+  // !'('
+  private static boolean atom_type_guard_missing_paren_2(PsiBuilder b, int l) {
+    if (!recursion_guard_(b, l, "atom_type_guard_missing_paren_2")) return false;
+    boolean r;
+    Marker m = enter_section_(b, l, _NOT_);
+    r = !consumeToken(b, ERL_PAR_LEFT);
+    exit_section_(b, l, m, r, false, null);
+    return r;
+  }
+
+  /* ********************************************************** */
   // &(('?' macros_name)+ string_literal) (string_literal | !('?' '?') macros)+ | q_atom !'(' | integer | (string_literal | macros)+ | float | char
   static boolean atomic(PsiBuilder b, int l) {
     if (!recursion_guard_(b, l, "atomic")) return false;
@@ -6353,13 +6389,14 @@ public class ErlangParser implements PsiParser, LightPsiParser {
   }
 
   /* ********************************************************** */
-  // q_atom '(' top_type_list ')' | &macros top_type | var_type_guard
+  // q_atom '(' top_type_list ')' | atom_type_guard_missing_paren | &macros top_type | var_type_guard
   public static boolean type_guard(PsiBuilder b, int l) {
     if (!recursion_guard_(b, l, "type_guard")) return false;
     boolean r;
     Marker m = enter_section_(b, l, _NONE_, ERL_TYPE_GUARD, "<type guard>");
     r = type_guard_0(b, l + 1);
-    if (!r) r = type_guard_1(b, l + 1);
+    if (!r) r = atom_type_guard_missing_paren(b, l + 1);
+    if (!r) r = type_guard_2(b, l + 1);
     if (!r) r = var_type_guard(b, l + 1);
     exit_section_(b, l, m, r, false, null);
     return r;
@@ -6379,19 +6416,19 @@ public class ErlangParser implements PsiParser, LightPsiParser {
   }
 
   // &macros top_type
-  private static boolean type_guard_1(PsiBuilder b, int l) {
-    if (!recursion_guard_(b, l, "type_guard_1")) return false;
+  private static boolean type_guard_2(PsiBuilder b, int l) {
+    if (!recursion_guard_(b, l, "type_guard_2")) return false;
     boolean r;
     Marker m = enter_section_(b);
-    r = type_guard_1_0(b, l + 1);
+    r = type_guard_2_0(b, l + 1);
     r = r && top_type(b, l + 1);
     exit_section_(b, m, null, r);
     return r;
   }
 
   // &macros
-  private static boolean type_guard_1_0(PsiBuilder b, int l) {
-    if (!recursion_guard_(b, l, "type_guard_1_0")) return false;
+  private static boolean type_guard_2_0(PsiBuilder b, int l) {
+    if (!recursion_guard_(b, l, "type_guard_2_0")) return false;
     boolean r;
     Marker m = enter_section_(b, l, _AND_);
     r = macros(b, l + 1);
@@ -6547,12 +6584,13 @@ public class ErlangParser implements PsiParser, LightPsiParser {
   public static boolean type_sig_guard(PsiBuilder b, int l) {
     if (!recursion_guard_(b, l, "type_sig_guard")) return false;
     if (!nextTokenIs(b, ERL_WHEN)) return false;
-    boolean r;
-    Marker m = enter_section_(b);
+    boolean r, p;
+    Marker m = enter_section_(b, l, _NONE_, ERL_TYPE_SIG_GUARD, null);
     r = consumeToken(b, ERL_WHEN);
+    p = r; // pin = 1
     r = r && type_guard_list(b, l + 1);
-    exit_section_(b, m, ERL_TYPE_SIG_GUARD, r);
-    return r;
+    exit_section_(b, l, m, r, p, null);
+    return r || p;
   }
 
   /* ********************************************************** */

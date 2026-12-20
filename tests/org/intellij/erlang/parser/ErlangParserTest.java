@@ -25,6 +25,8 @@ import org.intellij.erlang.ErlangParserDefinition;
 import org.intellij.erlang.psi.ErlangFunction;
 import org.intellij.erlang.psi.ErlangRecordDefinition;
 import org.intellij.erlang.psi.ErlangStringLiteral;
+import org.intellij.erlang.psi.ErlangTypeGuard;
+import org.intellij.erlang.psi.ErlangTypeSigGuard;
 
 import java.io.IOException;
 import java.util.ArrayList;
@@ -278,6 +280,72 @@ public class ErlangParserTest extends ErlangParserTestBase {
       if (!PsiTreeUtil.hasErrorElements(file)) accepted.add(constraint);
     }
     assertEmpty("Parsed without a syntax error", accepted);
+  }
+
+  // #2359: on `-spec f(X) -> X when x.`, `x` is already an atom; what is missing is `'('` before `'.'`.
+  public void testSpecConstraintAtomErrorExpectsParen() {
+    PsiFile file = parseText("-module(t).\n-export([f/1]).\n-spec f(X) -> X when x.\nf(X) -> X.\n");
+    Collection<PsiErrorElement> errors = PsiTreeUtil.findChildrenOfType(file, PsiErrorElement.class);
+    assertFalse("Expected a syntax error", errors.isEmpty());
+    PsiErrorElement first = errors.iterator().next();
+    assertEquals(toParseTreeText(file, skipSpaces(), includeRanges()), "'(' expected, got '.'", first.getErrorDescription());
+  }
+
+  // #2359: atom constraint recovery for quoted atoms, trailing constraints, empty `when`, and unfinished lines.
+  public void testSpecConstraintAtomErrorRecovery() {
+    for (String constraint : new String[]{"x", "'x'", "V :: atom(), x"}) {
+      PsiFile file = parseText("-module(t).\n-export([f/1]).\n-spec f(X) -> X when " + constraint + ".\nf(X) -> X.\n");
+      Collection<PsiErrorElement> errors = PsiTreeUtil.findChildrenOfType(file, PsiErrorElement.class);
+      assertSize(1, errors);
+      assertEquals("'(' expected, got '.'", errors.iterator().next().getErrorDescription());
+      assertSize(1, PsiTreeUtil.findChildrenOfType(file, ErlangFunction.class));
+    }
+
+    PsiFile emptyWhen = parseText("-module(t).\n-export([f/1]).\n-spec f(X) -> X when .\nf(X) -> X.\n");
+    Collection<PsiErrorElement> emptyWhenErrors = PsiTreeUtil.findChildrenOfType(emptyWhen, PsiErrorElement.class);
+    assertSize(1, emptyWhenErrors);
+    assertNotNull(PsiTreeUtil.getParentOfType(emptyWhenErrors.iterator().next(), ErlangTypeSigGuard.class));
+    assertSize(1, PsiTreeUtil.findChildrenOfType(emptyWhen, ErlangFunction.class));
+
+    PsiFile unfinishedAtom = parseText("-module(t).\n-export([f/1]).\n-spec f(X) -> X when x\nf(X) -> X.\n");
+    Collection<PsiErrorElement> unfinishedErrors = PsiTreeUtil.findChildrenOfType(unfinishedAtom, PsiErrorElement.class);
+    assertFalse(unfinishedErrors.isEmpty());
+    assertEquals("'(' expected, got 'f'", unfinishedErrors.iterator().next().getErrorDescription());
+    assertSize(1, PsiTreeUtil.findChildrenOfType(unfinishedAtom, ErlangFunction.class));
+  }
+
+  // #2359: macro-named constraint calls stay parsed as `q_atom '(' top_type_list ')'`, and 0-arity macro constraints still work.
+  public void testSpecConstraintMacroCall() {
+    PsiFile callFile = parseText("-module(t).\n-export([f/1]).\n-define(M, is_subtype).\n-spec f(X) -> X when ?M(X, atom()).\nf(X) -> X.\n");
+    assertFalse(toParseTreeText(callFile, skipSpaces(), includeRanges()), PsiTreeUtil.hasErrorElements(callFile));
+    ErlangTypeGuard guard = PsiTreeUtil.findChildOfType(callFile, ErlangTypeGuard.class);
+    assertNotNull(guard);
+    assertNotNull(guard.getQAtom());
+    assertEquals("?M", guard.getQAtom().getText());
+    assertSize(2, guard.getTypeList());
+
+    PsiFile zeroArityFile = parseText("-module(t).\n-export([f/1]).\n-define(M(), X :: atom()).\n-spec f(X) -> X when ?M().\nf(X) -> X.\n");
+    assertFalse(toParseTreeText(zeroArityFile, skipSpaces(), includeRanges()), PsiTreeUtil.hasErrorElements(zeroArityFile));
+  }
+
+  // #2359: an unfinished `when x(` above a function must not consume the following function head.
+  public void testUnfinishedSpecConstraintOpenParenKeepsNextFunction() {
+    PsiFile file = parseText("-module(t).\n-export([f/1]).\n-spec f(X) -> X when x(\nf(X) -> X.\n");
+    assertTrue(PsiTreeUtil.hasErrorElements(file));
+    Collection<ErlangFunction> functions = PsiTreeUtil.findChildrenOfType(file, ErlangFunction.class);
+    assertTrue(toParseTreeText(file, skipSpaces(), includeRanges()),
+               functions.stream().anyMatch(f -> "f".equals(f.getName()) && f.getArity() == 1));
+  }
+
+  // #2359: an unfinished `when` above a 0-arity function must not consume the following function head.
+  public void testUnfinishedSpecConstraintEmptyWhenKeepsNextZeroArityFunction() {
+    PsiFile file = parseText("-module(t).\n-export([f/0]).\n-spec f() -> atom() when\nf() -> ok.\n");
+    assertTrue(PsiTreeUtil.hasErrorElements(file));
+    Collection<ErlangFunction> functions = PsiTreeUtil.findChildrenOfType(file, ErlangFunction.class);
+    assertSize(1, functions);
+    ErlangFunction function = functions.iterator().next();
+    assertEquals("f", function.getName());
+    assertEquals(0, function.getArity());
   }
 
   // #1667: the constraint forms that erlc accepts.
