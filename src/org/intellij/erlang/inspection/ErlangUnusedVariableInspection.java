@@ -19,7 +19,9 @@ package org.intellij.erlang.inspection;
 import com.intellij.codeInspection.ProblemHighlightType;
 import com.intellij.codeInspection.ProblemsHolder;
 import com.intellij.psi.PsiElement;
+import com.intellij.psi.PsiPolyVariantReference;
 import com.intellij.psi.PsiReference;
+import com.intellij.psi.ResolveResult;
 import com.intellij.psi.search.LocalSearchScope;
 import com.intellij.psi.search.searches.ReferencesSearch;
 import com.intellij.psi.util.PsiTreeUtil;
@@ -56,9 +58,8 @@ public class ErlangUnusedVariableInspection extends ErlangInspectionBase {
             boolean used = !search.forEach(ref -> {
               PsiElement element = ref.getElement();
               if (isNamedFunClauseName(element)) return true;
-              if (ErlangPsiImplUtil.fromTheSameCaseExpression(o, element)) {
-                PsiReference reference1 = element.getReference();
-                if (reference1 == null || reference1.resolve() == null) return true;
+              if (ErlangPsiImplUtil.fromTheSameCaseExpression(o, element) && !resolvesTo(ref, o)) {
+                return true;
               }
               return false;
             });
@@ -100,5 +101,15 @@ public class ErlangUnusedVariableInspection extends ErlangInspectionBase {
         });
       }
     }
+  }
+
+  private static boolean resolvesTo(@NotNull PsiReference ref, @NotNull ErlangQVar target) {
+    if (ref instanceof PsiPolyVariantReference polyRef) {
+      for (ResolveResult result : polyRef.multiResolve(false)) {
+        if (target.isEquivalentTo(result.getElement())) return true;
+      }
+      return false;
+    }
+    return target.isEquivalentTo(ref.resolve());
   }
 }

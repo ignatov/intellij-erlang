@@ -225,6 +225,8 @@ public class ErlangHighlightingTest extends ErlangHighlightingTestBase {
   public void testReceiveSharedBinding() { doTest(); } // issue 2300
   public void testOptionalCallbacksTuple() { doTest(); } // issue 1120
   public void testFunArgShadowsOtherCaseClauseVariable() { doTest(); } // issue 1654
+  public void testUnusedCaseClauseVariableUsedInLaterClause() { doTest(); } // issue 2381
+  public void testUnusedCaseClauseVariables() { doTest(); } // issue 2381
   public void testSpecAnonymousTypeVariable() { doTest(); } // issue 2357
 
   public void testAttributeAnnotations() {

@@ -101,8 +101,23 @@ public class ErlangCompositeElementImpl extends ASTWrapperPsiElement implements 
     if (processor instanceof ErlangVarProcessor && lastParent != null && element instanceof ErlangFakeBinaryExpression match && ErlangVarProcessor.isEvaluatedMatch(match)
         && match.getLeft() == lastParent && match.getRight() != null
         && !ErlangPsiImplUtil.processDeclarationRecursive(match.getRight(), processor, state, true)) return false;
-    // a place inside a receive sees none of the variables of its other clauses, so the walk skips them
-    if (processor instanceof ErlangVarProcessor && lastParent != null && element instanceof ErlangReceiveExpression) return processor.execute(element, state);
+    // a place inside a receive sees none of the variables of its other clauses, so the walk skips them;
+    // code after the receive sees variables exported from all of its clauses
+    if (element instanceof ErlangReceiveExpression) {
+      if (lastParent != null) {
+        if (processor instanceof ErlangVarProcessor) return processor.execute(element, state);
+      }
+      else {
+        if (!processor.execute(element, state)) return false;
+        boolean result = true;
+        for (PsiElement child = element.getLastChild(); child != null; child = child.getPrevSibling()) {
+          if (child instanceof ErlangCompositeElement) {
+            result &= child.processDeclarations(processor, state, null, place);
+          }
+        }
+        return result;
+      }
+    }
     // call arguments are evaluated independently: an argument does not see variables bound in sibling arguments
     // except for parallel bindings that constrain the same variable, while code after the call sees bindings from all arguments
     if (element instanceof ErlangArgumentList args && ErlangPsiImplUtil.isCallArgumentList(args)) {
