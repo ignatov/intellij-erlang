@@ -627,7 +627,7 @@ public class ErlangParser implements PsiParser, LightPsiParser {
   }
 
   /* ********************************************************** */
-  // '(' argument_definition? (',' argument_definition)* ')'
+  // '(' [argument_definition (',' argument_definition)*] ')'
   public static boolean argument_definition_list(PsiBuilder b, int l) {
     if (!recursion_guard_(b, l, "argument_definition_list")) return false;
     if (!nextTokenIs(b, ERL_PAR_LEFT)) return false;
@@ -636,33 +636,44 @@ public class ErlangParser implements PsiParser, LightPsiParser {
     r = consumeToken(b, ERL_PAR_LEFT);
     p = r; // pin = 1
     r = r && report_error_(b, argument_definition_list_1(b, l + 1));
-    r = p && report_error_(b, argument_definition_list_2(b, l + 1)) && r;
     r = p && consumeToken(b, ERL_PAR_RIGHT) && r;
     exit_section_(b, l, m, r, p, null);
     return r || p;
   }
 
-  // argument_definition?
+  // [argument_definition (',' argument_definition)*]
   private static boolean argument_definition_list_1(PsiBuilder b, int l) {
     if (!recursion_guard_(b, l, "argument_definition_list_1")) return false;
-    argument_definition(b, l + 1);
+    argument_definition_list_1_0(b, l + 1);
     return true;
   }
 
+  // argument_definition (',' argument_definition)*
+  private static boolean argument_definition_list_1_0(PsiBuilder b, int l) {
+    if (!recursion_guard_(b, l, "argument_definition_list_1_0")) return false;
+    boolean r, p;
+    Marker m = enter_section_(b, l, _NONE_);
+    r = argument_definition(b, l + 1);
+    p = r; // pin = 1
+    r = r && argument_definition_list_1_0_1(b, l + 1);
+    exit_section_(b, l, m, r, p, null);
+    return r || p;
+  }
+
   // (',' argument_definition)*
-  private static boolean argument_definition_list_2(PsiBuilder b, int l) {
-    if (!recursion_guard_(b, l, "argument_definition_list_2")) return false;
+  private static boolean argument_definition_list_1_0_1(PsiBuilder b, int l) {
+    if (!recursion_guard_(b, l, "argument_definition_list_1_0_1")) return false;
     while (true) {
       int c = current_position_(b);
-      if (!argument_definition_list_2_0(b, l + 1)) break;
-      if (!empty_element_parsed_guard_(b, "argument_definition_list_2", c)) break;
+      if (!argument_definition_list_1_0_1_0(b, l + 1)) break;
+      if (!empty_element_parsed_guard_(b, "argument_definition_list_1_0_1", c)) break;
     }
     return true;
   }
 
   // ',' argument_definition
-  private static boolean argument_definition_list_2_0(PsiBuilder b, int l) {
-    if (!recursion_guard_(b, l, "argument_definition_list_2_0")) return false;
+  private static boolean argument_definition_list_1_0_1_0(PsiBuilder b, int l) {
+    if (!recursion_guard_(b, l, "argument_definition_list_1_0_1_0")) return false;
     boolean r, p;
     Marker m = enter_section_(b, l, _NONE_);
     r = consumeToken(b, ERL_COMMA);

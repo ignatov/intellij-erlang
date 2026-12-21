@@ -473,6 +473,61 @@ public class ErlangParserTest extends ErlangParserTestBase {
                PsiTreeUtil.hasErrorElements(file));
   }
 
+  public void testArgumentDefinitionListLeadingAndTrailingCommas() {
+    String[] invalid = {
+      "-module(t).\nf() -> fun(X) -> X; (, Y) -> 2 end.\n",
+      "-module(t).\nf() -> fun F(, Y) -> Y end.\n",
+      "-module(t).\nf() -> fun(,) -> ok end.\n",
+      "-module(t).\nf() -> fun(X,) -> X end.\n",
+      "-module(t).\nf(, Y) -> Y.\n",
+      "-module(t).\nf(,) -> ok.\n",
+      "-module(t).\nf(X,) -> X.\n",
+      "-module(t).\n-define(M(, X), X).\n",
+      "-module(t).\n-define(M(,), ok).\n",
+      "-module(t).\n-define(M(X,), X).\n",
+      "-module(t).\n-type t(, X) :: X.\n",
+      "-module(t).\n-opaque t(, X) :: X.\n",
+      "-module(t).\n-type t(,) :: ok.\n",
+      "-module(t).\n-type t(X,) :: X.\n",
+    };
+    for (String module : invalid) {
+      PsiFile file = parseText(module);
+      assertTrue("Expected syntax error for:\n" + module + "\nTree:\n" +
+                 toParseTreeText(file, skipSpaces(), includeRanges()),
+                 PsiTreeUtil.hasErrorElements(file));
+    }
+
+    String valid = "-module(t).\n" +
+                   "-define(M0(), ok).\n" +
+                   "-define(M1(X), X).\n" +
+                   "-define(M2(X, Y), {X, Y}).\n" +
+                   "-type t0() :: ok.\n" +
+                   "-type t1(X) :: X.\n" +
+                   "-type t2(X, Y) :: {X, Y}.\n" +
+                   "-opaque o1(X) :: X.\n" +
+                   "f() ->\n" +
+                   "  _ = fun() -> ok end,\n" +
+                   "  _ = fun(X) -> X end,\n" +
+                   "  _ = fun(X, Y) -> {X, Y} end,\n" +
+                   "  _ = fun F() -> ok end,\n" +
+                   "  _ = fun F(X, Y) -> {X, Y} end,\n" +
+                   "  {?M0(), ?M1(1), ?M2(1, 2)}.\n" +
+                   "g(X) -> X.\n" +
+                   "g(X, Y) -> {X, Y}.\n";
+    PsiFile validFile = parseText(valid);
+    assertFalse("Unexpected syntax error in valid module:\n" +
+                toParseTreeText(validFile, skipSpaces(), includeRanges()),
+                PsiTreeUtil.hasErrorElements(validFile));
+
+    PsiFile recovered = parseText("-module(t).\nf(, Y) -> Y.\ng() -> ok.\n");
+    assertTrue(PsiTreeUtil.hasErrorElements(recovered));
+    boolean hasRecoveredG = PsiTreeUtil.findChildrenOfType(recovered, ErlangFunction.class).stream()
+      .anyMatch(fn -> "g".equals(fn.getName()) && fn.getArity() == 0);
+    assertTrue("Expected subsequent function g/0 to recover after malformed f(, Y):\n" +
+               toParseTreeText(recovered, skipSpaces(), includeRanges()),
+               hasRecoveredG);
+  }
+
   private void assertHasSyntaxError(String text) {
     PsiFile file = parseText(text);
     assertTrue("erlc reports a syntax error before ')', the parser gives none:\n" +

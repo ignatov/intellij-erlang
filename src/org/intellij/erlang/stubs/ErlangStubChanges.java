@@ -55,6 +55,7 @@ public final class ErlangStubChanges {
     "#2042 a macro with arguments as the module of a remote type",
     "#2358 unfinished spec constraint after '::' keeps the next function",
     "#2356 macros as constrained variables in spec guards and type annotations",
+    "#2384 leading comma in argument_definition_list is a syntax error",
   };
 
   private ErlangStubChanges() {
