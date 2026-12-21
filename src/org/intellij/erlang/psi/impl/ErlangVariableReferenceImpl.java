@@ -106,7 +106,6 @@ public class ErlangVariableReferenceImpl extends ErlangPsiPolyVariantCachingRefe
 
   @Override
   public PsiElement handleElementRename(@NotNull String newElementName) throws IncorrectOperationException {
-    myElement.replace(ErlangElementFactory.createQVarFromText(myElement.getProject(), newElementName));
-    return myElement;
+    return myElement.setName(newElementName);
   }
 }

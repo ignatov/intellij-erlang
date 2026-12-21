@@ -469,6 +469,77 @@ public class ErlangRenameTest extends ErlangLightPlatformCodeInsightFixtureTestC
     myFixture.renameElementAtCaret("Y");
     myFixture.checkResult("-export([i/2]).\ni(Y, F) -> case Y = F() of _ -> Y = 1 end.\n");
   }
+
+  // issue 2339: renaming a variable on an indented line after a case must not re-indent that line
+  public void testVariableRenameAfterCaseKeepsIndent() {
+    myFixture.configureByText("a.erl", """
+      -module(a).
+      -export([f/1]).
+      f(X) ->
+          case X of
+              1 -> <caret>Y = 1;
+              _ -> Y = 2
+          end,
+          Y.
+      """);
+    myFixture.renameElementAtCaret("New");
+    assertEquals("""
+      -module(a).
+      -export([f/1]).
+      f(X) ->
+          case X of
+              1 -> New = 1;
+              _ -> New = 2
+          end,
+          New.
+      """, myFixture.getFile().getText());
+  }
+
+  public void testVariableRenameFromUsageAfterCaseKeepsIndent() {
+    myFixture.configureByText("a.erl", """
+      -module(a).
+      -export([f/1]).
+      f(X) ->
+          case X of
+              1 -> Y = 1;
+              _ -> Y = 2
+          end,
+          <caret>Y.
+      """);
+    myFixture.renameElementAtCaret("New");
+    assertEquals("""
+      -module(a).
+      -export([f/1]).
+      f(X) ->
+          case X of
+              1 -> New = 1;
+              _ -> New = 2
+          end,
+          New.
+      """, myFixture.getFile().getText());
+  }
+
+  public void testVariableRenameDeclarationOnIndentedLineKeepsIndent() {
+    myFixture.configureByText("a.erl", """
+      -module(a).
+      -export([f/1]).
+      f(X) ->
+          <caret>Y = X + 1,
+          Y.
+      """);
+    myFixture.renameElementAtCaret("New");
+    assertEquals("""
+      -module(a).
+      -export([f/1]).
+      f(X) ->
+          New = X + 1,
+          New.
+      """, myFixture.getFile().getText());
+
+    myFixture.configureByText("b.erl", "-module(b).\n-export([f/1]).\nf(X) ->\n\t<caret>Y = X + 1,\n\tY.\n");
+    myFixture.renameElementAtCaret("New");
+    assertEquals("-module(b).\n-export([f/1]).\nf(X) ->\n\tNew = X + 1,\n\tNew.\n", myFixture.getFile().getText());
+  }
   public void testCaseClausePatternTwice()        { doTest("Zz"); } // issue 1650
   public void testMatchLeftSeesEarlierBinding()   { doTest("Zz"); } // issue 1650
   public void testMatchLeftSeesEarlierCasePattern() { doTest("Zz"); } // issue 1650
