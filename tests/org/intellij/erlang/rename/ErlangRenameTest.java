@@ -349,6 +349,12 @@ public class ErlangRenameTest extends ErlangLightPlatformCodeInsightFixtureTestC
     myFixture.checkResult("-export([f/0]).\nf() -> try ok catch error:Reason -> Reason; throw:R -> ok end.\n");
   }
 
+  public void testMaybeElseClauseVariableIsolated() { // issue 2379
+    myFixture.configureByText("a.erl", "-export([f/1]).\nf(A) -> maybe <caret>X ?= A, X else {error, X} -> X end.\n");
+    myFixture.renameElementAtCaret("Y");
+    myFixture.checkResult("-export([f/1]).\nf(A) -> maybe Y ?= A, Y else {error, X} -> X end.\n");
+  }
+
   public void testCallArgumentVariableIsolated() { // issue 2336
     myFixture.configureByText("a.erl", "-export([m/1]).\nm(F) -> F(case 1 of <caret>V -> V end, V).\n");
     myFixture.renameElementAtCaret("W");
