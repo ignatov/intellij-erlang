@@ -26,6 +26,7 @@ import com.intellij.openapi.command.WriteCommandAction;
 import com.intellij.openapi.projectRoots.Sdk;
 import com.intellij.openapi.roots.CompilerModuleExtension;
 import com.intellij.openapi.roots.ModuleRootModificationUtil;
+import com.intellij.openapi.roots.ProjectRootManager;
 import com.intellij.openapi.vfs.VfsUtil;
 import com.intellij.openapi.vfs.VirtualFile;
 import com.intellij.psi.PsiFile;
@@ -828,6 +829,52 @@ public class ErlangCompletionTest extends ErlangCompletionTestBase {
       """;
     doTestVariants(afterTry, CompletionType.BASIC, 1, CheckType.INCLUDES, "Outer");
     doTestVariants(afterTry, CompletionType.BASIC, 1, CheckType.EXCLUDES, "FirstReason", "SecondReason");
+  }
+
+  public void testMaybeVariableCompletion() { // issue 2379
+    ProjectRootManager rootManager = ProjectRootManager.getInstance(getProject());
+    Sdk prevSdk = rootManager.getProjectSdk();
+    Sdk sdk25 = ErlangSdkType.createMockSdk("testData/mockSdk-R25/", ErlangSdkRelease.V_25_0);
+    WriteAction.run(() -> rootManager.setProjectSdk(sdk25));
+    try {
+      String inMaybeBody = """
+        f(Outer) ->
+          maybe
+            BodyVar ?= Outer,
+            <caret>
+          end.
+        """;
+      doTestVariants(inMaybeBody, CompletionType.BASIC, 1, CheckType.INCLUDES, "Outer", "BodyVar");
+
+      String inSecondElse = """
+        f(Outer) ->
+          maybe
+            BodyVar ?= Outer,
+            BodyVar
+          else
+            {a, FirstElse} -> FirstElse;
+            {b, SecondElse} -> <caret>
+          end.
+        """;
+      doTestVariants(inSecondElse, CompletionType.BASIC, 1, CheckType.INCLUDES, "Outer", "SecondElse");
+      doTestVariants(inSecondElse, CompletionType.BASIC, 1, CheckType.EXCLUDES, "BodyVar", "FirstElse");
+
+      String afterMaybe = """
+        f(Outer) ->
+          maybe
+            BodyVar ?= Outer,
+            BodyVar
+          else
+            {error, ElseVar} -> ElseVar
+          end,
+          <caret>
+        """;
+      doTestVariants(afterMaybe, CompletionType.BASIC, 1, CheckType.INCLUDES, "Outer");
+      doTestVariants(afterMaybe, CompletionType.BASIC, 1, CheckType.EXCLUDES, "BodyVar", "ElseVar");
+    }
+    finally {
+      WriteAction.run(() -> rootManager.setProjectSdk(prevSdk));
+    }
   }
 
   public void testBifImport() {

@@ -16,7 +16,12 @@
 
 package org.intellij.erlang.quickfixes;
 
+import com.intellij.openapi.application.WriteAction;
+import com.intellij.openapi.projectRoots.Sdk;
+import com.intellij.openapi.roots.ProjectRootManager;
 import org.intellij.erlang.inspection.ErlangUnboundVariableInspection;
+import org.intellij.erlang.sdk.ErlangSdkRelease;
+import org.intellij.erlang.sdk.ErlangSdkType;
 
 public class ErlangIntroduceVariableFixTest extends ErlangQuickFixTestBase {
   @Override
@@ -41,5 +46,22 @@ public class ErlangIntroduceVariableFixTest extends ErlangQuickFixTestBase {
   public void testAvailableInGeneratorMapKey() {
     myFixture.configureByText("a.erl", "-module(a).\nf(L) -> [V || #{K<caret> := V} <- L].\n");
     assertNotEmpty(myFixture.filterAvailableIntentions("Introduce variable"));
+  }
+
+  public void testNotAvailableForUnsafeMaybeVariable() { // issue 2379
+    ProjectRootManager rootManager = ProjectRootManager.getInstance(getProject());
+    Sdk prevSdk = rootManager.getProjectSdk();
+    Sdk sdk25 = ErlangSdkType.createMockSdk("testData/mockSdk-R25/", ErlangSdkRelease.V_25_0);
+    WriteAction.run(() -> rootManager.setProjectSdk(sdk25));
+    try {
+      myFixture.configureByText("a.erl", "-module(a).\nf(A) -> maybe X ?= A, X else {error, Y} -> {<caret>X, Y} end.\n");
+      assertEmpty(myFixture.filterAvailableIntentions("Introduce variable"));
+
+      myFixture.configureByText("b.erl", "-module(b).\nf(A) -> maybe X ?= A, X else {error, Y} -> {<caret>Z, Y} end.\n");
+      assertNotEmpty(myFixture.filterAvailableIntentions("Introduce variable"));
+    }
+    finally {
+      WriteAction.run(() -> rootManager.setProjectSdk(prevSdk));
+    }
   }
 }

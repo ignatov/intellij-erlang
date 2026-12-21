@@ -76,6 +76,41 @@ public class ErlangFindUsagesTest extends ErlangLightPlatformCodeInsightFixtureT
     }
   }
 
+  public void testMaybeElseClauseVariable() { // issue 2379
+    myFixture.configureByText("a.erl", "-export([f/1]).\nf(A) -> maybe <caret>X ?= A, X else {error, X} -> X end.\n");
+    var bodyUsages = myFixture.findUsages(myFixture.getElementAtCaret());
+    assertEquals(1, bodyUsages.size());
+    for (var usage : bodyUsages) {
+      assertTrue("unexpected usage at offset " + usage.getNavigationOffset(),
+                 usage.getNavigationOffset() < myFixture.getFile().getText().indexOf("else"));
+    }
+
+    myFixture.configureByText("b.erl", "-export([f/1]).\nf(A) -> maybe X ?= A, X else {error, <caret>X} -> X end.\n");
+    var elseUsages = myFixture.findUsages(myFixture.getElementAtCaret());
+    assertEquals(2, elseUsages.size());
+    for (var usage : elseUsages) {
+      assertTrue("unexpected usage at offset " + usage.getNavigationOffset(),
+                 usage.getNavigationOffset() > myFixture.getFile().getText().indexOf("else"));
+    }
+  }
+
+  public void testMaybeVariableInCase() { // issue 2379
+    myFixture.configureByText("a.erl", """
+      -export([f/1]).
+      f(A) ->
+        case A of
+          1 -> maybe <caret>X ?= A, X else {error, X} -> X end;
+          2 -> maybe X ?= A, X end
+        end.
+      """);
+    var usages = myFixture.findUsages(myFixture.getElementAtCaret());
+    assertEquals(2, usages.size());
+    for (var usage : usages) {
+      int offset = usage.getNavigationOffset();
+      assertTrue("unexpected usage at offset " + offset, offset < myFixture.getFile().getText().indexOf("else"));
+    }
+  }
+
   // issue 1295: a chain of n left-associative operators is a PSI tree n levels deep
   public void testLongOperatorChain() {
     myFixture.configureByText("chain_12000.erl",
