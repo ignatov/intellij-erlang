@@ -325,4 +325,27 @@ public class ErlangMacroLayerTokenReferenceTest extends ErlangLightPlatformCodeI
     }
     assertEquals(text, text("main.erl"));
   }
+
+  /** A bare atom renamed to a name with spaces must be quoted, not truncated to the leading atom. */
+  public void testRenameBareAtomToNameWithSpaceQuotesIt() {
+    files("main.erl", BEGIN);
+    ErlangMacroLayerTokenReference t = tokenReference("main.erl", "o|k end");
+    assertSame(t.getElement(), renameToken(t, "a b"));
+    assertEquals(BEGIN.replace("ok end", "'a b' end"), text("main.erl"));
+  }
+
+  /** A bare variable renamed to a name with trailing tokens is refused rather than truncated to the leading variable. */
+  public void testRenameBareVariableToNameWithTrailingTokensIsRefused() {
+    String text = "-module(main).\n-export([f/1]).\n-define(ARGS(X), (X)).\nf(V) -> g?ARGS(V).\ng(X) -> X.\n";
+    files("main.erl", text);
+    ErlangMacroLayerTokenReference t = tokenReference("main.erl", "?ARGS(|V)");
+    try {
+      renameToken(t, "New Var");
+      fail("the rename was not refused");
+    }
+    catch (IncorrectOperationException e) {
+      assertEquals("Cannot rename V to New Var here", e.getMessage());
+    }
+    assertEquals(text, text("main.erl"));
+  }
 }
