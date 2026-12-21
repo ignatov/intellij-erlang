@@ -321,7 +321,11 @@ public class ErlangParameterInfoHandler implements ParameterInfoHandler<ErlangAr
         disabled = true;
       }
       else {
-        end = bifParams.indexOf(',', start + 1);
+        if (index > 0) {
+          start++;
+          while (start < bifParams.length() && Character.isWhitespace(bifParams.charAt(start))) start++;
+        }
+        end = bifParams.indexOf(',', start);
         end = end == -1 ? bifParams.length() : end;
       }
     }
