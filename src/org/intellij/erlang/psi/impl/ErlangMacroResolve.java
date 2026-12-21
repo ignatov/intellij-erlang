@@ -102,7 +102,7 @@ public final class ErlangMacroResolve {
     if (m.size() <= 1) return m;
     List<ErlangMacrosDefinition> active = new ArrayList<>(), possible = new ArrayList<>();
     for (ErlangMacrosDefinition d : m) {
-      int state = branchState(d);
+      int state = branchState(file, d);
       if (state == ACTIVE) active.add(d);
       if (state != INACTIVE) possible.add(d);
     }
@@ -113,80 +113,165 @@ public final class ErlangMacroResolve {
   public static final int ACTIVE = 1, INACTIVE = 2, UNKNOWN_BRANCH = 3;
 
   /**
-   * Whether the branch of a definition is active, as far as its own file tells: every
-   * enclosing {@code -ifdef(X)}/{@code -ifndef(X)} (and its {@code -else}) is decided when X is predefined or defined
-   * earlier in the file outside any branch; a macro that the file does not define may come from a build flag
-   * ({@code -DTEST}), so its branch stays unknown, as does every {@code -if}/{@code -elif} and every header definition.
+   * Whether the branch of a definition is active, as far as its file and included headers tell: every
+   * enclosing {@code -ifdef(X)}/{@code -ifndef(X)} (and its {@code -else}) is decided when X is defined earlier in an
+   * active branch, is an always-defined predefined macro ({@link ErlangMacroExpander#PREDEFINED_DEFINED}), is
+   * {@code FUNCTION_NAME}/{@code FUNCTION_ARITY} (never defined for {@code -ifdef}), or in a module is
+   * {@code MODULE}/{@code MODULE_STRING} (defined after {@code -module}) or
+   * {@code BASE_MODULE}/{@code BASE_MODULE_STRING} (defined after {@code -extends}); a macro that is not defined may
+   * come from a build flag ({@code -DTEST}), so its branch stays unknown, as does every {@code -if}/{@code -elif}.
    * A definition outside any branch is active.
    */
   public static int branchState(@NotNull ErlangMacrosDefinition d) {
     PsiFile file = d.getContainingFile();
     if (!(file instanceof ErlangFile ef) || d.getParent() != file) return UNKNOWN_BRANCH;
-    Integer s = CachedValuesManager.getCachedValue(ef, () -> CachedValueProvider.Result.create(
-      computeBranchStates(ef), ef)).get(d);
+    return branchState(ef, d);
+  }
+
+  private static int branchState(@NotNull ErlangFile file, @NotNull ErlangMacrosDefinition d) {
+    Integer s = CachedValuesManager.getCachedValue(file, () -> CachedValueProvider.Result.create(
+      computeBranchStates(file), PsiModificationTracker.MODIFICATION_COUNT,
+      ProjectRootManager.getInstance(file.getProject()))).get(d);
     return s == null ? UNKNOWN_BRANCH : s;
   }
 
-  private record Condition(@Nullable String macro, boolean ifdef, boolean decidable, boolean inElse) {
-    Condition toElse() {
-      return new Condition(macro, ifdef, decidable, true);
+  private static final class BranchFrame {
+    int state;
+    boolean anyActive, anyUnknown;
+
+    BranchFrame(int state) {
+      this.state = state;
+      anyActive = state == ACTIVE;
+      anyUnknown = state == UNKNOWN_BRANCH;
+    }
+
+    void toElif() {
+      state = anyActive ? INACTIVE : UNKNOWN_BRANCH;
+      anyUnknown |= state == UNKNOWN_BRANCH;
+    }
+
+    void toElse() {
+      state = anyActive ? INACTIVE : anyUnknown ? UNKNOWN_BRANCH : ACTIVE;
     }
   }
 
+  private static int currentBranchState(@NotNull Deque<BranchFrame> stack) {
+    int state = ACTIVE;
+    for (BranchFrame f : stack) {
+      if (f.state == INACTIVE) return INACTIVE;
+      if (f.state == UNKNOWN_BRANCH) state = UNKNOWN_BRANCH;
+    }
+    return state;
+  }
+
+  private static int branchFor(@Nullable String macro, boolean ifdef,
+                               @NotNull Set<String> defined, @NotNull Set<String> knownUndefined) {
+    if (macro == null) return UNKNOWN_BRANCH;
+    if (defined.contains(macro)) return ifdef ? ACTIVE : INACTIVE;
+    if (knownUndefined.contains(macro)) return ifdef ? INACTIVE : ACTIVE;
+    return UNKNOWN_BRANCH;
+  }
+
   private static @NotNull Map<ErlangMacrosDefinition, Integer> computeBranchStates(@NotNull ErlangFile file) {
-    Map<ErlangMacrosDefinition, Integer> r = new HashMap<>();
-    Set<String> defined = new HashSet<>();
-    Deque<Condition> stack = new ArrayDeque<>();
-    for (PsiElement c = file.getFirstChild(); c != null; c = c.getNextSibling()) {
-      if (c instanceof ErlangMacrosDefinition d) {
-        int state = ACTIVE;
-        for (Condition k : stack) {
-          if (!k.decidable() || k.macro() == null) {
-            state = state == INACTIVE ? INACTIVE : UNKNOWN_BRANCH;
-            continue;
-          }
-          boolean isDefined = defined.contains(k.macro()) || ErlangMacroExpander.PREDEFINED.contains(k.macro());
-          if (!isDefined) {
-            state = state == INACTIVE ? INACTIVE : UNKNOWN_BRANCH;
-            continue;
-          }
-          boolean branchActive = k.ifdef() != k.inElse();
-          if (!branchActive) state = INACTIVE;
-        }
-        r.put(d, state);
-        if (stack.isEmpty() && d.getName() != null) defined.add(d.getName());
-        continue;
+    return new BranchWalker(file).states;
+  }
+
+  private static final class BranchWalker {
+    private static final int MAX_VISITS = 256;
+
+    private record VisitKey(@NotNull ErlangFile file, int state, int version) {
+    }
+
+    final Map<ErlangMacrosDefinition, Integer> states = new HashMap<>();
+    private final Set<String> defined = new HashSet<>(ErlangMacroExpander.PREDEFINED_DEFINED);
+    private final Set<String> knownUndefined = new HashSet<>(List.of("FUNCTION_NAME", "FUNCTION_ARITY"));
+    private final Deque<BranchFrame> stack = new ArrayDeque<>();
+    private final Set<ErlangFile> open = new HashSet<>();
+    private final Set<VisitKey> visited = new HashSet<>();
+    private int stateVersion, visits;
+
+    BranchWalker(@NotNull ErlangFile root) {
+      if (root.getFileType() != ErlangFileType.HEADER) {
+        knownUndefined.addAll(List.of("MODULE", "MODULE_STRING", "BASE_MODULE", "BASE_MODULE_STRING"));
       }
-      if (!(c instanceof ErlangAttribute attribute)) continue;
-      if (attribute.getElseAtomAttribute() != null) {
-        Condition top = stack.poll();
-        if (top != null) stack.push(top.toElse());
-        continue;
+      walk(root);
+    }
+
+    private void define(@NotNull String name, int state) {
+      if (state == ACTIVE) {
+        if (defined.add(name) | knownUndefined.remove(name)) stateVersion++;
       }
-      if (attribute.getIfAtomAttribute() != null) {
-        stack.push(new Condition(null, true, false, false));
-        continue;
-      }
-      ErlangAtomAttribute atom = attribute.getAtomAttribute();
-      if (atom == null) continue;
-      ErlangMacrosName m = PsiTreeUtil.getChildOfType(atom, ErlangMacrosName.class);
-      String macro = m == null ? null : StringUtil.unquoteString(m.getText(), '\'');
-      switch (atom.getName()) {
-        case "ifdef" -> stack.push(new Condition(macro, true, true, false));
-        case "ifndef" -> stack.push(new Condition(macro, false, true, false));
-        case "elif" -> {
-          stack.poll();
-          stack.push(new Condition(null, true, false, false));
-        }
-        case "endif" -> stack.poll();
-        case "undef" -> {
-          if (macro != null) defined.remove(macro);
-        }
-        default -> {
-        }
+      else if (state == UNKNOWN_BRANCH) {
+        if (knownUndefined.remove(name)) stateVersion++;
       }
     }
-    return r;
+
+    private void walk(@NotNull ErlangFile file) {
+      if (!open.add(file)) return;
+      int entryState = currentBranchState(stack);
+      if (!visited.add(new VisitKey(file, entryState, entryState == INACTIVE ? 0 : stateVersion)) || ++visits > MAX_VISITS) {
+        open.remove(file);
+        return;
+      }
+      int entryDepth = stack.size();
+      for (PsiElement c = file.getFirstChild(); c != null; c = c.getNextSibling()) {
+        ProgressManager.checkCanceled();
+        int state = currentBranchState(stack);
+        if (c instanceof ErlangMacrosDefinition d) {
+          states.merge(d, state, (a, b) -> rank(a) <= rank(b) ? a : b);
+          String name = d.getName();
+          if (name != null) define(name, state);
+          continue;
+        }
+        ErlangInclude include = c instanceof ErlangInclude i ? i : PsiTreeUtil.getChildOfType(c, ErlangInclude.class);
+        ErlangIncludeLib includeLib = c instanceof ErlangIncludeLib i ? i : PsiTreeUtil.getChildOfType(c, ErlangIncludeLib.class);
+        if (include != null || includeLib != null) {
+          List<ErlangFile> headers = include != null ? ErlangPsiImplUtil.getDirectlyIncludedFiles(include, file)
+                                                     : ErlangPsiImplUtil.getDirectlyIncludedFiles(includeLib, file);
+          for (ErlangFile h : headers) walk(h);
+          continue;
+        }
+        if (!(c instanceof ErlangAttribute attribute)) continue;
+        if (attribute.getModule() != null) {
+          define("MODULE", state);
+          define("MODULE_STRING", state);
+          continue;
+        }
+        if (attribute.getElseAtomAttribute() != null) {
+          if (stack.size() > entryDepth) stack.peek().toElse();
+          continue;
+        }
+        if (attribute.getIfAtomAttribute() != null) {
+          stack.push(new BranchFrame(UNKNOWN_BRANCH));
+          continue;
+        }
+        ErlangAtomAttribute atom = attribute.getAtomAttribute();
+        if (atom == null) continue;
+        ErlangMacrosName m = PsiTreeUtil.getChildOfType(atom, ErlangMacrosName.class);
+        String macro = m == null ? null : StringUtil.unquoteString(m.getText(), '\'');
+        switch (atom.getName()) {
+          case "ifdef" -> stack.push(new BranchFrame(branchFor(macro, true, defined, knownUndefined)));
+          case "ifndef" -> stack.push(new BranchFrame(branchFor(macro, false, defined, knownUndefined)));
+          case "elif" -> {
+            if (stack.size() > entryDepth) stack.peek().toElif();
+          }
+          case "endif" -> {
+            if (stack.size() > entryDepth) stack.poll();
+          }
+          case "undef" -> {
+            if (macro != null && state != INACTIVE && defined.remove(macro)) stateVersion++;
+          }
+          case "extends" -> {
+            define("BASE_MODULE", state);
+            define("BASE_MODULE_STRING", state);
+          }
+          default -> {
+          }
+        }
+      }
+      while (stack.size() > entryDepth) stack.poll();
+      open.remove(file);
+    }
   }
 
   /**
