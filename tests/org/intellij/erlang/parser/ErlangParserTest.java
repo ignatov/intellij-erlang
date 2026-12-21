@@ -465,6 +465,14 @@ public class ErlangParserTest extends ErlangParserTestBase {
     assertHasSyntaxError("-module(t).\nf() -> g(()).\n");
   }
 
+  // #2384: erlc rejects a fun clause argument list starting with a comma ("syntax error before: ','").
+  public void testFunArgumentListLeadingCommaIsError() {
+    PsiFile file = parseText("-module(t).\nf() -> fun(X) -> X; (, Y) -> 2 end.\n");
+    assertTrue("Expected syntax error for leading comma in fun argument list:\n" +
+               toParseTreeText(file, skipSpaces(), includeRanges()),
+               PsiTreeUtil.hasErrorElements(file));
+  }
+
   private void assertHasSyntaxError(String text) {
     PsiFile file = parseText(text);
     assertTrue("erlc reports a syntax error before ')', the parser gives none:\n" +
