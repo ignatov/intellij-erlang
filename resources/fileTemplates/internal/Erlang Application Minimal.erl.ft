@@ -6,7 +6,7 @@
 -export([start/2, stop/1]).
 
 start(_StartType, _StartArgs) ->
-    ${NAME_ATOM}_sup:start_link().
+    ${NAME_SUP_ATOM}:start_link().
 
 stop(_State) ->
     ok.

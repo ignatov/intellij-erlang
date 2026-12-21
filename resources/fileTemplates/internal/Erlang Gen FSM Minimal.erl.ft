@@ -9,7 +9,7 @@
 
 -define(SERVER, ?MODULE).
 
--record(${NAME_ATOM}_state, {}).
+-record(${NAME_STATE_ATOM}, {}).
 
 %%%===================================================================
 %%% API
@@ -19,29 +19,29 @@ start_link() ->
     gen_fsm:start_link({local, ?SERVER}, ?MODULE, [], []).
 
 init([]) ->
-    {ok, state_name, #${NAME_ATOM}_state{}}.
+    {ok, state_name, #${NAME_STATE_ATOM}{}}.
 
-state_name(_Event, State = #${NAME_ATOM}_state{}) ->
+state_name(_Event, State = #${NAME_STATE_ATOM}{}) ->
     {next_state, state_name, State}.
 
-state_name(_Event, _From, State = #${NAME_ATOM}_state{}) ->
+state_name(_Event, _From, State = #${NAME_STATE_ATOM}{}) ->
     Reply = ok,
     {reply, Reply, state_name, State}.
 
-handle_event(_Event, StateName, State = #${NAME_ATOM}_state{}) ->
+handle_event(_Event, StateName, State = #${NAME_STATE_ATOM}{}) ->
     {next_state, StateName, State}.
 
-handle_sync_event(_Event, _From, StateName, State = #${NAME_ATOM}_state{}) ->
+handle_sync_event(_Event, _From, StateName, State = #${NAME_STATE_ATOM}{}) ->
     Reply = ok,
     {reply, Reply, StateName, State}.
 
-handle_info(_Info, StateName, State = #${NAME_ATOM}_state{}) ->
+handle_info(_Info, StateName, State = #${NAME_STATE_ATOM}{}) ->
     {next_state, StateName, State}.
 
-terminate(_Reason, _StateName, _State = #${NAME_ATOM}_state{}) ->
+terminate(_Reason, _StateName, _State = #${NAME_STATE_ATOM}{}) ->
     ok.
 
-code_change(_OldVsn, StateName, State = #${NAME_ATOM}_state{}, _Extra) ->
+code_change(_OldVsn, StateName, State = #${NAME_STATE_ATOM}{}, _Extra) ->
     {ok, StateName, State}.
 
 %%%===================================================================
