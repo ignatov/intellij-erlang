@@ -107,7 +107,7 @@ public class ErlangCompositeElementImpl extends ASTWrapperPsiElement implements 
     // except for parallel bindings that constrain the same variable, while code after the call sees bindings from all arguments
     if (element instanceof ErlangArgumentList args && ErlangPsiImplUtil.isCallArgumentList(args)) {
       if (lastParent != null) {
-        if (!(processor instanceof ErlangVarProcessor && ErlangPsiImplUtil.isParallelCallBinding(place, args))) {
+        if (!(processor instanceof ErlangVarProcessor && ErlangPsiImplUtil.isParallelBinding(place, args))) {
           return processor.execute(element, state);
         }
       }
@@ -122,9 +122,13 @@ public class ErlangCompositeElementImpl extends ASTWrapperPsiElement implements 
         return result;
       }
     }
-    // an anonymous or colon-qualified call evaluates its callee and arguments independently
-    if (lastParent != null && (element instanceof ErlangAnonymousCallExpression || element instanceof ErlangColonQualifiedExpression)
-        && !(processor instanceof ErlangVarProcessor && ErlangPsiImplUtil.isParallelCallBinding(place, element))) {
+    // an anonymous or colon-qualified call evaluates its callee and arguments independently,
+    // and non-short-circuiting binary operators evaluate their operands independently
+    if (lastParent != null
+        && (element instanceof ErlangAnonymousCallExpression
+            || element instanceof ErlangColonQualifiedExpression
+            || ErlangPsiImplUtil.isIndependentBinaryExpression(element))
+        && !(processor instanceof ErlangVarProcessor && ErlangPsiImplUtil.isParallelBinding(place, element))) {
       return processor.execute(element, state);
     }
     // catch clauses of a try expression do not share variables with each other or with code outside the catch
