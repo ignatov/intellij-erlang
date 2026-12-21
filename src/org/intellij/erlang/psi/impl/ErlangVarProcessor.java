@@ -296,7 +296,7 @@ public class ErlangVarProcessor implements PsiScopeProcessor {
 
   // a match whose right side is evaluated before its left side is bound; in a pattern, like the head of a clause or the left side
   // of a match, `=` is an alias and both of its sides are bound together
-  static boolean isEvaluatedMatch(@NotNull ErlangFakeBinaryExpression match) {
+  public static boolean isEvaluatedMatch(@NotNull ErlangFakeBinaryExpression match) {
     return (match instanceof ErlangAssignmentExpression || match instanceof ErlangMaybeMatchExpression)
            && PsiTreeUtil.getParentOfType(match, ErlangArgumentDefinition.class, true, ErlangClauseBody.class) == null
            && !inLeftPartOfAssignment(match);
