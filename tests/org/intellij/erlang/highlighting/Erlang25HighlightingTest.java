@@ -615,4 +615,22 @@ public class Erlang25HighlightingTest extends ErlangHighlightingTestBase {
     myFixture.enableInspections(ErlangIllegalPatternInspection.class);
     myFixture.checkHighlighting(true, false, false);
   }
+
+  public void testMaybeVariableScoping() { // issue 2379
+    setUpInspections(myFixture);
+    myFixture.configureByText("a.erl", """
+      -export([f1/1, f2/1, f3/2, f4/1, f5/1, f6/1, f7/1, f8/1, f9/1, f10/1]).
+      f1(A) -> maybe X ?= A, X else {error, X} -> X end.
+      f2(A) -> maybe X ?= A, X else {error, Y} -> {<error descr="Variable 'X' is unbound">X</error>, Y} end.
+      f3(A, X) -> maybe {ok, Y} ?= A, {X, Y} else {error, X} -> X end.
+      f4(A) -> maybe X ?= A, maybe Y ?= X, Y else {error, _} -> X end end.
+      f5(A) -> maybe {ok, _} ?= A, ok else {a, Z} -> W = Z, W; {b, _} -> <error descr="Variable 'W' is unbound">W</error> end.
+      f6(A) -> maybe X ?= A, X end, <error descr="Variable 'X' is unbound">X</error>.
+      f7(A) -> maybe {ok, _} ?= A, ok else {error, Y} -> Y end, <error descr="Variable 'Y' is unbound">Y</error>.
+      f8(A) -> maybe <warning descr="Unused variable 'X'">X</warning> ?= A, ok else {error, X} -> X end.
+      f9(A) -> maybe X = case A of 1 -> Y = 1; 2 -> Y = 2 end, {X, Y} else _ -> <error descr="Variable 'Y' is unbound">Y</error> end.
+      f10(A) -> maybe X = case A of 1 -> Y = 1; 2 -> Y = 2 end, {X, Y} end, <error descr="Variable 'Y' is unbound">Y</error>.
+      """);
+    myFixture.checkHighlighting(true, false, false);
+  }
 }
