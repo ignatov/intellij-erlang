@@ -34,6 +34,7 @@ import org.intellij.erlang.sdk.ErlangSdkRelease;
 import org.intellij.erlang.sdk.ErlangSdkType;
 import org.intellij.erlang.utils.ErlangExternalToolsConfigureAction;
 import org.intellij.erlang.utils.ErlangLightPlatformCodeInsightFixtureTestCase;
+import org.jdom.Element;
 
 import java.io.File;
 import java.io.IOException;
@@ -66,6 +67,43 @@ public class RebarRunningStateUtilTest extends ErlangLightPlatformCodeInsightFix
 
   public void testCommandIsSplitOnSpaces() {
     assertRebarCommand("eunit  --module=sample_tests", "eunit", "--module=sample_tests");
+  }
+
+  public void testWorkingDirectoryUsesConfiguredPathWhenSet() {
+    RebarEunitRunConfiguration configuration = new RebarEunitRunConfiguration(getProject(), "eunit");
+    configuration.setModule(getModule());
+    configuration.setWorkingDirectory("/custom/rebar/dir");
+    assertEquals("/custom/rebar/dir", RebarRunningStateUtil.getWorkingDirectory(configuration));
+    assertEquals(new File("/custom/rebar/dir"), RebarRunningStateUtil.getRebarCommandLine(configuration).getWorkDirectory());
+  }
+
+  public void testWriteAndReadExternalPreservesWorkingDirectory() throws Exception {
+    RebarEunitRunConfiguration original = new RebarEunitRunConfiguration(getProject(), "eunit");
+    original.setCommand("eunit --test=foo_tests:a_test");
+    original.setWorkingDirectory("/repo/services/foo");
+    Element element = new Element("configuration");
+    original.writeExternal(element);
+
+    RebarEunitRunConfiguration loaded = new RebarEunitRunConfiguration(getProject(), "eunit");
+    loaded.readExternal(element);
+    assertEquals("/repo/services/foo", loaded.getWorkingDirectory());
+
+    RebarEunitRunConfiguration withTrailingSpace = new RebarEunitRunConfiguration(getProject(), "eunit");
+    withTrailingSpace.setWorkingDirectory("/repo/services/foo ");
+    assertEquals("/repo/services/foo ", withTrailingSpace.getWorkingDirectory());
+    Element trailingSpaceElement = new Element("configuration");
+    withTrailingSpace.writeExternal(trailingSpaceElement);
+    RebarEunitRunConfiguration loadedTrailingSpace = new RebarEunitRunConfiguration(getProject(), "eunit");
+    loadedTrailingSpace.readExternal(trailingSpaceElement);
+    assertEquals("/repo/services/foo ", loadedTrailingSpace.getWorkingDirectory());
+
+    RebarEunitRunConfiguration withoutWorkDir = new RebarEunitRunConfiguration(getProject(), "eunit");
+    Element emptyElement = new Element("configuration");
+    withoutWorkDir.writeExternal(emptyElement);
+    RebarEunitRunConfiguration loadedEmpty = new RebarEunitRunConfiguration(getProject(), "eunit");
+    loadedEmpty.setWorkingDirectory("/old/dir");
+    loadedEmpty.readExternal(emptyElement);
+    assertEquals("", loadedEmpty.getWorkingDirectory());
   }
 
   private void assertRebarCommand(String command, String... expected) {

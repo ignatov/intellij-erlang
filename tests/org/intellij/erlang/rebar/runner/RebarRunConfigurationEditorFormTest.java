@@ -28,6 +28,7 @@ public class RebarRunConfigurationEditorFormTest extends ErlangLightPlatformCode
     EnvironmentVariablesData envData = EnvironmentVariablesData.create(Map.of("ERL_LIBS", "/opt/erlang/libs"), false);
     RebarRunConfiguration configuration = new RebarRunConfiguration("rebar", getProject());
     configuration.setCommand("eunit");
+    configuration.setWorkingDirectory("/repo/services/foo");
     configuration.setEnvData(envData);
     RebarRunConfiguration edited = new RebarRunConfiguration("rebar", getProject());
 
@@ -41,5 +42,6 @@ public class RebarRunConfigurationEditorFormTest extends ErlangLightPlatformCode
     }
     assertEquals(envData, edited.getEnvData());
     assertEquals("eunit", edited.getCommand());
+    assertEquals("/repo/services/foo", edited.getWorkingDirectory());
   }
 }
