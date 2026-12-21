@@ -33,6 +33,7 @@ import org.intellij.erlang.psi.ErlangArgumentList;
 import org.intellij.erlang.psi.ErlangColonQualifiedExpression;
 import org.intellij.erlang.psi.ErlangCompositeElement;
 import org.intellij.erlang.psi.ErlangFakeBinaryExpression;
+import org.intellij.erlang.psi.ErlangMaybeExpression;
 import org.intellij.erlang.psi.ErlangReceiveExpression;
 import org.intellij.erlang.psi.ErlangTryClauses;
 import org.jetbrains.annotations.NotNull;
@@ -129,6 +130,8 @@ public class ErlangCompositeElementImpl extends ASTWrapperPsiElement implements 
     }
     // catch clauses of a try expression do not share variables with each other or with code outside the catch
     if (element instanceof ErlangTryClauses) return processor.execute(element, state);
+    // bindings inside a maybe expression are scoped to its body or individual else clause and do not escape
+    if (element instanceof ErlangMaybeExpression) return processor.execute(element, state);
     return processor.execute(element, state) && ResolveUtil.processChildren(element, processor, state, lastParent, place);
   }
 

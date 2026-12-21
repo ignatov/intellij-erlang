@@ -28,13 +28,16 @@ import com.intellij.openapi.project.Project;
 import com.intellij.psi.PsiElement;
 import com.intellij.psi.PsiReference;
 import com.intellij.psi.util.PsiEditorUtil;
-import org.intellij.erlang.psi.ErlangClauseBody;
-import org.intellij.erlang.psi.ErlangQVar;
-import org.intellij.erlang.psi.ErlangVisitor;
+import com.intellij.psi.util.PsiTreeUtil;
+import org.intellij.erlang.psi.*;
+import org.intellij.erlang.psi.impl.ErlangVarProcessor;
 import org.intellij.erlang.quickfixes.ErlangQuickFixBase;
 import org.intellij.erlang.statistics.ErlangUsageCounters;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
+
+import java.util.HashMap;
+import java.util.Map;
 
 import static org.intellij.erlang.psi.impl.ErlangPsiImplUtil.*;
 
@@ -43,15 +46,24 @@ public class ErlangUnboundVariableInspection extends ErlangInspectionBase {
   @Override
   protected ErlangVisitor buildErlangVisitor(@NotNull final ProblemsHolder holder, @NotNull LocalInspectionToolSession session) {
     return new ErlangVisitor() {
+      private final Map<ErlangFunctionClause, Boolean> myHasMaybeInClause = new HashMap<>();
+
       @Override
       public void visitQVar(@NotNull ErlangQVar o) {
         if (!o.isValid()) return;
-        // a segment size or a map key in a pattern is a use of a variable, not a binding
-        boolean binding = !isBinaryWidthExpression(o) && !inMapPatternKey(o)
-                          && (inArgumentDefinition(o) && !inArgumentList(o) || inDefinitionBeforeArgumentList(o) || inLeftPartOfAssignment(o));
-        if (binding || inAtomAttribute(o)
-          || isForceSkipped(o) || inSpecification(o) || inDefine(o)
-          || inCallback(o) || inRecordDefinition(o)) {
+        if (inAtomAttribute(o) || isForceSkipped(o) || inSpecification(o) || inDefine(o)
+            || inCallback(o) || inRecordDefinition(o)) {
+          return;
+        }
+        if (isBinding(o)) {
+          ErlangFunctionClause clause = PsiTreeUtil.getParentOfType(o, ErlangFunctionClause.class);
+          if (clause != null
+              && myHasMaybeInClause.computeIfAbsent(clause, c -> PsiTreeUtil.findChildOfType(c, ErlangMaybeExpression.class) != null)
+              && !isShadowingBinding(o)
+              && o.getReference().resolve() == null
+              && isUnsafeInMaybe(o)) {
+            registerProblem(holder, o, "Variable '" + o.getText() + "' is unsafe in 'maybe'");
+          }
           return;
         }
         PsiReference reference = o.getReference();
@@ -61,6 +73,85 @@ public class ErlangUnboundVariableInspection extends ErlangInspectionBase {
         }
       }
     };
+  }
+
+  private static boolean isBinding(@NotNull ErlangQVar o) {
+    // a segment size or a map key in a pattern is a use of a variable, not a binding
+    return !isBinaryWidthExpression(o) && !inMapPatternKey(o)
+           && (inArgumentDefinition(o) && !inArgumentList(o) || inDefinitionBeforeArgumentList(o) || inLeftPartOfAssignment(o));
+  }
+
+  private static boolean isShadowingBinding(@NotNull ErlangQVar o) {
+    ErlangArgumentDefinition def = PsiTreeUtil.getParentOfType(o, ErlangArgumentDefinition.class, true, ErlangClauseBody.class);
+    if (def == null) return false;
+    PsiElement parent = def.getParent();
+    if (parent instanceof ErlangFunClause || parent instanceof ErlangLcExpression) return true;
+    if (parent instanceof ErlangArgumentDefinitionList list) {
+      PsiElement grandParent = list.getParent();
+      return grandParent instanceof ErlangFunClause || grandParent instanceof ErlangFunctionClause;
+    }
+    return false;
+  }
+
+  private static boolean isUnsafeInMaybe(@NotNull ErlangQVar o) {
+    String name = o.getText();
+    for (PsiElement child = o, parent = o.getParent();
+         parent != null && !(parent instanceof ErlangFunctionClause);
+         child = parent, parent = parent.getParent()) {
+      if (parent instanceof ErlangMaybeExpression maybe) {
+        ErlangMaybeMatchExprs exprs = maybe.getMaybeMatchExprs();
+        if (exprs != null && child != exprs && bindsVariableInMaybe(exprs, name)) return true;
+      }
+      else if (parent instanceof ErlangCaseExpression caseExpr) {
+        ErlangExpression head = caseExpr.getExpression();
+        if (head != null && child != head && containsMaybeBinding(head, name)) return true;
+      }
+      else if (parent instanceof ErlangTryExpression tryExpr && child instanceof ErlangCrClause) {
+        ErlangTryExpressionsClause body = PsiTreeUtil.getChildOfType(tryExpr, ErlangTryExpressionsClause.class);
+        if (body != null && containsMaybeBinding(body, name)) return true;
+      }
+      else if (parent instanceof ErlangFakeBinaryExpression match
+               && ErlangVarProcessor.isEvaluatedMatch(match)
+               && match.getLeft() == child) {
+        ErlangExpression right = match.getRight();
+        if (right != null && containsMaybeBinding(right, name)) return true;
+      }
+      else if (parent instanceof ErlangClauseBody
+               || parent instanceof ErlangMaybeMatchExprs
+               || parent instanceof ErlangBeginEndBody
+               || parent instanceof ErlangTryExpressionsClause) {
+        for (PsiElement prev = child.getPrevSibling(); prev != null; prev = prev.getPrevSibling()) {
+          if (containsMaybeBinding(prev, name)) return true;
+        }
+      }
+    }
+    return false;
+  }
+
+  private static boolean containsMaybeBinding(@NotNull PsiElement root, @NotNull String name) {
+    if (root instanceof ErlangFunExpression || root instanceof ErlangListComprehension || root instanceof ErlangTryClauses) {
+      return false;
+    }
+    if (root instanceof ErlangMaybeExpression) {
+      return bindsVariableInMaybe(root, name);
+    }
+    for (PsiElement child = root.getFirstChild(); child != null; child = child.getNextSibling()) {
+      if (containsMaybeBinding(child, name)) return true;
+    }
+    return false;
+  }
+
+  private static boolean bindsVariableInMaybe(@NotNull PsiElement root, @NotNull String name) {
+    if (root instanceof ErlangFunExpression || root instanceof ErlangListComprehension || root instanceof ErlangTryClauses) {
+      return false;
+    }
+    if (root instanceof ErlangQVar var) {
+      return name.equals(var.getText()) && isBinding(var);
+    }
+    for (PsiElement child = root.getFirstChild(); child != null; child = child.getNextSibling()) {
+      if (bindsVariableInMaybe(child, name)) return true;
+    }
+    return false;
   }
 
   @Nullable

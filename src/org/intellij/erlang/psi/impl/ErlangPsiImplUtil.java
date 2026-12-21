@@ -1409,6 +1409,7 @@ public class ErlangPsiImplUtil {
     while (!queue.isEmpty()) {
       ErlangCompositeElement top = queue.remove();
       if (skipFunExpressions && top instanceof ErlangFunExpression) continue;
+      if (top instanceof ErlangMaybeExpression) continue;
       if (!processor.execute(top, state)) return false;
       queue.addAll(PsiTreeUtil.getChildrenOfTypeAsList(top, ErlangCompositeElement.class));
     }
@@ -2428,7 +2429,7 @@ public class ErlangPsiImplUtil {
     return false;
   }
 
-  // a fun clause, a try clause, a try-of clause or a comprehension below the case starts a new scope;
+  // a fun clause, a try clause, a try-of clause, a maybe expression/else clause or a comprehension below the case starts a new scope;
   // a variable that resolves is in the scope of the variable it resolves to
   @Nullable
   private static PsiElement bindingScope(@NotNull PsiElement variable) {
@@ -2436,10 +2437,11 @@ public class ErlangPsiImplUtil {
     PsiElement binding = reference != null ? reference.resolve() : null;
     PsiElement target = binding instanceof ErlangQVar ? binding : variable;
     for (PsiElement e = target.getParent(); e != null; e = e.getParent()) {
-      if (e instanceof ErlangCaseExpression || e instanceof ErlangFunClause || e instanceof ErlangTryClause || e instanceof ErlangListComprehension) {
+      if (e instanceof ErlangCaseExpression || e instanceof ErlangFunClause || e instanceof ErlangTryClause
+          || e instanceof ErlangListComprehension || e instanceof ErlangMaybeExpression) {
         return e;
       }
-      if (e instanceof ErlangCrClause && e.getParent() instanceof ErlangTryExpression) {
+      if (e instanceof ErlangCrClause && (e.getParent() instanceof ErlangTryExpression || e.getParent() instanceof ErlangMaybeExpression)) {
         return e;
       }
     }
