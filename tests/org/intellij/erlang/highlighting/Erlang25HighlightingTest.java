@@ -52,6 +52,11 @@ public class Erlang25HighlightingTest extends ErlangHighlightingTestBase {
     doTest();
   }
 
+  // issue 2378
+  public void testMaybeVariableDoesNotEscape() {
+    doTest();
+  }
+
   public void testDeeplyNestedMaybeParsesWithoutBacktracking() {
     int depth = 20;
     String text = "f() -> " + "maybe ".repeat(depth) + "ok" + " end".repeat(depth) + ".\n";
