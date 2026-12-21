@@ -295,7 +295,14 @@ public class ErlangFileImpl extends PsiFileBase implements ErlangFile, PsiNameId
     PsiFile copy = getViewProvider().clone().getPsi(getLanguage());
     if (!(copy instanceof ErlangFileImpl erlangCopy)) return super.clone();
     copyCopyableDataTo(erlangCopy);
-    erlangCopy.getNode().getFirstChildNode();
+    // the copy has no original file yet, and the parser looks for the console in the original file
+    erlangCopy.putUserData(ErlangPsiImplUtil.ERLANG_CONSOLE, getOriginalFile().getUserData(ErlangPsiImplUtil.ERLANG_CONSOLE));
+    try {
+      erlangCopy.getNode().getFirstChildNode();
+    }
+    finally {
+      erlangCopy.putUserData(ErlangPsiImplUtil.ERLANG_CONSOLE, null);
+    }
     erlangCopy.myOriginalFile = getViewProvider().isEventSystemEnabled() ? this : myOriginalFile;
     return erlangCopy;
   }
