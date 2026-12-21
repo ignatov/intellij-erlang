@@ -6,5 +6,5 @@ f(A) ->
 g(A) ->
     id(case maybe <warning descr="Unused variable 'X'">X</warning> ?= A end of _ -> <error descr="Variable 'X' is unbound">X</error> end).
 h(A) ->
-    id(case maybe <warning descr="Unused variable 'X'">X</warning> ?= A end of <warning descr="Unused variable 'X'">X</warning> -> ok end).
+    id(case maybe <warning descr="Unused variable 'X'">X</warning> ?= A end of <error descr="Variable 'X' is unsafe in 'maybe'">X</error> -> ok end).
 id(A) -> A.

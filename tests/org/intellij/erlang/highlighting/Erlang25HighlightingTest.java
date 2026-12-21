@@ -72,6 +72,14 @@ public class Erlang25HighlightingTest extends ErlangHighlightingTestBase {
     doTest();
   }
 
+  public void testMaybeOuterCaseAndReceiveBindings() {
+    doTest();
+  }
+
+  public void testMaybeUnsafeVariable() {
+    doTest();
+  }
+
   public void testMaybeVariableRenameAndFindUsages() {
     myFixture.configureByText("maybe_rename.erl", """
       -module(maybe_rename).
