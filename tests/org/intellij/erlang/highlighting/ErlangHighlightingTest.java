@@ -66,6 +66,32 @@ public class ErlangHighlightingTest extends ErlangHighlightingTestBase {
   public void test149()               { doTest(); }
   public void testMismatchedHead()    { doTest(); }
   public void testFunClausesArityMismatch() { doTest(); } // issue 1666
+  public void testFunClausesArityMismatchWithMacros() { doTest(); } // issue 2383
+  public void testFunClausesArityMismatchWithMultiArgMacros() { doTest(); } // issue 2383
+  public void testFunClausesArityMismatchWithEmptyAndUnknownMacros() { doTest(); } // issue 2383
+  public void testFunClausesArityMismatchWithMacroEdgeCases() { doTest(); } // issue 2383
+
+  public void testFunClausesArityMismatchWithMacrosInDumbMode() { // issue 2383
+    com.intellij.psi.PsiFile file = myFixture.configureByText("dumb_fun_macros.erl", """
+      -export([f/0, g/0]).
+      -define(ONE, X).
+      -define(VAL, 1).
+      f() ->
+          fun(?ONE) -> 1; (A, B) -> {A, B} end.
+      g() ->
+          fun({?VAL, X}) -> X; (A, B) -> {A, B} end.
+      """);
+    com.intellij.codeInspection.ProblemsHolder holder =
+      new com.intellij.codeInspection.ProblemsHolder(com.intellij.codeInspection.InspectionManager.getInstance(getProject()), file, false);
+    com.intellij.codeInspection.LocalInspectionToolSession session =
+      new com.intellij.codeInspection.LocalInspectionToolSession(file, file.getTextRange(), file.getTextRange(), null);
+    com.intellij.psi.PsiElementVisitor visitor =
+      new org.intellij.erlang.inspection.ErlangHeadMismatchInspection().buildVisitor(holder, false, session);
+    com.intellij.testFramework.DumbModeTestUtils.runInDumbModeSynchronously(getProject(), () ->
+      com.intellij.psi.SyntaxTraverser.psiTraverser(file).forEach(e -> e.accept(visitor)));
+    assertEquals(1, holder.getResultCount());
+    assertEquals("Head mismatch: should have arity 1", holder.getResults().get(0).getDescriptionTemplate());
+  }
   public void test154()               { doTest(); }
   public void test154_2()             { doTest(); }
   public void test155()               { doTest(); }
