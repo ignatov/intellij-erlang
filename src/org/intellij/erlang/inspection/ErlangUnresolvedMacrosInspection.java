@@ -171,10 +171,15 @@ public class ErlangUnresolvedMacrosInspection extends ErlangInspectionBase {
 
       /**
        * The same for a feature macro that a -define of the file resolves to: the ordinary rule first (see
-       * {@link #checkArity}), then {@link ErlangMacroResolve#isFeatureArgumentMismatch} outside -define bodies.
+       * {@link #checkArity}), then {@link ErlangMacroResolve#isFeatureArgumentMismatch} outside -define bodies. When only
+       * -defines after the use resolve it, epp's "undefined macro" after an -undef of the name, as {@link #checkFeatureArity}.
        */
       private void checkOwnFeatureArity(@NotNull PsiElement target, @NotNull PsiElement nameLeaf, @NotNull String name, @Nullable TextRange range) {
         if (!ErlangMacroLayer.isEnabled()) return;
+        if (ErlangMacroResolve.isNothingInForceAt(nameLeaf, name) && ErlangMacroResolve.isFeatureMacroUndefined(nameLeaf, name)) {
+          registerProblem(holder, target, "Unresolved macros '?" + name + "'", range, null);
+          return;
+        }
         String message = ErlangMacroResolve.argumentMismatch(nameLeaf, name);
         if (message != null) {
           registerProblem(holder, target, message, range, null);
