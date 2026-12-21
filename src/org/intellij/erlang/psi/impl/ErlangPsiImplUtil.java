@@ -639,12 +639,20 @@ public class ErlangPsiImplUtil {
            && !isParameterizedMacroCall(arguments);
   }
 
-  static boolean isParallelCallBinding(@NotNull PsiElement place, @NotNull PsiElement callContainer) {
+  static boolean isIndependentBinaryExpression(@NotNull PsiElement element) {
+    return element instanceof ErlangAdditiveExpression
+           || element instanceof ErlangMultiplicativeExpression
+           || element instanceof ErlangCompOpExpression
+           || element instanceof ErlangListOpExpression
+           || element instanceof ErlangSendExpression;
+  }
+
+  static boolean isParallelBinding(@NotNull PsiElement place, @NotNull PsiElement container) {
     if (!(place instanceof ErlangQVar qVar)) return false;
     if (isBinaryWidthExpression(qVar) || inMapPatternKey(qVar)) return false;
     boolean binding = false;
     for (PsiElement child = qVar, parent = qVar.getParent();
-         parent != null && child != callContainer;
+         parent != null && child != container;
          child = parent, parent = parent.getParent()) {
       if (parent instanceof ErlangFunExpression || parent instanceof ErlangListComprehension || parent instanceof ErlangTryClauses) {
         return false;

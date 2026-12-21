@@ -88,6 +88,22 @@ public class ErlangCompletionTest extends ErlangCompletionTestBase {
     doTestInclude("m(F) -> F(Var = 1, 2), <caret>.", "Var");
   }
 
+  public void testNoVariableFromSiblingBinaryOperand() { // issue 2380
+    doTestVariants("f(A) -> (Var = A) + <caret>.", CompletionType.BASIC, 1, CheckType.EXCLUDES, "Var");
+    doTestVariants("f(A) -> id(case A of Var -> ok end) + <caret>.", CompletionType.BASIC, 1, CheckType.EXCLUDES, "Var");
+    doTestVariants("f(A) -> (Var = A) * <caret>.", CompletionType.BASIC, 1, CheckType.EXCLUDES, "Var");
+    doTestVariants("f(A) -> (Var = A) == <caret>.", CompletionType.BASIC, 1, CheckType.EXCLUDES, "Var");
+    doTestVariants("f(A) -> (Var = A) ++ <caret>.", CompletionType.BASIC, 1, CheckType.EXCLUDES, "Var");
+    doTestVariants("f(A) -> (Var = A) ! <caret>.", CompletionType.BASIC, 1, CheckType.EXCLUDES, "Var");
+  }
+
+  public void testVariableFromShortCircuitAndAfterBinaryOperand() { // issue 2380
+    doTestInclude("f(A) -> (Var = A) andalso <caret>.", "Var");
+    doTestInclude("f(A) -> (Var = A) orelse <caret>.", "Var");
+    doTestInclude("f(A) -> (Var = A) + 1, <caret>.", "Var");
+    doTestInclude("f(A) -> id(case A of Var -> ok end) + 1, <caret>.", "Var");
+  }
+
   public void testVariableFromLowercasePrefixCaseInsensitive() {
     CodeInsightSettings settings = CodeInsightSettings.getInstance();
     int oldCaseSensitive = settings.getCompletionCaseSensitive();

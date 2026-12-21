@@ -388,6 +388,46 @@ public class ErlangRenameTest extends ErlangLightPlatformCodeInsightFixtureTestC
     myFixture.checkResult("-export([f/3]).\nf(F, A, B) -> F(case A of W -> 1 end, W = B).\n");
   }
 
+  public void testBinaryOperandParallelBindings() { // issue 2380
+    myFixture.configureByText("a.erl", "-export([f/2]).\nf(A, B) -> (<caret>Y = A) + (Y = B), Y.\n");
+    assertSize(2, myFixture.findUsages(myFixture.getElementAtCaret()));
+    myFixture.renameElementAtCaret("Z");
+    myFixture.checkResult("-export([f/2]).\nf(A, B) -> (Z = A) + (Z = B), Z.\n");
+  }
+
+  public void testBinaryOperandVariableIsolated() { // issue 2380
+    myFixture.configureByText("a.erl", "-export([f/1]).\nid(X) -> X.\nf(A) -> id(case A of <caret>Y -> ok end) + Y.\n");
+    myFixture.renameElementAtCaret("Z");
+    myFixture.checkResult("-export([f/1]).\nid(X) -> X.\nf(A) -> id(case A of Z -> ok end) + Y.\n");
+  }
+
+  public void testBinaryOperandAssignVariableIsolated() { // issue 2380
+    myFixture.configureByText("a.erl", "-export([g/1]).\ng(A) -> (<caret>Y = A) + Y.\n");
+    assertEmpty(myFixture.findUsages(myFixture.getElementAtCaret()));
+    myFixture.renameElementAtCaret("Z");
+    myFixture.checkResult("-export([g/1]).\ng(A) -> (Z = A) + Y.\n");
+  }
+
+  public void testBinaryOperandVariableVisibleAfterExpression() { // issue 2380
+    myFixture.configureByText("a.erl", "-export([f/1]).\nf(A) -> (<caret>Y = A) + 1, Y.\n");
+    assertSize(1, myFixture.findUsages(myFixture.getElementAtCaret()));
+    myFixture.renameElementAtCaret("Z");
+    myFixture.checkResult("-export([f/1]).\nf(A) -> (Z = A) + 1, Z.\n");
+  }
+
+  public void testBinaryOperandResolvesToOuterParameter() { // issue 2380
+    myFixture.configureByText("a.erl", "-export([f/2]).\nid(X) -> X.\nf(A, <caret>Y) -> id(case A of Y -> ok end) + Y.\n");
+    myFixture.renameElementAtCaret("Z");
+    myFixture.checkResult("-export([f/2]).\nid(X) -> X.\nf(A, Z) -> id(case A of Z -> ok end) + Z.\n");
+  }
+
+  public void testBinaryOperandShortCircuitBindings() { // issue 2380
+    myFixture.configureByText("a.erl", "-export([f/1]).\nf(A) -> (<caret>Y = A) andalso Y.\n");
+    assertSize(1, myFixture.findUsages(myFixture.getElementAtCaret()));
+    myFixture.renameElementAtCaret("Z");
+    myFixture.checkResult("-export([f/1]).\nf(A) -> (Z = A) andalso Z.\n");
+  }
+
   public void testTryCatchClauseVariableInCaseIsolated() { // issue 2300
     myFixture.configureByText("a.erl", """
       -export([f/1]).
