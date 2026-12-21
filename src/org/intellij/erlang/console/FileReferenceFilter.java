@@ -19,6 +19,7 @@ import com.intellij.execution.filters.Filter;
 import com.intellij.execution.filters.HyperlinkInfo;
 import com.intellij.execution.filters.InvalidExpressionException;
 import com.intellij.execution.filters.OpenFileHyperlinkInfo;
+import com.intellij.openapi.progress.ProgressManager;
 import com.intellij.openapi.project.Project;
 import com.intellij.openapi.util.text.StringUtil;
 import com.intellij.openapi.vfs.LocalFileSystem;
@@ -31,6 +32,8 @@ import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 import java.io.File;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.TreeMap;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -45,8 +48,8 @@ public final class FileReferenceFilter implements Filter {
   // the match from every character of a long run made filtering quadratic in the length of the line.
   private static final String FILE_PATH_REGEXP = "((?:\\p{Alpha}\\:|(?<!" + PATH_CHARS + "))" + PATH_CHARS + "+)";
   private static final String NUMBER_REGEXP = "([0-9]+)";
-
-  private static final Pattern PATTERN_FILENAME = Pattern.compile("[/\\\\]?([^/\\\\]*?\\.erl)$");
+  private static final int MAX_PATH_COMPONENT_LENGTH = 255;
+  private static final int MAX_PATH_LENGTH = 4095;
 
   private final Pattern myPattern;
   private final Project myProject;
@@ -106,18 +109,24 @@ public final class FileReferenceFilter implements Filter {
   @Nullable
   public Result applyFilter(@NotNull String line, int entireLength) {
     Matcher matcher = myPattern.matcher(line);
-    if (!matcher.find()) {
-      return null;
+    List<ResultItem> items = null;
+    int lineStartOffset = entireLength - line.length();
+    while (matcher.find()) {
+      ProgressManager.checkCanceled();
+      String filePath = matcher.group(myFileMatchGroup);
+      int fileLine = matchGroupToNumber(matcher, myLineMatchGroup);
+      int fileCol = matchGroupToNumber(matcher, myColumnMatchGroup);
+      int highlightStartOffset = lineStartOffset + matcher.start(0);
+      int highlightEndOffset = lineStartOffset + matcher.end(0);
+      VirtualFile absolutePath = resolveAbsolutePath(filePath);
+      HyperlinkInfo hyperLink = absolutePath != null
+        ? new OpenFileHyperlinkInfo(myProject, absolutePath, fileLine, fileCol) : null;
+      if (items == null) {
+        items = new ArrayList<>();
+      }
+      items.add(new ResultItem(highlightStartOffset, highlightEndOffset, hyperLink));
     }
-    String filePath = matcher.group(myFileMatchGroup);
-    int fileLine = matchGroupToNumber(matcher, myLineMatchGroup);
-    int fileCol = matchGroupToNumber(matcher, myColumnMatchGroup);
-    int highlightStartOffset = entireLength - line.length() + matcher.start(0);
-    int highlightEndOffset = highlightStartOffset + matcher.end(0) - matcher.start(0);
-    VirtualFile absolutePath = resolveAbsolutePath(filePath);
-    HyperlinkInfo hyperLink = absolutePath != null
-      ? new OpenFileHyperlinkInfo(myProject, absolutePath, fileLine, fileCol) : null;
-    return new Result(highlightStartOffset, highlightEndOffset, hyperLink);
+    return items != null ? new Result(items) : null;
   }
 
   private static int matchGroupToNumber(@NotNull Matcher matcher, int matchGroup) {
@@ -145,18 +154,20 @@ public final class FileReferenceFilter implements Filter {
         return projectBasedFile;
       }
     }
-    Matcher filenameMatcher = PATTERN_FILENAME.matcher(path);
-    if (filenameMatcher.find()) {
-      String filename = filenameMatcher.group(1);
-      GlobalSearchScope projectScope = ProjectScope.getProjectScope(myProject);
-      var projectFiles = FilenameIndex.getVirtualFilesByName(filename, projectScope);
-      if (!projectFiles.isEmpty()) {
-        return projectFiles.iterator().next();
-      }
-      GlobalSearchScope libraryScope = ProjectScope.getLibrariesScope(myProject);
-      var libraryFiles = FilenameIndex.getVirtualFilesByName(filename, libraryScope);
-      if (!libraryFiles.isEmpty()) {
-        return libraryFiles.iterator().next();
+    if (path.endsWith(".erl")) {
+      int lastSeparator = Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\'));
+      String filename = lastSeparator >= 0 ? path.substring(lastSeparator + 1) : path;
+      if (filename.length() <= MAX_PATH_COMPONENT_LENGTH) {
+        GlobalSearchScope projectScope = ProjectScope.getProjectScope(myProject);
+        var projectFiles = FilenameIndex.getVirtualFilesByName(filename, projectScope);
+        if (!projectFiles.isEmpty()) {
+          return projectFiles.iterator().next();
+        }
+        GlobalSearchScope libraryScope = ProjectScope.getLibrariesScope(myProject);
+        var libraryFiles = FilenameIndex.getVirtualFilesByName(filename, libraryScope);
+        if (!libraryFiles.isEmpty()) {
+          return libraryFiles.iterator().next();
+        }
       }
     }
     return null;
@@ -165,6 +176,26 @@ public final class FileReferenceFilter implements Filter {
   @Nullable
   private static VirtualFile pathToVirtualFile(@NotNull String path) {
     String normalizedPath = path.replace(File.separatorChar, '/');
+    if (!isLookupablePath(normalizedPath)) {
+      return null;
+    }
     return LocalFileSystem.getInstance().findFileByPath(normalizedPath);
+  }
+
+  private static boolean isLookupablePath(@NotNull String normalizedPath) {
+    int length = normalizedPath.length();
+    if (length > MAX_PATH_LENGTH) {
+      return false;
+    }
+    int segmentStart = 0;
+    for (int i = 0; i < length; i++) {
+      if (normalizedPath.charAt(i) == '/') {
+        if (i - segmentStart > MAX_PATH_COMPONENT_LENGTH) {
+          return false;
+        }
+        segmentStart = i + 1;
+      }
+    }
+    return length - segmentStart <= MAX_PATH_COMPONENT_LENGTH;
   }
 }
