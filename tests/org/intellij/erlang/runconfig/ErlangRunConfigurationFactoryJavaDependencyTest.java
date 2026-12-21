@@ -16,14 +16,19 @@
 
 package org.intellij.erlang.runconfig;
 
+import com.intellij.compiler.options.CompileStepBeforeRun;
+import com.intellij.execution.BeforeRunTask;
 import com.intellij.execution.configurations.ConfigurationFactory;
 import com.intellij.execution.configurations.ConfigurationType;
 import com.intellij.ide.plugins.IdeaPluginDescriptor;
 import com.intellij.ide.plugins.PluginManagerCore;
 import com.intellij.openapi.application.PathManager;
 import com.intellij.openapi.extensions.PluginId;
+import com.intellij.openapi.util.Key;
 import org.intellij.erlang.console.ErlangConsoleRunConfigurationType;
+import org.intellij.erlang.rebar.runner.RebarEunitRunConfigurationFactory;
 import org.intellij.erlang.rebar.runner.RebarEunitRunConfigurationType;
+import org.intellij.erlang.rebar.runner.RebarRunConfigurationFactory;
 import org.intellij.erlang.rebar.runner.RebarRunConfigurationType;
 import org.intellij.erlang.utils.ErlangLightPlatformCodeInsightFixtureTestCase;
 
@@ -68,6 +73,57 @@ public class ErlangRunConfigurationFactoryJavaDependencyTest extends ErlangLight
       }
     }
     assertEmpty(fromJavaPlugin);
+  }
+
+  public void testConfigureBeforeRunTaskDefaultsDisablesMakeTask() {
+    ConfigurationType[] types = {
+      ErlangConsoleRunConfigurationType.getInstance(),
+      RebarRunConfigurationType.getInstance(),
+      RebarEunitRunConfigurationType.getInstance(),
+    };
+
+    for (ConfigurationType type : types) {
+      for (ConfigurationFactory factory : type.getConfigurationFactories()) {
+        CompileStepBeforeRun.MakeBeforeRunTask makeTask = new CompileStepBeforeRun.MakeBeforeRunTask();
+        makeTask.setEnabled(true);
+        factory.configureBeforeRunTaskDefaults(CompileStepBeforeRun.ID, makeTask);
+        assertFalse(factory.getClass().getSimpleName() + " should disable Make before-run task", makeTask.isEnabled());
+      }
+    }
+  }
+
+  public void testConfigureBeforeRunTaskDefaultsLeavesOtherTasksEnabled() {
+    Key<DummyBeforeRunTask> otherKey = Key.create("OtherBeforeRunTask");
+    ConfigurationType[] types = {
+      ErlangConsoleRunConfigurationType.getInstance(),
+      RebarRunConfigurationType.getInstance(),
+      RebarEunitRunConfigurationType.getInstance(),
+    };
+
+    for (ConfigurationType type : types) {
+      for (ConfigurationFactory factory : type.getConfigurationFactories()) {
+        DummyBeforeRunTask otherTask = new DummyBeforeRunTask(otherKey);
+        otherTask.setEnabled(true);
+        factory.configureBeforeRunTaskDefaults(otherKey, otherTask);
+        assertTrue(factory.getClass().getSimpleName() + " should leave unrelated before-run task enabled", otherTask.isEnabled());
+      }
+    }
+
+    for (ConfigurationFactory factory : new ConfigurationFactory[]{
+      RebarRunConfigurationFactory.getInstance(),
+      RebarEunitRunConfigurationFactory.getInstance()
+    }) {
+      DummyBeforeRunTask otherTask = new DummyBeforeRunTask(otherKey);
+      otherTask.setEnabled(true);
+      factory.configureBeforeRunTaskDefaults(null, otherTask);
+      assertTrue(factory.getClass().getSimpleName() + " should tolerate null providerID without disabling task", otherTask.isEnabled());
+    }
+  }
+
+  private static final class DummyBeforeRunTask extends BeforeRunTask<DummyBeforeRunTask> {
+    private DummyBeforeRunTask(Key<DummyBeforeRunTask> providerId) {
+      super(providerId);
+    }
   }
 
   private static Set<String> referencedClasses(Class<?> clazz) throws IOException {
