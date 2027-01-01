@@ -33,6 +33,11 @@ public class ErlangHeadMismatchFixTest extends ErlangQuickFixTestBase {
 
   public void testSimple() { doTest("Rename clause head"); }
 
+  public void testNoRenameFixForArityMismatch() {
+    myFixture.configureByText("a.erl", "-module(a).\n-export([foo/1]).\nfoo(A) -> A;\nfo<caret>o(A, B) -> {A, B}.\n");
+    assertEmpty(myFixture.filterAvailableIntentions("Rename clause head"));
+  }
+
   public void testFun_expr_delete() { doFunExprTest(); }
   public void testFun_expr_insert() { doFunExprTest(); }
   public void testFun_expr_rename() { doFunExprTest(); }
