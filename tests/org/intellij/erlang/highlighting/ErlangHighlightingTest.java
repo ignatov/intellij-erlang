@@ -173,6 +173,7 @@ public class ErlangHighlightingTest extends ErlangHighlightingTestBase {
   public void testArityDigitSeparators() { doTest(); }
   public void testDefineImported1()   { doTest(); }
   public void testDefineImported2()   { doTest(); }
+  public void testDefineImportedWithExportAll() { doTest("define_imported_export_all.erl"); } // issue 2396
 
   public void testAutoimportCall1()   { doTest(); }
   public void testAutoimportCall2()   { doTest(); }
