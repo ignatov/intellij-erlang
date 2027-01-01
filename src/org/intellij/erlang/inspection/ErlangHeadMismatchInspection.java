@@ -40,6 +40,7 @@ import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayDeque;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
@@ -117,7 +118,17 @@ public class ErlangHeadMismatchInspection extends ErlangInspectionBase implement
     List<ErlangArgumentDefinition> args = clause.getArgumentDefinitionList().getArgumentDefinitionList();
     int totalArity = 0;
     for (ErlangArgumentDefinition arg : args) {
+      Collection<ErlangMacros> allMacros = PsiTreeUtil.findChildrenOfType(arg, ErlangMacros.class);
+      if (allMacros.isEmpty()) {
+        totalArity++;
+        continue;
+      }
       List<ErlangMacros> topLevelMacros = collectTopLevelMacros(arg);
+      for (ErlangMacros macro : allMacros) {
+        if (!topLevelMacros.contains(macro) && resolveMacroArity(macro) == null) {
+          return null;
+        }
+      }
       if (topLevelMacros.isEmpty()) {
         totalArity++;
         continue;
@@ -210,6 +221,7 @@ public class ErlangHeadMismatchInspection extends ErlangInspectionBase implement
     for (PsiElement leaf : SyntaxTraverser.psiTraverser(body).traverse().filter(e -> e.getFirstChild() == null)) {
       if (leaf instanceof PsiWhiteSpace || leaf instanceof PsiComment || leaf.getTextLength() == 0) continue;
       IElementType type = PsiUtilCore.getElementType(leaf);
+      if (type == ErlangTypes.ERL_QMARK) return null;
       if (type == ErlangTypes.ERL_PAR_LEFT) expectedClosers.push(ErlangTypes.ERL_PAR_RIGHT);
       else if (type == ErlangTypes.ERL_BRACKET_LEFT) expectedClosers.push(ErlangTypes.ERL_BRACKET_RIGHT);
       else if (type == ErlangTypes.ERL_CURLY_LEFT) expectedClosers.push(ErlangTypes.ERL_CURLY_RIGHT);
@@ -226,8 +238,7 @@ public class ErlangHeadMismatchInspection extends ErlangInspectionBase implement
           tokensInCurrentArg = 0;
           continue;
         }
-        if (type == ErlangTypes.ERL_QMARK || type == ErlangTypes.ERL_SEMI ||
-            type == ErlangTypes.ERL_ARROW || type == ErlangTypes.ERL_WHEN) {
+        if (type == ErlangTypes.ERL_SEMI || type == ErlangTypes.ERL_ARROW || type == ErlangTypes.ERL_WHEN) {
           return null;
         }
       }

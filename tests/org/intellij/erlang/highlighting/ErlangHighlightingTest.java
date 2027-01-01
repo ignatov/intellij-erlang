@@ -70,16 +70,20 @@ public class ErlangHighlightingTest extends ErlangHighlightingTestBase {
   public void testFunClausesArityMismatchWithMultiArgMacros() { doTest(); } // issue 2383
   public void testFunClausesArityMismatchWithEmptyAndUnknownMacros() { doTest(); } // issue 2383
   public void testFunClausesArityMismatchWithMacroEdgeCases() { doTest(); } // issue 2383
+  public void testFunClausesArityMismatchWithSplitTupleMacro() { doTest(); } // issue 2383
+  public void testFunClausesArityMismatchWithTupleValuedMacro() { doTest(); } // issue 2383
 
   public void testFunClausesArityMismatchWithMacrosInDumbMode() { // issue 2383
     com.intellij.psi.PsiFile file = myFixture.configureByText("dumb_fun_macros.erl", """
-      -export([f/0, g/0]).
+      -export([f/0, g/0, h/0]).
       -define(ONE, X).
       -define(VAL, 1).
       f() ->
           fun(?ONE) -> 1; (A, B) -> {A, B} end.
       g() ->
           fun({?VAL, X}) -> X; (A, B) -> {A, B} end.
+      h() ->
+          fun(X) -> X; (A, B) -> {A, B} end.
       """);
     com.intellij.codeInspection.ProblemsHolder holder =
       new com.intellij.codeInspection.ProblemsHolder(com.intellij.codeInspection.InspectionManager.getInstance(getProject()), file, false);
