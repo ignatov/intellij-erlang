@@ -16,6 +16,7 @@
 
 package org.intellij.erlang.quickfixes;
 
+import com.intellij.codeInsight.daemon.impl.HighlightInfo;
 import com.intellij.codeInspection.InspectionManager;
 import com.intellij.codeInspection.LocalInspectionTool;
 import com.intellij.codeInspection.ProblemDescriptor;
@@ -24,6 +25,7 @@ import com.intellij.openapi.command.WriteCommandAction;
 import com.intellij.openapi.progress.EmptyProgressIndicator;
 import com.intellij.openapi.progress.ProgressManager;
 import com.intellij.openapi.util.text.StringUtil;
+import com.intellij.util.containers.ContainerUtil;
 import org.intellij.erlang.inspection.ErlangUnresolvedExportFunctionInspection;
 import org.intellij.erlang.inspection.ErlangUnresolvedFunctionInspection;
 
@@ -55,6 +57,18 @@ public class ErlangIntroduceFunctionFixTest extends ErlangQuickFixTestBase {
   public void testReservedWordCall()    { doTest("Create Function 'case'/0"); }
   public void testReservedWordSpec()    { doTest("Create Function 'end'/0"); }
   public void testReservedWordFunExpression() { doTest("Create Function 'maybe'/0"); }
+
+  public void testNoCreateFunctionForFunOfOtherModule() {
+    myFixture.addFileToProject("b.erl", "-module(b).\n");
+    myFixture.configureByText("a.erl", """
+      -module(a).
+      -export([f/0]).
+      f() -> fun b:no_<caret>such/1.
+      """);
+    assertNotNull(ContainerUtil.find(myFixture.doHighlighting(),
+                                     (HighlightInfo info) -> "Unresolved function no_such/1".equals(info.getDescription())));
+    assertEmpty(myFixture.filterAvailableIntentions("Create Function"));
+  }
 
   public void testApplyFixWithoutEditorExport() {
     doApplyFixWithoutEditorTest(new ErlangUnresolvedExportFunctionInspection(), "lll(_Arg0, _Arg1, _Arg2, _Arg3, _Arg4, _Arg5) ->");
