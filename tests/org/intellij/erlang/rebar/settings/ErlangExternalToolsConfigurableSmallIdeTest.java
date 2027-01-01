@@ -18,6 +18,7 @@ package org.intellij.erlang.rebar.settings;
 
 import com.intellij.openapi.application.ApplicationManager;
 import com.intellij.openapi.application.impl.ApplicationImpl;
+import com.intellij.testFramework.PlatformTestUtil;
 import org.intellij.erlang.sdk.ErlangSdkForSmallIdes;
 import org.intellij.erlang.sdk.ErlangSdkType;
 import org.intellij.erlang.sdk.ErlangSystemUtil;
@@ -66,7 +67,11 @@ public class ErlangExternalToolsConfigurableSmallIdeTest extends ErlangLightPlat
   public void testSdkPathOnPooledThread() throws Exception {
     ErlangSdkForSmallIdes.setUpOrUpdateSdk(getProject(), "testData/mockSdk-R15B02/");
     try {
-      String path = ApplicationManager.getApplication().executeOnPooledThread(() -> ErlangSdkType.getSdkPath(getProject())).get();
+      // waitForFuture, not get(): it dispatches the events of the UI thread while it waits, which lets go of the
+      // write-intent lock the test holds there. With get(), a write action that 2026.3 starts from a background thread
+      // waits for that lock, the read action of the task waits behind the write action, and the test hangs.
+      String path = PlatformTestUtil.waitForFuture(
+        ApplicationManager.getApplication().executeOnPooledThread(() -> ErlangSdkType.getSdkPath(getProject())));
       assertEquals("testData/mockSdk-R15B02/", path);
     }
     finally {
