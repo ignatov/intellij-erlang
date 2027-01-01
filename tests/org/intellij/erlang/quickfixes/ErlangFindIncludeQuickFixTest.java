@@ -30,14 +30,17 @@ import com.intellij.openapi.ui.popup.ListPopupStep;
 import com.intellij.openapi.util.Ref;
 import com.intellij.openapi.vfs.VirtualFile;
 import com.intellij.openapi.vfs.VirtualFileManager;
+import com.intellij.openapi.vfs.WritingAccessProvider;
 import com.intellij.psi.PsiElement;
 import com.intellij.psi.PsiFile;
 import com.intellij.psi.util.PsiTreeUtil;
+import com.intellij.testFramework.EdtTestUtil;
 import com.intellij.testFramework.LightProjectDescriptor;
 import com.intellij.testFramework.fixtures.DefaultLightProjectDescriptor;
 import com.intellij.testFramework.PlatformTestUtil;
 import com.intellij.testFramework.PsiTestUtil;
 import com.intellij.testFramework.VfsTestUtil;
+import com.intellij.util.concurrency.ThreadingAssertions;
 import com.intellij.util.containers.ContainerUtil;
 import com.intellij.ui.UiInterceptors;
 import org.intellij.erlang.facet.ErlangFacet;
@@ -49,14 +52,23 @@ import org.intellij.erlang.roots.ErlangIncludeDirectoryUtil;
 import org.intellij.erlang.sdk.ErlangSdkRelease;
 import org.intellij.erlang.sdk.ErlangSdkType;
 import org.intellij.erlang.utils.ErlangLightPlatformCodeInsightFixtureTestCase;
+import org.jetbrains.annotations.NotNull;
 
+import javax.swing.*;
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.Collection;
+import java.util.Collections;
 import java.util.List;
 
 public class ErlangFindIncludeQuickFixTest extends ErlangLightPlatformCodeInsightFixtureTestCase {
   private static final String TEST_ERL = "-module(test).\n\n-include(\"inc.hrl\").\n";
   private static final String INC_HRL = "% dummy header file\n";
+
+  @Override
+  protected boolean runInDispatchThread() {
+    return !"testOnChosenWithoutReadLock".equals(getName());
+  }
 
   @Override
   protected String getTestDataPath() {
@@ -79,7 +91,7 @@ public class ErlangFindIncludeQuickFixTest extends ErlangLightPlatformCodeInsigh
     setUpProjectSdk();
     //noinspection unchecked
     myFixture.enableInspections(ErlangUnresolvedIncludeInspection.class, ErlangUnresolvedIncludeLibInspection.class);
-    ApplicationManager.getApplication().runWriteAction(() -> ErlangFacet.createFacet(myFixture.getModule()));
+    WriteAction.runAndWait(() -> ErlangFacet.createFacet(myFixture.getModule()));
   }
 
   public void testSimple() {
@@ -233,6 +245,31 @@ public class ErlangFindIncludeQuickFixTest extends ErlangLightPlatformCodeInsigh
     ProblemDescriptor descriptor = createDescriptor(myFixture.getFile());
     assertSame(IntentionPreviewInfo.EMPTY, new ErlangFindIncludeQuickFix(true).generatePreview(getProject(), descriptor));
     assertSame(IntentionPreviewInfo.EMPTY, new ErlangFindIncludeQuickFix(false).generatePreview(getProject(), descriptor));
+  }
+
+  public void testOnChosenWithoutReadLock() throws Exception {
+    WritingAccessProvider.EP.getPoint(getProject()).registerExtension(new WritingAccessProvider() {
+      @Override
+      public @NotNull Collection<VirtualFile> requestWriting(@NotNull Collection<? extends VirtualFile> files) {
+        ThreadingAssertions.softAssertReadAccess();
+        return Collections.emptyList();
+      }
+    }, getTestRootDisposable());
+    ListPopupStep<Object> step = EdtTestUtil.runInEdtAndGet(() -> {
+      myFixture.addFileToProject("inc/inc.hrl", INC_HRL);
+      myFixture.configureByText("test.erl", TEST_ERL.replace("inc.hrl", "inc.hrl<caret>"));
+      return launchStep();
+    });
+    Object item = assertOneElement(step.getValues());
+    SwingUtilities.invokeAndWait(() -> {
+      assertFalse("expected EDT without read lock", ApplicationManager.getApplication().isReadAccessAllowed());
+      step.onChosen(item, true);
+      Runnable finalRunnable = step.getFinalRunnable();
+      if (finalRunnable != null) finalRunnable.run();
+    });
+    VirtualFile includeDirectory = EdtTestUtil.runInEdtAndGet(() ->
+      assertOneElement(ErlangIncludeDirectoryUtil.getIncludeDirectories(myFixture.getModule())));
+    assertTrue(includeDirectory.getPath(), includeDirectory.getPath().endsWith("/inc"));
   }
 
   private ProblemDescriptor createDescriptor(PsiFile file) {
