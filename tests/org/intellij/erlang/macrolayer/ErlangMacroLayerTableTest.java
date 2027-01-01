@@ -2,15 +2,22 @@ package org.intellij.erlang.macrolayer;
 
 import com.intellij.openapi.application.ApplicationManager;
 import com.intellij.openapi.application.ReadAction;
+import com.intellij.openapi.application.WriteAction;
 import com.intellij.openapi.command.WriteCommandAction;
 import com.intellij.openapi.editor.Document;
 import com.intellij.openapi.progress.EmptyProgressIndicator;
 import com.intellij.openapi.progress.ProgressManager;
+import com.intellij.openapi.projectRoots.ProjectJdkTable;
+import com.intellij.openapi.projectRoots.Sdk;
+import com.intellij.openapi.roots.ProjectRootManager;
 import com.intellij.psi.PsiDocumentManager;
 import com.intellij.psi.PsiFile;
+import com.intellij.psi.impl.source.PsiFileImpl;
 import com.intellij.testFramework.LightProjectDescriptor;
 import org.intellij.erlang.parser.macro.ErlangMacroExpander;
 import org.intellij.erlang.psi.ErlangFile;
+import org.intellij.erlang.sdk.ErlangSdkRelease;
+import org.intellij.erlang.sdk.ErlangSdkType;
 import org.intellij.erlang.utils.ErlangLightPlatformCodeInsightFixtureTestCase;
 
 import java.util.ArrayList;
@@ -162,6 +169,33 @@ public class ErlangMacroLayerTableTest extends ErlangLightPlatformCodeInsightFix
     List<Object> r = waitForTask(ApplicationManager.getApplication().executeOnPooledThread(
       () -> List.<Object>of(ErlangMacroLayerTables.noReadAccess(), String.valueOf(ErlangMacroLayerTables.layerFile(f)))));
     assertEquals(List.of(true, "null"), r);
+  }
+
+  public void testHeaderTableAfterSdkReleaseChange() throws Exception {
+    ProjectRootManager rootManager = ProjectRootManager.getInstance(getProject());
+    Sdk prevSdk = rootManager.getProjectSdk();
+    Sdk sdk25 = ErlangSdkType.createMockSdk("testData/mockSdk-R25/", ErlangSdkRelease.V_25_0);
+    Sdk sdk27 = ErlangSdkType.createMockSdk("testData/mockSdk-R27/", ErlangSdkRelease.V_27_0);
+    WriteAction.run(() -> {
+      ProjectJdkTable.getInstance().addJdk(sdk25, getTestRootDisposable());
+      ProjectJdkTable.getInstance().addJdk(sdk27, getTestRootDisposable());
+    });
+    try {
+      WriteAction.run(() -> rootManager.setProjectSdk(sdk25));
+      myFixture.addFileToProject("sdk/h1.hrl", "-include(\"h2.hrl\").\n");
+      PsiFile h2 = myFixture.addFileToProject("sdk/h2.hrl", "-define(A, \"\\^1\").\n-define(B, \"x\").\n");
+      PsiFileImpl h2Impl = (PsiFileImpl)h2;
+      assertNotNull(h2Impl.getStub());
+      assertFalse(h2Impl.isContentsLoaded());
+
+      WriteAction.run(() -> rootManager.setProjectSdk(sdk27));
+      PsiFile f = myFixture.addFileToProject("sdk/a.erl", "-module(a).\n-include(\"h1.hrl\").\n-export([f/0]).\nf() -> ?B.\n");
+      ErlangMacroLayer.Table t = inBackground(() -> ErlangMacroLayer.table((ErlangFile)f));
+      assertNotNull(t);
+    }
+    finally {
+      WriteAction.run(() -> rootManager.setProjectSdk(prevSdk));
+    }
   }
 
   private void edit(PsiFile f, String text) {
