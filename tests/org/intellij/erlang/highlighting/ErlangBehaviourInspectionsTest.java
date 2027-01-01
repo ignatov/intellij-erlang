@@ -16,7 +16,13 @@
 
 package org.intellij.erlang.highlighting;
 
+import com.intellij.codeInsight.intention.IntentionAction;
+import com.intellij.openapi.command.WriteCommandAction;
+import com.intellij.openapi.editor.Document;
 import com.intellij.openapi.util.io.FileUtil;
+import com.intellij.psi.PsiDocumentManager;
+import com.intellij.psi.PsiFile;
+import com.intellij.util.containers.ContainerUtil;
 import org.intellij.erlang.inspection.ErlangDuplicateBehaviourInspection;
 import org.intellij.erlang.inspection.ErlangUndefinedBehaviourInspection;
 import org.intellij.erlang.inspection.ErlangUndefinedCallbackFunctionInspection;
@@ -64,6 +70,38 @@ public class ErlangBehaviourInspectionsTest extends ErlangLightPlatformCodeInsig
     myFixture.configureByFiles("testRemoveDuplicate.erl", "b1.erl", "b2.erl");
     launchIntention(ErlangDuplicateBehaviourInspection.FIX_MESSAGE);
     myFixture.checkResultByFile("testRemoveDuplicate-after.erl");
+  }
+
+  public void testCallbacksFixAfterBehaviourIsDeleted() {
+    PsiFile behaviourFile = myFixture.addFileToProject("b.erl", "-module(b).\n-callback init(term()) -> ok.\n");
+    myFixture.configureByText("m.erl", "-module(m).\n-behaviour(<caret>b).\n");
+    IntentionAction action = ContainerUtil.getFirstItem(
+      myFixture.filterAvailableIntentions(ErlangUndefinedCallbackFunctionInspection.FIX_MESSAGE));
+    assertNotNull(action);
+
+    WriteCommandAction.runWriteCommandAction(getProject(), behaviourFile::delete);
+
+    myFixture.launchAction(action);
+    myFixture.checkResult("-module(m).\n-behaviour(b).\n");
+  }
+
+  public void testCallbacksFixAfterCallbackIsRemoved() {
+    PsiFile behaviourFile = myFixture.addFileToProject("b.erl", "-module(b).\n-callback init(term()) -> ok.\n");
+    myFixture.configureByText("m.erl", "-module(m).\n-behaviour(<caret>b).\n");
+    IntentionAction action = ContainerUtil.getFirstItem(
+      myFixture.filterAvailableIntentions(ErlangUndefinedCallbackFunctionInspection.FIX_MESSAGE));
+    assertNotNull(action);
+
+    WriteCommandAction.runWriteCommandAction(getProject(), () -> {
+      PsiDocumentManager documentManager = PsiDocumentManager.getInstance(getProject());
+      Document document = documentManager.getDocument(behaviourFile);
+      assertNotNull(document);
+      document.setText("-module(b).\n");
+      documentManager.commitDocument(document);
+    });
+
+    myFixture.launchAction(action);
+    myFixture.checkResult("-module(m).\n-behaviour(b).\n");
   }
 
 
