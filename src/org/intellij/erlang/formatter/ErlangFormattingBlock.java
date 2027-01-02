@@ -79,7 +79,7 @@ public class ErlangFormattingBlock extends AbstractBlock {
     ERL_OP_PLUS, ERL_OP_MINUS, ERL_OP_PLUS_PLUS, ERL_OP_MINUS_MINUS, ERL_OP_AR_MUL, ERL_OP_AR_DIV,
     ERL_OP_EQ_EQ, ERL_OP_DIV_EQ, ERL_OP_EQ_COL_EQ, ERL_OP_EQ_DIV_EQ, ERL_OP_LT, ERL_OP_EQ_LT, ERL_OP_GT, ERL_OP_GT_EQ,
     ERL_OR_OR, ERL_OP_OR, ERL_OP_EQ, ERL_OP_LT_MINUS, ERL_OP_LT_COLON_MINUS, ERL_OP_LT_COLON_EQ, ERL_OP_EXL,
-    ERL_ASSOC, ERL_MATCH
+    ERL_ASSOC, ERL_MATCH, ERL_DOT, ERL_DOT_DOT
   );
 
   private final Indent myIndent;
@@ -484,9 +484,10 @@ public class ErlangFormattingBlock extends AbstractBlock {
   }
 
   private static boolean operatorWouldMerge(@NotNull ASTNode node1, @NotNull ASTNode node2) {
-    ASTNode last = TreeUtil.findLastLeaf(node1);
-    ASTNode first = TreeUtil.findFirstLeaf(node2);
+    ASTNode last = findEdgeLeaf(node1, true);
+    ASTNode first = findEdgeLeaf(node2, false);
     if (last == null || first == null) return false;
+    if (COMMENTS.contains(last.getElementType())) return false;
     if (!SPACED_OPERATORS.contains(last.getElementType()) && !SPACED_OPERATORS.contains(first.getElementType())) return false;
     String lastText = last.getText();
     String firstText = first.getText();
@@ -494,6 +495,20 @@ public class ErlangFormattingBlock extends AbstractBlock {
     ErlangLexer lexer = new ErlangLexer(null);
     lexer.start(lastText + firstText);
     return lexer.getTokenEnd() != lastText.length();
+  }
+
+  @Nullable
+  private static ASTNode findEdgeLeaf(@NotNull ASTNode node, boolean last) {
+    ASTNode child = last ? node.getLastChildNode() : node.getFirstChildNode();
+    if (child == null) {
+      return node.getTextLength() == 0 || node.getElementType() == TokenType.WHITE_SPACE ? null : node;
+    }
+    while (child != null) {
+      ASTNode leaf = findEdgeLeaf(child, last);
+      if (leaf != null) return leaf;
+      child = last ? child.getTreePrev() : child.getTreeNext();
+    }
+    return null;
   }
 
   @NotNull
