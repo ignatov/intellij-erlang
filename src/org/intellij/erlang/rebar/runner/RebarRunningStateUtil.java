@@ -115,6 +115,10 @@ public class RebarRunningStateUtil {
 
   @NotNull
   public static String getWorkingDirectory(@NotNull RebarRunConfigurationBase configuration) {
+    String workingDirectory = configuration.getWorkingDirectory();
+    if (StringUtil.isNotEmpty(workingDirectory)) {
+      return workingDirectory;
+    }
     Module module = configuration.getConfigurationModule().getModule();
     if (module != null) {
       VirtualFile[] contentRoots = ModuleRootManager.getInstance(module).getContentRoots();

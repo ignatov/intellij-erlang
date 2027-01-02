@@ -19,7 +19,11 @@ package org.intellij.erlang.rebar.runner;
 import com.intellij.execution.actions.ConfigurationContext;
 import com.intellij.execution.actions.LazyRunConfigurationProducer;
 import com.intellij.execution.configurations.ConfigurationFactory;
+import com.intellij.openapi.module.Module;
+import com.intellij.openapi.roots.ModuleRootManager;
 import com.intellij.openapi.util.Ref;
+import com.intellij.openapi.util.io.FileUtil;
+import com.intellij.openapi.util.text.StringUtil;
 import com.intellij.openapi.vfs.VirtualFile;
 import com.intellij.psi.PsiElement;
 import org.intellij.erlang.eunit.ErlangTestRunConfigProducersUtil;
@@ -27,6 +31,7 @@ import org.intellij.erlang.eunit.ErlangUnitTestElementUtil;
 import org.intellij.erlang.psi.ErlangFile;
 import org.intellij.erlang.psi.ErlangFunction;
 import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
 
 import java.util.Collection;
 
@@ -42,8 +47,11 @@ public class RebarEunitConfigurationProducer extends LazyRunConfigurationProduce
                                                   @NotNull ConfigurationContext context,
                                                   Ref<PsiElement> sourceElement) {
     PsiElement psiElement = sourceElement.get();
-    if (psiElement == null || !psiElement.isValid() ||
-      !ErlangTestRunConfigProducersUtil.shouldProduceRebarTestRunConfiguration(context.getProject(), context.getModule())) {
+    if (psiElement == null || !psiElement.isValid()) {
+      return false;
+    }
+    VirtualFile rebarDir = ErlangTestRunConfigProducersUtil.findRebarConfigDirectory(context, psiElement);
+    if (rebarDir == null) {
       return false;
     }
 
@@ -53,7 +61,9 @@ public class RebarEunitConfigurationProducer extends LazyRunConfigurationProduce
 
     if (command.isEmpty()) return false;
 
-    configuration.setModule(context.getModule());
+    Module module = context.getModule();
+    configuration.setModule(module);
+    configuration.setWorkingDirectory(isDefaultModuleWorkingDirectory(module, rebarDir) ? "" : rebarDir.getPath());
     configuration.setCommand(command);
     configuration.setSkipDependencies(true);
     configuration.setName(createConfigurationName(functions, suites));
@@ -67,6 +77,10 @@ public class RebarEunitConfigurationProducer extends LazyRunConfigurationProduce
     if (psiElement == null || !psiElement.isValid()) {
       return false;
     }
+    VirtualFile rebarDir = ErlangTestRunConfigProducersUtil.findRebarConfigDirectory(context, psiElement);
+    if (rebarDir == null) {
+      return false;
+    }
 
     Collection<ErlangFunction> functions = ErlangUnitTestElementUtil.findFunctionTestElements(psiElement);
     Collection<ErlangFile> suites = ErlangUnitTestElementUtil.findFileTestElements(context.getProject(), context.getDataContext());
@@ -75,7 +89,31 @@ public class RebarEunitConfigurationProducer extends LazyRunConfigurationProduce
     String rebar2Command = RebarEunitConfigurationUtil.createDefaultRebarCommand(suites, functions, true, false);
 
     return (configuration.getCommand().equals(command) || configuration.getCommand().equals(rebar2Command)) &&
-           configuration.isSkipDependencies();
+           configuration.isSkipDependencies() &&
+           matchesWorkingDirectory(configuration, context.getModule(), rebarDir);
+  }
+
+  private static boolean matchesWorkingDirectory(@NotNull RebarEunitRunConfiguration configuration,
+                                                 @Nullable Module contextModule,
+                                                 @NotNull VirtualFile rebarDir) {
+    String configuredDir = configuration.getWorkingDirectory();
+    if (StringUtil.isNotEmpty(configuredDir)) {
+      return FileUtil.pathsEqual(configuredDir, rebarDir.getPath());
+    }
+    if (configuration.getConfigurationModule().getModule() != null) {
+      return FileUtil.pathsEqual(RebarRunningStateUtil.getWorkingDirectory(configuration), rebarDir.getPath());
+    }
+    String projectBasePath = configuration.getProject().getBasePath();
+    if (StringUtil.isNotEmpty(projectBasePath) && FileUtil.pathsEqual(projectBasePath, rebarDir.getPath())) {
+      return true;
+    }
+    return isDefaultModuleWorkingDirectory(contextModule, rebarDir);
+  }
+
+  private static boolean isDefaultModuleWorkingDirectory(@Nullable Module module, @NotNull VirtualFile rebarDir) {
+    if (module == null) return false;
+    VirtualFile[] contentRoots = ModuleRootManager.getInstance(module).getContentRoots();
+    return contentRoots.length >= 1 && FileUtil.pathsEqual(contentRoots[0].getPath(), rebarDir.getPath());
   }
 
   private static String createConfigurationName(Collection<ErlangFunction> functions, Collection<ErlangFile> suites) {

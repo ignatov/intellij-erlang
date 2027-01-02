@@ -41,7 +41,7 @@ public class ErlangUnitRunConfigurationProducer extends ErlangDebuggableRunConfi
   protected boolean setupConfigurationFromContextImpl(@NotNull ErlangUnitRunConfiguration configuration,
                                                       @NotNull ConfigurationContext context,
                                                       @NotNull PsiElement psiElement) {
-    if (!ErlangTestRunConfigProducersUtil.shouldProduceEunitTestRunConfiguration(context.getProject(), context.getModule())) {
+    if (!ErlangTestRunConfigProducersUtil.shouldProduceEunitTestRunConfiguration(context, psiElement)) {
       return false;
     }
 

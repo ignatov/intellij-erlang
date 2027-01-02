@@ -217,6 +217,7 @@ public class RebarEunitRerunFailedTestsAction extends AbstractRerunFailedTestsAc
     configuration.setName("");
     configuration.setSkipDependencies(true);
     configuration.setEnvData(original.getEnvData());
+    configuration.setWorkingDirectory(original.getWorkingDirectory());
     ErlangModuleBasedConfiguration configurationModule = original.getConfigurationModule();
     configuration.setModule(configurationModule != null ? configurationModule.getModule() : null);
     return configuration;
