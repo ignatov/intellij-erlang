@@ -518,4 +518,13 @@ public class ErlangMacroLayerExpansionErrorTest extends ErlangLightPlatformCodeI
     myFixture.enableInspections(new org.intellij.erlang.inspection.ErlangUnresolvedMacrosInspection());
     doTest("-module(main).\n-export([a/0]).\n-define(F, fun(X) -> X end).\na() -> ?F(1).\n");
   }
+
+  /** With both M and M/1 in scope, ?M(a, b, c) and ?M() are argument mismatches while ?M and ?M(a) stay valid. */
+  public void testArgumentMismatchWhenParameterlessAndOtherArityCoexist() {
+    myFixture.enableInspections(new org.intellij.erlang.inspection.ErlangUnresolvedMacrosInspection());
+    doTest("-module(main).\n-export([a/0]).\n-define(M, none).\n-define(M(A), A).\n" +
+           "a() -> {?M, ?M(1), " +
+           "<error descr=\"Argument mismatch for macro '?M': no definition takes 0 arguments\">?M</error>(), " +
+           "<error descr=\"Argument mismatch for macro '?M': no definition takes 3 arguments\">?M</error>(1, 2, 3)}.\n");
+  }
 }
