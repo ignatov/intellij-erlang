@@ -42,6 +42,8 @@ defaults:
 
 jobs:
   sessions:
+    # A fork has neither the secrets nor the environments, and its schedule and pushes still start the workflow.
+    if: github.repository == 'ignatov/intellij-erlang'
     runs-on: ubuntu-24.04
     # The archiver stops reading after its budget of 20 minutes; the rest is the fetch and the pushes.
     # Keep it equal to SESSION_ARCHIVE_JOB_MINUTES of the step "Archive".

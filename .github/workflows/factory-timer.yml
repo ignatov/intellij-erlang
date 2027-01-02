@@ -35,6 +35,8 @@ concurrency:
 
 jobs:
   wait:
+    # A fork has neither the secrets nor the environments, and its schedule and pushes still start the workflow.
+    if: github.repository == 'ignatov/intellij-erlang'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     environment:
