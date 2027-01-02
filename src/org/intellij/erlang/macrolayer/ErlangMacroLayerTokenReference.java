@@ -28,7 +28,6 @@ import org.intellij.erlang.parser.ErlangLexer;
 import org.intellij.erlang.parser.macro.ErlangMacroExpander;
 import org.intellij.erlang.parser.macro.ErlangMacroExpander.Form;
 import org.intellij.erlang.psi.*;
-import org.intellij.erlang.psi.impl.ErlangElementFactory;
 import org.intellij.erlang.psi.impl.ErlangMacroResolve;
 import org.intellij.erlang.psi.impl.ErlangPsiImplUtil;
 import org.jetbrains.annotations.NotNull;
@@ -347,7 +346,7 @@ public final class ErlangMacroLayerTokenReference extends PsiPolyVariantReferenc
   @Override
   public PsiElement handleElementRename(@NotNull String newElementName) throws IncorrectOperationException {
     if (myElement instanceof ErlangAtom atom) return ErlangPsiImplUtil.setName(atom, newElementName);
-    PsiElement replacement = tokenOf(newElementName);
+    PsiElement replacement = ErlangMacroResolve.nameToken(myLeaf.getProject(), newElementName);
     if (replacement != null && replacement.getNode().getElementType() == myLeaf.getNode().getElementType()) {
       // only the token changes: the formatter would re-indent a bare token of a top-level error or dummy block
       PostprocessReformattingAspect.getInstance(myLeaf.getProject()).disablePostprocessFormattingInside(() -> {
@@ -362,18 +361,6 @@ public final class ErlangMacroLayerTokenReference extends PsiPolyVariantReferenc
       return myElement;
     }
     throw new IncorrectOperationException("Cannot rename " + myLeaf.getText() + " to " + newElementName + " here");
-  }
-
-  private @Nullable PsiElement tokenOf(@NotNull String name) {
-    try {
-      PsiElement e = ErlangElementFactory.createMacrosFromText(myLeaf.getProject(), name);
-      if (!(e instanceof ErlangMacrosName m)) return null;
-      if (m.getVar() != null) return m.getVar();
-      if (m.getAtom() != null && m.getAtom().getFirstChild() == m.getAtom().getLastChild()) return m.getAtom().getFirstChild();
-    }
-    catch (Exception ignore) {
-    }
-    return null;
   }
 
   @Override

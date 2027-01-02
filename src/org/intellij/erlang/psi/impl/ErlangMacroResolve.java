@@ -1139,10 +1139,11 @@ public final class ErlangMacroResolve {
   }
 
   /** A single name token (a variable or an unquoted atom) with the given text, or null when it would need quotes. */
-  static @Nullable PsiElement nameToken(@NotNull Project project, @NotNull String name) {
+  public static @Nullable PsiElement nameToken(@NotNull Project project, @NotNull String name) {
+    if (name.startsWith("'")) return null;
     try {
       PsiElement e = ErlangElementFactory.createMacrosFromText(project, name);
-      if (!(e instanceof ErlangMacrosName m)) return null;
+      if (!(e instanceof ErlangMacrosName m) || !m.getText().equals(name)) return null;
       if (m.getVar() != null) return m.getVar();
       if (m.getAtom() != null && m.getAtom().getFirstChild() == m.getAtom().getLastChild()) return m.getAtom().getFirstChild();
     }

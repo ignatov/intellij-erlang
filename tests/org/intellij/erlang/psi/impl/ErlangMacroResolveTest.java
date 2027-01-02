@@ -215,14 +215,34 @@ public class ErlangMacroResolveTest extends ErlangLightPlatformCodeInsightFixtur
     assertNotNull(var);
     assertEquals(ErlangTypes.ERL_VAR, var.getNode().getElementType());
     assertEquals("Foo", var.getText());
+    PsiElement underscoreVar = ErlangMacroResolve.nameToken(getProject(), "_X");
+    assertNotNull(underscoreVar);
+    assertEquals(ErlangTypes.ERL_VAR, underscoreVar.getNode().getElementType());
+    assertEquals("_X", underscoreVar.getText());
     PsiElement atom = ErlangMacroResolve.nameToken(getProject(), "foo");
     assertNotNull(atom);
     assertEquals(ErlangTypes.ERL_ATOM_NAME, atom.getNode().getElementType());
     assertEquals("foo", atom.getText());
+    PsiElement atAtom = ErlangMacroResolve.nameToken(getProject(), "a@b");
+    assertNotNull(atAtom);
+    assertEquals(ErlangTypes.ERL_ATOM_NAME, atAtom.getNode().getElementType());
+    assertEquals("a@b", atAtom.getText());
     // names that need quotes
     assertNull(ErlangMacroResolve.nameToken(getProject(), "1"));
     assertNull(ErlangMacroResolve.nameToken(getProject(), ""));
     assertNull(ErlangMacroResolve.nameToken(getProject(), "-"));
+    assertNull(ErlangMacroResolve.nameToken(getProject(), " a"));
+    assertNull(ErlangMacroResolve.nameToken(getProject(), "a "));
+    assertNull(ErlangMacroResolve.nameToken(getProject(), "a+b"));
+    assertNull(ErlangMacroResolve.nameToken(getProject(), "a, b"));
+    assertNull(ErlangMacroResolve.nameToken(getProject(), "Foo+1"));
+    assertNull(ErlangMacroResolve.nameToken(getProject(), "'a'"));
+    assertNull(ErlangMacroResolve.nameToken(getProject(), "''"));
+  }
+
+  public void testNameTokenRejectsNameWithTrailingTokens() {
+    assertNull(ErlangMacroResolve.nameToken(getProject(), "a b"));
+    assertNull(ErlangMacroResolve.nameToken(getProject(), "Foo bar"));
   }
 
   /** A bare use foo?'p q' is renamed with its quotes: erlc compiles both texts. */
