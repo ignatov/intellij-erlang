@@ -29,6 +29,8 @@ import org.jetbrains.annotations.Nullable;
 
 import javax.swing.*;
 import java.io.File;
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -52,18 +54,26 @@ final class SelectImportedOtpAppsStep extends SelectImportedProjectsStep<Importe
 
   @Override
   public boolean validate() throws ConfigurationException {
-    return super.validate() && myDuplicateModuleNames.isEmpty();
+    if (!super.validate()) {
+      return false;
+    }
+    if (!myDuplicateModuleNames.isEmpty()) {
+      List<String> sortedNames = new ArrayList<>(myDuplicateModuleNames);
+      Collections.sort(sortedNames);
+      String names = StringUtil.join(sortedNames, ", ");
+      String message = sortedNames.size() == 1
+        ? "Duplicate OTP application selected: " + names + ". Deselect duplicate entries to continue."
+        : "Duplicate OTP applications selected: " + names + ". Deselect duplicate entries to continue.";
+      throw new ConfigurationException(message, "Duplicate OTP Applications");
+    }
+    return true;
   }
 
   public void autoResolveConflicts() {
-    // NOTE: It is assumed that elements are sorted by names, therefore conflicting names a grouped together.
-    String previousAppName = null;
+    Set<String> seenAppNames = new HashSet<>();
     for (ImportedOtpApp selectedOtpApp : fileChooser.getMarkedElements()) {
-      if (selectedOtpApp.getName().equals(previousAppName)) {
+      if (!seenAppNames.add(selectedOtpApp.getName())) {
         fileChooser.setElementMarked(selectedOtpApp, false);
-      }
-      else {
-        previousAppName = selectedOtpApp.getName();
       }
     }
   }
