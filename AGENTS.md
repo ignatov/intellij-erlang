@@ -30,6 +30,7 @@ The first build downloads IntelliJ IDEA 2026.2 (several GB) from JetBrains hosts
 | Check that `gen/` is up to date (CI runs it) | `./gradlew verifyGeneratedSources` |
 | Coverage report of the tests (`build/reports/jacoco/coverageReport/`) | `./gradlew --no-daemon clean test -Pcoverage`; add `testCompilation` with its `-D` options to measure the build and JPS classes too |
 | Changed lines of `src/` that the test classes of a branch execute (runs only the test classes it adds or changes) | `scripts/coverage/pr-coverage.sh` |
+| What a change that only simplifies `src/`, or only removes tests, does to the coverage of `src/` (CI job `coverage-delta`) | `test -Pcoverage` on the base and on the change, then `python3 scripts/coverage/delta.py compare ...` (the arguments are in its header) |
 | Build, test and verify against another IDE | `./gradlew test buildPlugin verifyPlugin -PplatformVersion=263.7307.44` (or `2026.3.1`, `263-EAP-SNAPSHOT`) |
 | Parse every `.erl`/`.hrl` under a directory (corpus check) | `CORPUS_DIR=/usr/local/lib/erlang CORPUS_REPORT=/tmp/corpus.json ./gradlew test --tests 'org.intellij.erlang.parser.ErlangCorpusParsingTest' --rerun` |
 | Unit tests of the compatibility check scripts | `python3 -m unittest discover -s scripts/compat -p 'test_*.py' -v` |
@@ -120,6 +121,27 @@ You may change `grammars/erlang.bnf` and `Erlang.flex` to fix a parser or lexer 
 - Keep the diff small and about the task only. No drive-by refactors, reformatting, import reshuffles, renames, dependency or tool bumps, and no documentation churn.
 - Add no author or date comments to classes (CONTRIBUTING.md).
 
+## Simplification and test-removal tasks
+Two kinds of task have no bug to fix. Each keeps one half of the repository unchanged, and that half tells whether the other half still does the same. The order of work of a bug fix does not apply to them, and there is no change note. In the pull request description, the lists below replace items 1 to 3 of Pull requests (the symptom, the root cause, the test that failed without the fix); items 4 to 6 stay.
+
+A simplification task names one file of `src/`.
+- Change that file, and other files of `src/` only where a call of changed code must follow. Change nothing in `tests/`, `testData/`, `gen/` or `resources/`: the tests must pass as they are. If a test would have to change, it is not a simplification; leave that case out and say so.
+- Remove what is not needed: private methods, parameters and fields that nothing uses, branches that cannot be reached, the same code twice in the file, wrappers and intermediate state that add nothing.
+- Keep the behaviour: results, messages, the PSI, the bytes of the stubs, the order of side effects, read and write actions, `checkCanceled`, the signatures of public methods and the names of registered classes.
+- The change removes more lines than it adds and is a small pull request. Add no file.
+- Describe each simplification: what was removed and why the behaviour is the same. For code that stays in another form, name the existing test that executes the changed lines; a change that no test executes is left out and listed. For code that is only deleted and that no test executed, the tests show nothing: say why nothing can reach it (no reference in `src/`, in `resources/META-INF/*.xml`, by reflection or by name). The maintainer merges such a deletion.
+- If nothing is worth changing, open no pull request and end with the line `Nothing to simplify: <why>`.
+
+A test-removal task names one test area: a directory of `tests/` with its `testData/`.
+- Only delete: whole files under `tests/` and `testData/`, or whole test methods with what only they use (helpers, imports) from a test class. Add no line and rename nothing. Never delete a line of a test that stays, and never a line of a `testData/` file that stays.
+- A test may go when it is dead (test data that no test reads, an exact copy of another test, a test disabled long ago), when another test covers it (name that test, the witness: it fails for the same defect), or when it checks nothing about behaviour (a constant, a default, an accessor, a restatement of the code, no assertion that can fail).
+- The tests that stay must execute every line and take every branch of `src/` that the tests executed before. A test that is the only one to execute a line stays; list it.
+- Never remove: a test added by a commit with `Fixes #N`, a test that names an issue, the parser tests of syntax gated on `ErlangSdkRelease`, `ErlangCorpusParsingTest`, the robustness sweep and the release smoke.
+- The description has one table row per removed test: the test, dead / covered / no behaviour, the reason, the witness.
+- If nothing should go, open no pull request and end with the line `Nothing to remove: <why>`.
+
+The CI job `coverage-delta` runs for a pull request of either shape (only `src/`; only deletions under `tests/` and `testData/`). It names lines of `src/` that the tests no longer execute, changed lines that no test executes, deleted lines that no test executed, tests that no longer run, and test classes that lose lines while all their tests still run. It runs `test` only, so it sees neither the compilation tests nor the code that only they execute. Some lines are executed only in some runs, so read a loss it names before you act on it.
+
 ## Stop and ask the maintainer
 Change these only when the task explicitly asks for it, and name them at the top of the PR description:
 - anything under `.github/`, including workflows;
@@ -129,7 +151,7 @@ Change these only when the task explicitly asks for it, and name them at the top
 - stub element types, stub or index versions and the indexers, except the stub version bump (an `ErlangStubChanges` entry) that a parser fix requires;
 - the plugin descriptors `plugin.xml`, `ErlangPlugin.xml` and `java-deps.xml`. Registering a new extension in `ErlangPlugin.xml` is fine when the task asks for that feature; say so in the PR;
 - `jps-plugin/` and the committed `.beam` files;
-- deleting tests, disabling them (`@Ignore`, a `_test` rename, a new `Assume`), or weakening assertions;
+- deleting tests, disabling them (`@Ignore`, a `_test` rename, a new `Assume`), or weakening assertions. A test-removal task (see Simplification and test-removal tasks) deletes the tests it justifies; the maintainer merges it;
 - changing existing golden test data (`*.txt`, `*-after.erl`, markup) so that a test passes. Explain every changed expectation.
 
 ## Pull requests
