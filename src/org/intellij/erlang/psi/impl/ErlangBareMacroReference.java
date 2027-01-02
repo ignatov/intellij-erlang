@@ -181,8 +181,10 @@ public final class ErlangBareMacroReference extends PsiReferenceBase<PsiElement>
     if (!(element instanceof ErlangMacrosDefinition d) || !myName.getText().equals(d.getName())) return false;
     if (!(myElement.getContainingFile() instanceof ErlangFile file)) return true;
     // A definition that epp may choose for this use's arity (any conditional branch)
-    List<ErlangMacrosDefinition> m = ErlangMacroResolve.matching(file, myName.getText(), ErlangMacroResolve.arityAfter(myName), myName);
+    int arity = ErlangMacroResolve.arityAfter(myName);
+    List<ErlangMacrosDefinition> m = ErlangMacroResolve.matching(file, myName.getText(), arity, myName);
     if (!m.isEmpty()) return m.contains(d);
+    if (ErlangMacroResolve.isPredefinedFeatureUse(file, myName.getText(), arity, myName)) return false;
     // a header may use a macro that only its includers define: then any definition of the name may be meant
     return ErlangMacroResolve.isVisibleOrUnknown(file, d);
   }

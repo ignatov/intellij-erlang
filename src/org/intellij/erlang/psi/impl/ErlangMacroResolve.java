@@ -57,12 +57,25 @@ public final class ErlangMacroResolve {
     return resolve(file, name, arity, null);
   }
 
-  /** The first of {@link #resolveAll} at the use, else the first definition the file sees. */
+  /**
+   * The first of {@link #resolveAll} at the use, else the first definition the file sees (unless epp serves the use with
+   * a predefined feature macro).
+   */
   public static @Nullable ErlangMacrosDefinition resolve(@NotNull ErlangFile file, @NotNull String name, int arity, @Nullable PsiElement use) {
     List<ErlangMacrosDefinition> all = resolveAll(file, name, arity, use);
     if (!all.isEmpty()) return all.get(0);
+    if (isPredefinedFeatureUse(file, name, arity, use)) return null;
     List<ErlangMacrosDefinition> candidates = candidatesAt(file, name, use);
     return candidates.isEmpty() ? null : candidates.get(0);
+  }
+
+  /**
+   * Whether epp serves a use with its predefined {@code FEATURE_ENABLED(F)} or {@code FEATURE_AVAILABLE(F)}
+   * (OTP 25 and newer, or an unknown release): one argument, and no certain {@code -undef} of the name before the use.
+   */
+  public static boolean isPredefinedFeatureUse(@NotNull ErlangFile file, @NotNull String name, int arity, @Nullable PsiElement use) {
+    return arity == 1 && ("FEATURE_ENABLED".equals(name) || "FEATURE_AVAILABLE".equals(name)) &&
+           hasFeatureMacros(file) && (use == null || undefBefore(file, name, use) != UNDEF_SURE);
   }
 
   /**
@@ -82,6 +95,11 @@ public final class ErlangMacroResolve {
     List<ErlangMacrosDefinition> same = new ArrayList<>();
     for (ErlangMacrosDefinition d : candidates) if (arity(d) == arity) same.add(d);
     if (!same.isEmpty()) return same;
+    if (isPredefinedFeatureUse(file, name, arity, use) &&
+        file.getFileType() != ErlangFileType.HEADER &&
+        (use == null || undefBefore(file, name, use) == UNDEF_NONE)) {
+      return Collections.emptyList();
+    }
     List<ErlangMacrosDefinition> none = new ArrayList<>();
     for (ErlangMacrosDefinition d : candidates) if (arity(d) == NO_ARGUMENTS) none.add(d);
     return none;
