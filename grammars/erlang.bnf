@@ -355,7 +355,7 @@ function_clause ::= plain_function_clause | maybe_macro_function_clause
 private plain_function_clause ::= &(!'?') function_clause_head clause_guard? clause_body {pin=2}
 private maybe_macro_function_clause ::= function_clause_head clause_guard? clause_body
 private function_clause_head ::= q_atom argument_definition_list
-argument_definition_list ::= '(' argument_definition? (',' argument_definition)* ')'
+argument_definition_list ::= '(' [argument_definition (',' argument_definition)*] ')'
 
 clause_guard ::= when <<guarded guard>> {pin=1}
 clause_body ::= '->' exprs {pin=1}
