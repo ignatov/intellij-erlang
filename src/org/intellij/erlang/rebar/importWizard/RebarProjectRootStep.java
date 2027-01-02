@@ -46,7 +46,7 @@ import com.intellij.util.EnvironmentUtil;
 import com.intellij.util.ObjectUtils;
 import com.intellij.util.concurrency.annotations.RequiresBackgroundThread;
 import org.intellij.erlang.jps.model.JpsErlangSdkType;
-import org.intellij.erlang.jps.rebar.RebarBuilder;
+import org.intellij.erlang.jps.rebar.RebarScriptUtil;
 import org.intellij.erlang.rebar.runner.RebarRunningStateUtil;
 import org.intellij.erlang.rebar.settings.RebarConfigurationForm;
 import org.intellij.erlang.sdk.ErlangSdkType;
@@ -189,7 +189,7 @@ public class RebarProjectRootStep extends ProjectImportWizardStep {
                                                             @Nullable String sdkPath) {
     GeneralCommandLine commandLine = new GeneralCommandLine();
     commandLine.withWorkDirectory(workDirectory);
-    if (RebarBuilder.isEscript(rebarPath)) {
+    if (RebarScriptUtil.isEscript(rebarPath)) {
       commandLine.setExePath(sdkPath != null
                              ? JpsErlangSdkType.getScriptInterpreterExecutable(sdkPath).getAbsolutePath()
                              : RebarRunningStateUtil.findEscriptExecutable());
@@ -199,7 +199,7 @@ public class RebarProjectRootStep extends ProjectImportWizardStep {
       commandLine.setExePath(rebarPath);
       if (sdkPath != null) {
         String path = ObjectUtils.coalesce(commandLine.getEffectiveEnvironment().get("PATH"), EnvironmentUtil.getValue("PATH"));
-        commandLine.withEnvironment("PATH", RebarBuilder.getPathWithSdkFirst(sdkPath, path));
+        commandLine.withEnvironment("PATH", RebarScriptUtil.getPathWithSdkFirst(sdkPath, path));
       }
     }
     commandLine.addParameter("get-deps");
