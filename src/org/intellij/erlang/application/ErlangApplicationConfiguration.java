@@ -28,7 +28,10 @@ import com.intellij.openapi.util.text.StringUtil;
 import com.intellij.psi.PsiFile;
 import com.intellij.psi.search.GlobalSearchScope;
 import com.intellij.util.containers.ContainerUtil;
+import com.intellij.util.execution.ParametersListUtil;
 import org.intellij.erlang.application.ui.ErlangRunConfigurationEditorForm;
+import org.intellij.erlang.bif.ErlangBifTable;
+import org.intellij.erlang.console.ErlangConsoleUtil;
 import org.intellij.erlang.psi.ErlangFile;
 import org.intellij.erlang.psi.ErlangFunction;
 import org.intellij.erlang.psi.ErlangModule;
@@ -37,6 +40,10 @@ import org.intellij.erlang.runconfig.ErlangRunConfigurationBase;
 import org.intellij.erlang.runconfig.ErlangRunningState;
 import org.intellij.erlang.utils.ErlangModulesUtil;
 import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
+
+import java.io.File;
+import java.util.List;
 
 public class ErlangApplicationConfiguration extends ErlangRunConfigurationBase<ErlangApplicationRunningState> {
   private String myParams = "";
@@ -117,17 +124,64 @@ public class ErlangApplicationConfiguration extends ErlangRunConfigurationBase<E
 
     ErlangModule erlangModule = ErlangModulesUtil.getErlangModule(getProject(), entryPoint.getModuleName(), GlobalSearchScope.moduleScope(module));
     if (erlangModule == null) {
+      erlangModule = ErlangModulesUtil.getErlangModule(getProject(), entryPoint.getModuleName(), GlobalSearchScope.moduleWithDependenciesAndLibrariesScope(module));
+    }
+    if (erlangModule == null) {
+      if (hasCompiledModuleInCodePath(module, entryPoint.getModuleName())) return;
       throw new RuntimeConfigurationError("Invalid module name '" + entryPoint.getModuleName() + "'");
     }
 
     PsiFile containingFile = erlangModule.getContainingFile();
     assert containingFile instanceof ErlangFile;
     int arity = entryPoint.getArgsList().size();
+    if (ErlangBifTable.MODULE_INFO.equals(entryPoint.getFunctionName()) && (arity == 0 || arity == 1)) return;
+
     ErlangFunction function = ContainerUtil.find(((ErlangFile) containingFile).getFunctions(), f ->
       f.getArity() == arity && entryPoint.getFunctionName().equals(ErlangApplicationRunConfigurationProducer.functionName(f)));
     if (function == null) {
       throw new RuntimeConfigurationError("Module '" + entryPoint.getModuleName() + "' doesn't contain function '"
         + entryPoint.getFunctionName() + "' with " + entryPoint.getArgsList().size() + " arguments");
     }
+    if (!function.isExported()) {
+      throw new RuntimeConfigurationError("Function '" + entryPoint.getFunctionName() + "/" + arity
+        + "' is not exported from module '" + entryPoint.getModuleName() + "'");
+    }
+  }
+
+  private boolean hasCompiledModuleInCodePath(@NotNull Module module, @NotNull String moduleName) {
+    if (moduleName.isEmpty() || moduleName.contains("/") || moduleName.contains("\\") || moduleName.equals(".") || moduleName.equals("..")) {
+      return false;
+    }
+    String beamFileName = moduleName + ".beam";
+    String baseDir = StringUtil.isEmpty(getWorkDirectory()) ? getProject().getBasePath() : getWorkDirectory();
+    if (hasBeamInFlags(ParametersListUtil.parse(StringUtil.notNullize(myErlFlags)), baseDir, beamFileName)) {
+      return true;
+    }
+    return hasBeamInFlags(ErlangConsoleUtil.getCodePath(module, myUseTestCodePath), null, beamFileName);
+  }
+
+  private static boolean hasBeamInFlags(@NotNull List<String> flags, @Nullable String baseDir, @NotNull String beamFileName) {
+    boolean expectDir = false;
+    for (String flag : flags) {
+      if ("-extra".equals(flag)) break;
+      if ("-pa".equals(flag) || "-pz".equals(flag)) {
+        expectDir = true;
+      }
+      else if (expectDir) {
+        if (flag.startsWith("-") || flag.startsWith("+")) {
+          expectDir = false;
+        }
+        else {
+          File dir = new File(flag);
+          if (!dir.isAbsolute() && baseDir != null) {
+            dir = new File(baseDir, flag);
+          }
+          if (new File(dir, beamFileName).isFile()) {
+            return true;
+          }
+        }
+      }
+    }
+    return false;
   }
 }

@@ -31,6 +31,8 @@ import com.intellij.openapi.util.WriteExternalException;
 import com.intellij.openapi.util.text.StringUtil;
 import com.intellij.util.xmlb.XmlSerializer;
 import com.intellij.util.xmlb.annotations.Transient;
+import org.intellij.erlang.sdk.ErlangSdkType;
+import org.intellij.erlang.sdk.ErlangSystemUtil;
 import org.jdom.Element;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
@@ -100,7 +102,17 @@ public abstract class ErlangRunConfigurationBase<RunningState extends ErlangRunn
   @Override
   public void checkConfiguration() throws RuntimeConfigurationException {
     ErlangModuleBasedConfiguration configurationModule = getConfigurationModule();
-    configurationModule.checkForWarning();
+    if (ErlangSystemUtil.isSmallIde()) {
+      if (configurationModule.getModule() == null) {
+        configurationModule.checkForWarning();
+      }
+      if (StringUtil.isEmpty(ErlangSdkType.getSdkPath(getProject()))) {
+        throw new RuntimeConfigurationError("Erlang SDK path is not set in Settings | Erlang External Tools");
+      }
+    }
+    else {
+      configurationModule.checkForWarning();
+    }
     checkWorkDirectory();
   }
 
