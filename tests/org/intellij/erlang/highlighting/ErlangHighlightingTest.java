@@ -72,6 +72,8 @@ public class ErlangHighlightingTest extends ErlangHighlightingTestBase {
   public void testFunClausesArityMismatchWithMacroEdgeCases() { doTest(); } // issue 2383
   public void testFunClausesArityMismatchWithSplitTupleMacro() { doTest(); } // issue 2383
   public void testFunClausesArityMismatchWithTupleValuedMacro() { doTest(); } // issue 2383
+  public void testFunClausesArityMismatchWithConditionalRedefinition() { doTest(); } // issue 2383
+  public void testFunClausesArityMismatchWithClauseSeparatorMacro() { doTest(); } // issue 2383
 
   public void testFunClausesArityMismatchWithMacrosInDumbMode() { // issue 2383
     com.intellij.psi.PsiFile file = myFixture.configureByText("dumb_fun_macros.erl", """

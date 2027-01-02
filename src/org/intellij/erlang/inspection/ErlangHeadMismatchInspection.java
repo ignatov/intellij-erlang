@@ -202,7 +202,7 @@ public class ErlangHeadMismatchInspection extends ErlangInspectionBase implement
     }
     if (DumbService.isDumb(macros.getProject())) return null;
     if (!(macros.getContainingFile() instanceof ErlangFile file)) return null;
-    List<ErlangMacrosDefinition> definitions = ErlangMacroResolve.resolveAll(file, nameLeaf.getText(), callArity, nameElement);
+    List<ErlangMacrosDefinition> definitions = ErlangMacroResolve.matching(file, nameLeaf.getText(), callArity, nameElement);
     if (definitions.size() != 1) return null;
     ErlangMacrosDefinition definition = definitions.getFirst();
     if (ErlangMacroResolve.branchState(definition) != ErlangMacroResolve.ACTIVE) return null;
