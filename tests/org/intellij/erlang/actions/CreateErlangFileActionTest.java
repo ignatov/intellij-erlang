@@ -20,6 +20,8 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.intellij.ide.actions.CreateFileFromTemplateDialog;
 import com.intellij.ide.fileTemplates.FileTemplateManager;
+import com.intellij.ide.fileTemplates.FileTemplateUtil;
+import com.intellij.ide.fileTemplates.impl.CustomFileTemplate;
 import com.intellij.openapi.ui.InputValidatorEx;
 import com.intellij.psi.PsiDirectory;
 import com.intellij.psi.PsiErrorElement;
@@ -29,12 +31,15 @@ import org.intellij.erlang.ErlangFileType;
 import org.intellij.erlang.psi.ErlangFile;
 import org.intellij.erlang.statistics.ErlangUsageCollector;
 import org.intellij.erlang.statistics.ErlangUsageStatistics;
+import org.intellij.erlang.template.ErlangCreateFromTemplateHandler;
 import org.intellij.erlang.utils.ErlangLightPlatformCodeInsightFixtureTestCase;
 import org.jetbrains.annotations.NotNull;
 
 import java.lang.reflect.Proxy;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 public class CreateErlangFileActionTest extends ErlangLightPlatformCodeInsightFixtureTestCase {
   private static final List<String> TEMPLATES = List.of(
@@ -159,6 +164,87 @@ public class CreateErlangFileActionTest extends ErlangLightPlatformCodeInsightFi
     assertEquals("my_server.erl", file.getName());
     assertTrue(file.getText(), file.getText().contains("-record(my_server_state, {}).\n"));
     assertNull(file.getText(), PsiTreeUtil.findChildOfType(file, PsiErrorElement.class));
+  }
+
+  public void testCreateGenServerWithNameThatNeedsQuotes() {
+    PsiFile file = new CreateErlangFileAction().createFile("MyServer", "Erlang Gen Server", directory());
+    assertNotNull(file);
+    assertEquals("MyServer.erl", file.getName());
+    assertTrue(file.getText(), file.getText().contains("-module('MyServer').\n"));
+    assertTrue(file.getText(), file.getText().contains("-record('MyServer_state', {}).\n"));
+    assertFalse(file.getText(), file.getText().contains("'MyServer'_state"));
+    assertNull(file.getText(), PsiTreeUtil.findChildOfType(file, PsiErrorElement.class));
+  }
+
+  public void testCreateMinimalApplicationWithNameThatNeedsQuotes() {
+    PsiFile file = new CreateErlangFileAction().createFile("my-app", "Erlang Application Minimal", directory());
+    assertNotNull(file);
+    assertEquals("my-app.erl", file.getName());
+    assertTrue(file.getText(), file.getText().contains("-module('my-app').\n"));
+    assertTrue(file.getText(), file.getText().contains("'my-app_sup':start_link().\n"));
+    assertFalse(file.getText(), file.getText().contains("'my-app'_sup"));
+    assertNull(file.getText(), PsiTreeUtil.findChildOfType(file, PsiErrorElement.class));
+  }
+
+  public void testCreateAllStateTemplatesWithNameThatNeedsQuotes() {
+    List<String> stateTemplates = List.of(
+      "Erlang Gen Server", "Erlang Gen Server Minimal",
+      "Erlang Gen FSM", "Erlang Gen FSM Minimal",
+      "Erlang Gen Statem", "Erlang Gen Event");
+    List<String> names = List.of("MyServer", "my-server", "1st", "my server", "my$server", "MyEvent.erl");
+    for (int i = 0; i < stateTemplates.size(); i++) {
+      String template = stateTemplates.get(i);
+      String inputName = names.get(i);
+      String baseName = inputName.endsWith(".erl") ? inputName.substring(0, inputName.length() - 4) : inputName;
+      PsiFile file = new CreateErlangFileAction().createFile(inputName, template, directory());
+      assertNotNull(template + " / " + inputName, file);
+      assertEquals(baseName + ".erl", file.getName());
+      String text = file.getText();
+      assertTrue(template + ":\n" + text, text.contains("-module('" + baseName + "').\n"));
+      assertTrue(template + ":\n" + text, text.contains("-record('" + baseName + "_state', {}).\n"));
+      assertTrue(template + ":\n" + text, text.contains("#'" + baseName + "_state'{}"));
+      assertFalse(template + ":\n" + text, text.contains("'" + baseName + "'_state"));
+      assertNull(template + ":\n" + text, PsiTreeUtil.findChildOfType(file, PsiErrorElement.class));
+    }
+  }
+
+  public void testCreateMinimalApplicationWithExtensionAndNameThatNeedsQuotes() {
+    PsiFile file = new CreateErlangFileAction().createFile("my-app.erl", "Erlang Application Minimal", directory());
+    assertNotNull(file);
+    assertEquals("my-app.erl", file.getName());
+    assertTrue(file.getText(), file.getText().contains("-module('my-app').\n"));
+    assertTrue(file.getText(), file.getText().contains("'my-app_sup':start_link().\n"));
+    assertFalse(file.getText(), file.getText().contains("'my-app'_sup"));
+    assertNull(file.getText(), PsiTreeUtil.findChildOfType(file, PsiErrorElement.class));
+  }
+
+  public void testCustomTemplatePreservesOperatorAfterQuotedNameAtom() throws Exception {
+    CustomFileTemplate template = new CustomFileTemplate("custom_op", "erl");
+    template.setReformatCode(false);
+    template.setText("-module(${NAME_ATOM}).\nf(X) -> X =:= ${NAME_ATOM}andalso true.\n");
+    PsiFile file = (PsiFile) FileTemplateUtil.createFromTemplate(template, "MyServer", null, directory());
+    assertNotNull(file);
+    assertTrue(file.getText(), file.getText().contains("f(X) -> X =:= 'MyServer'andalso true.\n"));
+    assertNull(file.getText(), PsiTreeUtil.findChildOfType(file, PsiErrorElement.class));
+  }
+
+  public void testCustomTemplatePreservesStringLiteralContainingQuotedName() throws Exception {
+    CustomFileTemplate template = new CustomFileTemplate("custom_str", "erl");
+    template.setReformatCode(false);
+    template.setText("-module(${NAME_ATOM}).\nf() -> \"'MyServer'_state\".\n");
+    PsiFile file = (PsiFile) FileTemplateUtil.createFromTemplate(template, "MyServer", null, directory());
+    assertNotNull(file);
+    assertTrue(file.getText(), file.getText().contains("f() -> \"'MyServer'_state\".\n"));
+    assertNull(file.getText(), PsiTreeUtil.findChildOfType(file, PsiErrorElement.class));
+  }
+
+  public void testPreparePropertiesPopulatesSuffixedAtomsWhenMissing() {
+    Map<String, Object> props = new HashMap<>();
+    props.put("NAME", "My-App");
+    new ErlangCreateFromTemplateHandler().prepareProperties(props);
+    assertEquals("'My-App'", props.get("NAME_ATOM"));
+    assertEquals("'My-App_state'", props.get("NAME_STATE_ATOM"));
+    assertEquals("'My-App_sup'", props.get("NAME_SUP_ATOM"));
   }
 
   public void testCreateAppResourceKeepsExtensionOfAnotherKind() {

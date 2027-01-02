@@ -13,7 +13,7 @@
 
 -define(SERVER, ?MODULE). 
 
--record(${NAME_ATOM}_state, {}).
+-record(${NAME_STATE_ATOM}, {}).
 
 %%%===================================================================
 %%% API
@@ -32,40 +32,40 @@ start_link() ->
 %% @private
 %% @doc Initializes the server
 -spec(init(Args :: term()) ->
-    {ok, State :: #${NAME_ATOM}_state{}} | {ok, State :: #${NAME_ATOM}_state{}, timeout() | hibernate} |
+    {ok, State :: #${NAME_STATE_ATOM}{}} | {ok, State :: #${NAME_STATE_ATOM}{}, timeout() | hibernate} |
     {stop, Reason :: term()} | ignore).
 init([]) ->
-    {ok, #${NAME_ATOM}_state{}}.
+    {ok, #${NAME_STATE_ATOM}{}}.
 
 %% @private
 %% @doc Handling call messages
 -spec(handle_call(Request :: term(), From :: {pid(), Tag :: term()},
-        State :: #${NAME_ATOM}_state{}) ->
-    {reply, Reply :: term(), NewState :: #${NAME_ATOM}_state{}} |
-    {reply, Reply :: term(), NewState :: #${NAME_ATOM}_state{}, timeout() | hibernate} |
-    {noreply, NewState :: #${NAME_ATOM}_state{}} |
-    {noreply, NewState :: #${NAME_ATOM}_state{}, timeout() | hibernate} |
-    {stop, Reason :: term(), Reply :: term(), NewState :: #${NAME_ATOM}_state{}} |
-    {stop, Reason :: term(), NewState :: #${NAME_ATOM}_state{}}).
-handle_call(_Request, _From, State = #${NAME_ATOM}_state{}) ->
+        State :: #${NAME_STATE_ATOM}{}) ->
+    {reply, Reply :: term(), NewState :: #${NAME_STATE_ATOM}{}} |
+    {reply, Reply :: term(), NewState :: #${NAME_STATE_ATOM}{}, timeout() | hibernate} |
+    {noreply, NewState :: #${NAME_STATE_ATOM}{}} |
+    {noreply, NewState :: #${NAME_STATE_ATOM}{}, timeout() | hibernate} |
+    {stop, Reason :: term(), Reply :: term(), NewState :: #${NAME_STATE_ATOM}{}} |
+    {stop, Reason :: term(), NewState :: #${NAME_STATE_ATOM}{}}).
+handle_call(_Request, _From, State = #${NAME_STATE_ATOM}{}) ->
     {reply, ok, State}.
 
 %% @private
 %% @doc Handling cast messages
--spec(handle_cast(Request :: term(), State :: #${NAME_ATOM}_state{}) ->
-    {noreply, NewState :: #${NAME_ATOM}_state{}} |
-    {noreply, NewState :: #${NAME_ATOM}_state{}, timeout() | hibernate} |
-    {stop, Reason :: term(), NewState :: #${NAME_ATOM}_state{}}).
-handle_cast(_Request, State = #${NAME_ATOM}_state{}) ->
+-spec(handle_cast(Request :: term(), State :: #${NAME_STATE_ATOM}{}) ->
+    {noreply, NewState :: #${NAME_STATE_ATOM}{}} |
+    {noreply, NewState :: #${NAME_STATE_ATOM}{}, timeout() | hibernate} |
+    {stop, Reason :: term(), NewState :: #${NAME_STATE_ATOM}{}}).
+handle_cast(_Request, State = #${NAME_STATE_ATOM}{}) ->
     {noreply, State}.
 
 %% @private
 %% @doc Handling all non call/cast messages
--spec(handle_info(Info :: timeout() | term(), State :: #${NAME_ATOM}_state{}) ->
-    {noreply, NewState :: #${NAME_ATOM}_state{}} |
-    {noreply, NewState :: #${NAME_ATOM}_state{}, timeout() | hibernate} |
-    {stop, Reason :: term(), NewState :: #${NAME_ATOM}_state{}}).
-handle_info(_Info, State = #${NAME_ATOM}_state{}) ->
+-spec(handle_info(Info :: timeout() | term(), State :: #${NAME_STATE_ATOM}{}) ->
+    {noreply, NewState :: #${NAME_STATE_ATOM}{}} |
+    {noreply, NewState :: #${NAME_STATE_ATOM}{}, timeout() | hibernate} |
+    {stop, Reason :: term(), NewState :: #${NAME_STATE_ATOM}{}}).
+handle_info(_Info, State = #${NAME_STATE_ATOM}{}) ->
     {noreply, State}.
 
 %% @private
@@ -74,16 +74,16 @@ handle_info(_Info, State = #${NAME_ATOM}_state{}) ->
 %% necessary cleaning up. When it returns, the gen_server terminates
 %% with Reason. The return value is ignored.
 -spec(terminate(Reason :: (normal | shutdown | {shutdown, term()} | term()),
-        State :: #${NAME_ATOM}_state{}) -> term()).
-terminate(_Reason, _State = #${NAME_ATOM}_state{}) ->
+        State :: #${NAME_STATE_ATOM}{}) -> term()).
+terminate(_Reason, _State = #${NAME_STATE_ATOM}{}) ->
     ok.
 
 %% @private
 %% @doc Convert process state when code is changed
--spec(code_change(OldVsn :: term() | {down, term()}, State :: #${NAME_ATOM}_state{},
+-spec(code_change(OldVsn :: term() | {down, term()}, State :: #${NAME_STATE_ATOM}{},
         Extra :: term()) ->
-    {ok, NewState :: #${NAME_ATOM}_state{}} | {error, Reason :: term()}).
-code_change(_OldVsn, State = #${NAME_ATOM}_state{}, _Extra) ->
+    {ok, NewState :: #${NAME_STATE_ATOM}{}} | {error, Reason :: term()}).
+code_change(_OldVsn, State = #${NAME_STATE_ATOM}{}, _Extra) ->
     {ok, State}.
 
 %%%===================================================================

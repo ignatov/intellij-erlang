@@ -28,6 +28,8 @@ import java.util.Map;
 
 public class ErlangCreateFromTemplateHandler extends DefaultCreateFromTemplateHandler {
   private static final String NAME_ATOM = FileTemplate.ATTRIBUTE_NAME + "_ATOM";
+  private static final String NAME_STATE_ATOM = FileTemplate.ATTRIBUTE_NAME + "_STATE_ATOM";
+  private static final String NAME_SUP_ATOM = FileTemplate.ATTRIBUTE_NAME + "_SUP_ATOM";
 
   @Override
   public boolean handlesTemplate(FileTemplate template) {
@@ -49,13 +51,22 @@ public class ErlangCreateFromTemplateHandler extends DefaultCreateFromTemplateHa
       }
     }
     props.put(NAME_ATOM, toAtom(name));
+    props.put(NAME_STATE_ATOM, toAtom(name + "_state"));
+    props.put(NAME_SUP_ATOM, toAtom(name + "_sup"));
   }
 
   @Override
   public void prepareProperties(Map<String, Object> props) {
-    Object nameAtom = props.get(NAME_ATOM);
-    if (nameAtom == null || nameAtom.toString().isEmpty()) {
-      props.put(NAME_ATOM, toAtom(String.valueOf(props.get(FileTemplate.ATTRIBUTE_NAME))));
+    String name = String.valueOf(props.get(FileTemplate.ATTRIBUTE_NAME));
+    putAtomIfMissing(props, NAME_ATOM, name);
+    putAtomIfMissing(props, NAME_STATE_ATOM, name + "_state");
+    putAtomIfMissing(props, NAME_SUP_ATOM, name + "_sup");
+  }
+
+  private static void putAtomIfMissing(Map<String, Object> props, String key, String name) {
+    Object value = props.get(key);
+    if (value == null || value.toString().isEmpty()) {
+      props.put(key, toAtom(name));
     }
   }
 

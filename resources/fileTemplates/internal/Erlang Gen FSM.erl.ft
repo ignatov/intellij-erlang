@@ -13,7 +13,7 @@
 
 -define(SERVER, ?MODULE).
 
--record(${NAME_ATOM}_state, {}).
+-record(${NAME_STATE_ATOM}, {}).
 
 %%%===================================================================
 %%% API
@@ -35,11 +35,11 @@ start_link() ->
 %% gen_fsm:start_link/[3,4], this function is called by the new
 %% process to initialize.
 -spec(init(Args :: term()) ->
-    {ok, StateName :: atom(), #${NAME_ATOM}_state{}} |
-    {ok, StateName :: atom(), #${NAME_ATOM}_state{}, timeout() | hibernate} |
+    {ok, StateName :: atom(), #${NAME_STATE_ATOM}{}} |
+    {ok, StateName :: atom(), #${NAME_STATE_ATOM}{}, timeout() | hibernate} |
     {stop, Reason :: term()} | ignore).
 init([]) ->
-    {ok, state_name, #${NAME_ATOM}_state{}}.
+    {ok, state_name, #${NAME_STATE_ATOM}{}}.
 
 %% @private
 %% @doc There should be one instance of this function for each possible
@@ -47,12 +47,12 @@ init([]) ->
 %% gen_fsm:send_event/2, the instance of this function with the same
 %% name as the current state name StateName is called to handle
 %% the event. It is also called if a timeout occurs.
--spec(state_name(Event :: term(), State :: #${NAME_ATOM}_state{}) ->
-    {next_state, NextStateName :: atom(), NextState :: #${NAME_ATOM}_state{}} |
-    {next_state, NextStateName :: atom(), NextState :: #${NAME_ATOM}_state{},
+-spec(state_name(Event :: term(), State :: #${NAME_STATE_ATOM}{}) ->
+    {next_state, NextStateName :: atom(), NextState :: #${NAME_STATE_ATOM}{}} |
+    {next_state, NextStateName :: atom(), NextState :: #${NAME_STATE_ATOM}{},
         timeout() | hibernate} |
-    {stop, Reason :: term(), NewState :: #${NAME_ATOM}_state{}}).
-state_name(_Event, State = #${NAME_ATOM}_state{}) ->
+    {stop, Reason :: term(), NewState :: #${NAME_STATE_ATOM}{}}).
+state_name(_Event, State = #${NAME_STATE_ATOM}{}) ->
     {next_state, state_name, State}.
 
 %% @private
@@ -62,16 +62,16 @@ state_name(_Event, State = #${NAME_ATOM}_state{}) ->
 %% the same name as the current state name StateName is called to
 %% handle the event.
 -spec(state_name(Event :: term(), From :: {pid(), term()},
-        State :: #${NAME_ATOM}_state{}) ->
-    {next_state, NextStateName :: atom(), NextState :: #${NAME_ATOM}_state{}} |
-    {next_state, NextStateName :: atom(), NextState :: #${NAME_ATOM}_state{},
+        State :: #${NAME_STATE_ATOM}{}) ->
+    {next_state, NextStateName :: atom(), NextState :: #${NAME_STATE_ATOM}{}} |
+    {next_state, NextStateName :: atom(), NextState :: #${NAME_STATE_ATOM}{},
         timeout() | hibernate} |
-    {reply, Reply, NextStateName :: atom(), NextState :: #${NAME_ATOM}_state{}} |
-    {reply, Reply, NextStateName :: atom(), NextState :: #${NAME_ATOM}_state{},
+    {reply, Reply, NextStateName :: atom(), NextState :: #${NAME_STATE_ATOM}{}} |
+    {reply, Reply, NextStateName :: atom(), NextState :: #${NAME_STATE_ATOM}{},
         timeout() | hibernate} |
-    {stop, Reason :: normal | term(), NewState :: #${NAME_ATOM}_state{}} |
-    {stop, Reason :: normal | term(), Reply :: term(), NewState :: #${NAME_ATOM}_state{}}).
-state_name(_Event, _From, State = #${NAME_ATOM}_state{}) ->
+    {stop, Reason :: normal | term(), NewState :: #${NAME_STATE_ATOM}{}} |
+    {stop, Reason :: normal | term(), Reply :: term(), NewState :: #${NAME_STATE_ATOM}{}}).
+state_name(_Event, _From, State = #${NAME_STATE_ATOM}{}) ->
     Reply = ok,
     {reply, Reply, state_name, State}.
 
@@ -80,12 +80,12 @@ state_name(_Event, _From, State = #${NAME_ATOM}_state{}) ->
 %% gen_fsm:send_all_state_event/2, this function is called to handle
 %% the event.
 -spec(handle_event(Event :: term(), StateName :: atom(),
-        StateData :: #${NAME_ATOM}_state{}) ->
-    {next_state, NextStateName :: atom(), NewStateData :: #${NAME_ATOM}_state{}} |
-    {next_state, NextStateName :: atom(), NewStateData :: #${NAME_ATOM}_state{},
+        StateData :: #${NAME_STATE_ATOM}{}) ->
+    {next_state, NextStateName :: atom(), NewStateData :: #${NAME_STATE_ATOM}{}} |
+    {next_state, NextStateName :: atom(), NewStateData :: #${NAME_STATE_ATOM}{},
         timeout() | hibernate} |
-    {stop, Reason :: term(), NewStateData :: #${NAME_ATOM}_state{}}).
-handle_event(_Event, StateName, State = #${NAME_ATOM}_state{}) ->
+    {stop, Reason :: term(), NewStateData :: #${NAME_STATE_ATOM}{}}).
+handle_event(_Event, StateName, State = #${NAME_STATE_ATOM}{}) ->
     {next_state, StateName, State}.
 
 %% @private
@@ -93,16 +93,16 @@ handle_event(_Event, StateName, State = #${NAME_ATOM}_state{}) ->
 %% gen_fsm:sync_send_all_state_event/[2,3], this function is called
 %% to handle the event.
 -spec(handle_sync_event(Event :: term(), From :: {pid(), Tag :: term()},
-        StateName :: atom(), StateData :: #${NAME_ATOM}_state{}) ->
-    {reply, Reply :: term(), NextStateName :: atom(), NewStateData :: #${NAME_ATOM}_state{}} |
-    {reply, Reply :: term(), NextStateName :: atom(), NewStateData :: #${NAME_ATOM}_state{},
+        StateName :: atom(), StateData :: #${NAME_STATE_ATOM}{}) ->
+    {reply, Reply :: term(), NextStateName :: atom(), NewStateData :: #${NAME_STATE_ATOM}{}} |
+    {reply, Reply :: term(), NextStateName :: atom(), NewStateData :: #${NAME_STATE_ATOM}{},
         timeout() | hibernate} |
-    {next_state, NextStateName :: atom(), NewStateData :: #${NAME_ATOM}_state{}} |
-    {next_state, NextStateName :: atom(), NewStateData :: #${NAME_ATOM}_state{},
+    {next_state, NextStateName :: atom(), NewStateData :: #${NAME_STATE_ATOM}{}} |
+    {next_state, NextStateName :: atom(), NewStateData :: #${NAME_STATE_ATOM}{},
         timeout() | hibernate} |
-    {stop, Reason :: term(), Reply :: term(), NewStateData :: #${NAME_ATOM}_state{}} |
-    {stop, Reason :: term(), NewStateData :: #${NAME_ATOM}_state{}}).
-handle_sync_event(_Event, _From, StateName, State = #${NAME_ATOM}_state{}) ->
+    {stop, Reason :: term(), Reply :: term(), NewStateData :: #${NAME_STATE_ATOM}{}} |
+    {stop, Reason :: term(), NewStateData :: #${NAME_STATE_ATOM}{}}).
+handle_sync_event(_Event, _From, StateName, State = #${NAME_STATE_ATOM}{}) ->
     Reply = ok,
     {reply, Reply, StateName, State}.
 
@@ -111,12 +111,12 @@ handle_sync_event(_Event, _From, StateName, State = #${NAME_ATOM}_state{}) ->
 %% message other than a synchronous or asynchronous event
 %% (or a system message).
 -spec(handle_info(Info :: term(), StateName :: atom(),
-        StateData :: #${NAME_ATOM}_state{}) ->
-    {next_state, NextStateName :: atom(), NewStateData :: #${NAME_ATOM}_state{}} |
-    {next_state, NextStateName :: atom(), NewStateData :: #${NAME_ATOM}_state{},
+        StateData :: #${NAME_STATE_ATOM}{}) ->
+    {next_state, NextStateName :: atom(), NewStateData :: #${NAME_STATE_ATOM}{}} |
+    {next_state, NextStateName :: atom(), NewStateData :: #${NAME_STATE_ATOM}{},
         timeout() | hibernate} |
-    {stop, Reason :: normal | term(), NewStateData :: #${NAME_ATOM}_state{}}).
-handle_info(_Info, StateName, State = #${NAME_ATOM}_state{}) ->
+    {stop, Reason :: normal | term(), NewStateData :: #${NAME_STATE_ATOM}{}}).
+handle_info(_Info, StateName, State = #${NAME_STATE_ATOM}{}) ->
     {next_state, StateName, State}.
 
 %% @private
@@ -125,16 +125,16 @@ handle_info(_Info, StateName, State = #${NAME_ATOM}_state{}) ->
 %% necessary cleaning up. When it returns, the gen_fsm terminates with
 %% Reason. The return value is ignored.
 -spec(terminate(Reason :: normal | shutdown | {shutdown, term()}
-        | term(), StateName :: atom(), StateData :: #${NAME_ATOM}_state{}) -> term()).
-terminate(_Reason, _StateName, _State = #${NAME_ATOM}_state{}) ->
+        | term(), StateName :: atom(), StateData :: #${NAME_STATE_ATOM}{}) -> term()).
+terminate(_Reason, _StateName, _State = #${NAME_STATE_ATOM}{}) ->
     ok.
 
 %% @private
 %% @doc Convert process state when code is changed
 -spec(code_change(OldVsn :: term() | {down, term()}, StateName :: atom(),
-        StateData :: #${NAME_ATOM}_state{}, Extra :: term()) ->
-    {ok, NextStateName :: atom(), NewStateData :: #${NAME_ATOM}_state{}}).
-code_change(_OldVsn, StateName, State = #${NAME_ATOM}_state{}, _Extra) ->
+        StateData :: #${NAME_STATE_ATOM}{}, Extra :: term()) ->
+    {ok, NextStateName :: atom(), NewStateData :: #${NAME_STATE_ATOM}{}}).
+code_change(_OldVsn, StateName, State = #${NAME_STATE_ATOM}{}, _Extra) ->
     {ok, StateName, State}.
 
 %%%===================================================================
