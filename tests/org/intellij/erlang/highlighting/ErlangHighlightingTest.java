@@ -915,4 +915,23 @@ public class ErlangHighlightingTest extends ErlangHighlightingTestBase {
     assertInstanceOf(resolved, ErlangTypeDefinition.class);
     assertEquals(arity, ((ErlangTypeDefinition) resolved).getArity());
   }
+
+  // issue 2424: highlighting a function with many clauses scales with the square of the clause count
+  public void testManyClausesHighlightingScalesLinearly() {
+    setUpInspections(myFixture);
+    highlightManyClauses(1000);
+    long small = highlightManyClauses(2000);
+    long large = highlightManyClauses(12000);
+    assertTrue("highlighting 6x as many clauses took " + small + " ms and " + large + " ms (" + large / Math.max(1, small) + "x)",
+               large < 12 * Math.max(small, 100));
+  }
+
+  private long highlightManyClauses(int n) {
+    StringBuilder sb = new StringBuilder("-module(scale_clauses).\n-export([f/1]).\n");
+    for (int i = 0; i < n; i++) sb.append("f(").append(i).append(") -> ").append(i).append(";\n");
+    myFixture.configureByText("scale_clauses.erl", sb.append("f(_) -> ok.\n").toString());
+    long start = System.nanoTime();
+    myFixture.doHighlighting();
+    return (System.nanoTime() - start) / 1_000_000;
+  }
 }
