@@ -154,8 +154,8 @@ public final class ErlangMacroExpander {
     "MACHINE", "BEAM", "OTP_RELEASE", "FEATURE_AVAILABLE", "FEATURE_ENABLED");
 
   /** Predefined macros that {@code -ifdef} sees as defined everywhere (OTP 29.1). */
-  static final Set<String> PREDEFINED_DEFINED = Set.of("FILE", "LINE", "MACHINE", "BEAM", "OTP_RELEASE", "FEATURE_AVAILABLE",
-                                                       "FEATURE_ENABLED");
+  public static final Set<String> PREDEFINED_DEFINED = Set.of("FILE", "LINE", "MACHINE", "BEAM", "OTP_RELEASE", "FEATURE_AVAILABLE",
+                                                              "FEATURE_ENABLED");
 
   /** What happened to a macro use in the text (outside {@code -define} bodies). */
   public enum Outcome {
