@@ -512,6 +512,30 @@ public class ErlangRenameTest extends ErlangLightPlatformCodeInsightFixtureTestC
     return ms;
   }
 
+  // issue 2407: renaming a function with many call sites replaces each reference separately, so the time grows quadratically
+  public void testManyFunctionCallSitesScaleLinearly() {
+    renameManyCallSites(500);
+    long small = renameManyCallSites(1500);
+    long large = renameManyCallSites(6000);
+    assertTrue("renaming 4x as many call sites took " + small + " ms and " + large + " ms (" + large / Math.max(1, small) + "x)",
+               large < 8 * Math.max(small, 100));
+  }
+
+  private long renameManyCallSites(int n) {
+    StringBuilder before = new StringBuilder("-module(scale_calls).\n-export([run/0, f/1]).\n<caret>f(X) -> X.\nrun() ->\n");
+    StringBuilder after = new StringBuilder("-module(scale_calls).\n-export([run/0, g/1]).\ng(X) -> X.\nrun() ->\n");
+    for (int i = 0; i < n; i++) {
+      before.append("  f(").append(i).append("),\n");
+      after.append("  g(").append(i).append("),\n");
+    }
+    myFixture.configureByText("scale_calls.erl", before.append("  ok.\n").toString());
+    long start = System.nanoTime();
+    myFixture.renameElementAtCaret("g");
+    long ms = (System.nanoTime() - start) / 1_000_000;
+    myFixture.checkResult(after.append("  ok.\n").toString());
+    return ms;
+  }
+
   public void testRecordFromDefinition() {
     myFixture.configureByText("a.erl", "-record(<caret>foo, {a}).\nf() -> #foo{a = 1}.\n");
     myFixture.renameElementAtCaret("bar");
