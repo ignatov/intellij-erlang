@@ -349,6 +349,72 @@ public class ErlangRenameTest extends ErlangLightPlatformCodeInsightFixtureTestC
     myFixture.checkResult("-export([f/0]).\nf() -> try ok catch error:Reason -> Reason; throw:R -> ok end.\n");
   }
 
+  public void testMaybeElseClauseVariableIsolated() { // issue 2379
+    myFixture.configureByText("a.erl", "-export([f/1]).\nf(A) -> maybe <caret>X ?= A, X else {error, X} -> X end.\n");
+    myFixture.renameElementAtCaret("Y");
+    myFixture.checkResult("-export([f/1]).\nf(A) -> maybe Y ?= A, Y else {error, X} -> X end.\n");
+  }
+
+  public void testMaybeElseClauseVariableRenamedFromElse() { // issue 2379
+    myFixture.configureByText("a.erl", "-export([f/1]).\nf(A) -> maybe X ?= A, X else {error, <caret>X} -> X end.\n");
+    myFixture.renameElementAtCaret("Y");
+    myFixture.checkResult("-export([f/1]).\nf(A) -> maybe X ?= A, X else {error, Y} -> Y end.\n");
+  }
+
+  public void testMaybeMultipleElseClausesIsolated() { // issue 2379
+    myFixture.configureByText("a.erl", "-export([f/1]).\nf(A) -> maybe {ok, _} ?= A, ok else {a, <caret>Z} -> Z; {b, Z} -> Z end.\n");
+    myFixture.renameElementAtCaret("W");
+    myFixture.checkResult("-export([f/1]).\nf(A) -> maybe {ok, _} ?= A, ok else {a, W} -> W; {b, Z} -> Z end.\n");
+  }
+
+  public void testMaybeOuterVariableVisible() { // issue 2379
+    myFixture.configureByText("a.erl", "-export([f/2]).\nf(A, <caret>X) -> maybe {ok, Y} ?= A, {X, Y} else {error, X} -> X end.\n");
+    myFixture.renameElementAtCaret("Z");
+    myFixture.checkResult("-export([f/2]).\nf(A, Z) -> maybe {ok, Y} ?= A, {Z, Y} else {error, Z} -> Z end.\n");
+  }
+
+  public void testMaybeNestedSeesOuterMaybeBody() { // issue 2379
+    myFixture.configureByText("a.erl", "-export([f/1]).\nf(A) -> maybe <caret>X ?= A, maybe Y ?= X, Y else {error, _} -> X end end.\n");
+    myFixture.renameElementAtCaret("Z");
+    myFixture.checkResult("-export([f/1]).\nf(A) -> maybe Z ?= A, maybe Y ?= Z, Y else {error, _} -> Z end end.\n");
+  }
+
+  public void testMaybeVariablesDoNotLeakAfterEnd() { // issue 2379
+    myFixture.configureByText("a.erl", "-export([f/1]).\nf(A) -> <caret>X = maybe X ?= A, X end, X.\n");
+    myFixture.renameElementAtCaret("Z");
+    myFixture.checkResult("-export([f/1]).\nf(A) -> Z = maybe X ?= A, X end, Z.\n");
+
+    myFixture.configureByText("b.erl", "-export([f/1]).\nf(A) -> <caret>X = maybe {ok, _} ?= A, ok else {error, X} -> X end, X.\n");
+    myFixture.renameElementAtCaret("Z");
+    myFixture.checkResult("-export([f/1]).\nf(A) -> Z = maybe {ok, _} ?= A, ok else {error, X} -> X end, Z.\n");
+  }
+
+  public void testMaybeInCaseClausesIsolated() { // issue 2379
+    myFixture.configureByText("a.erl", """
+      -export([f/1]).
+      f(A) ->
+        case A of
+          1 -> maybe <caret>X ?= A, X else {error, X} -> X end;
+          2 -> maybe X ?= A, X else {error, X} -> X end
+        end.
+      """);
+    myFixture.renameElementAtCaret("Z");
+    myFixture.checkResult("""
+      -export([f/1]).
+      f(A) ->
+        case A of
+          1 -> maybe Z ?= A, Z else {error, X} -> X end;
+          2 -> maybe X ?= A, X else {error, X} -> X end
+        end.
+      """);
+  }
+
+  public void testCaseInsideMaybeBody() { // issue 2379
+    myFixture.configureByText("a.erl", "-export([f/1]).\nf(A) -> maybe X = case A of 1 -> <caret>Y = 1; 2 -> Y = 2 end, {X, Y} else {error, Y} -> Y end.\n");
+    myFixture.renameElementAtCaret("Z");
+    myFixture.checkResult("-export([f/1]).\nf(A) -> maybe X = case A of 1 -> Z = 1; 2 -> Z = 2 end, {X, Z} else {error, Y} -> Y end.\n");
+  }
+
   public void testCallArgumentVariableIsolated() { // issue 2336
     myFixture.configureByText("a.erl", "-export([m/1]).\nm(F) -> F(case 1 of <caret>V -> V end, V).\n");
     myFixture.renameElementAtCaret("W");

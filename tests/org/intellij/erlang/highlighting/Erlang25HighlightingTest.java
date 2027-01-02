@@ -615,4 +615,31 @@ public class Erlang25HighlightingTest extends ErlangHighlightingTestBase {
     myFixture.enableInspections(ErlangIllegalPatternInspection.class);
     myFixture.checkHighlighting(true, false, false);
   }
+
+  public void testMaybeVariableScoping() { // issue 2379
+    setUpInspections(myFixture);
+    myFixture.configureByText("a.erl", """
+      -export([f1/1, f2/1, f3/2, f4/1, f5/1, f6/1, f7/1, f8/1, f9/1, f10/1, f11/1, f12/1, f13/1, f14/1, f15/1, f16/1, f17/1, f18/1, f19/1]).
+      f1(A) -> maybe X ?= A, X else {error, <error descr="Variable 'X' is unsafe in 'maybe'">X</error>} -> X end.
+      f2(A) -> maybe X ?= A, X else {error, Y} -> {<error descr="Variable 'X' is unsafe in 'maybe'">X</error>, Y} end.
+      f3(A, X) -> maybe {ok, Y} ?= A, {X, Y} else {error, X} -> X end.
+      f4(A) -> maybe X ?= A, maybe Y ?= X, Y else {error, _} -> X end end.
+      f5(A) -> maybe {ok, _} ?= A, ok else {a, Z} -> W = Z, W; {b, _} -> <error descr="Variable 'W' is unbound">W</error> end.
+      f6(A) -> maybe X ?= A, X end, <error descr="Variable 'X' is unsafe in 'maybe'">X</error>.
+      f7(A) -> maybe {ok, _} ?= A, ok else {error, Y} -> Y end, <error descr="Variable 'Y' is unsafe in 'else'">Y</error>.
+      f8(A) -> maybe <warning descr="Unused variable 'X'">X</warning> ?= A, ok else {error, <error descr="Variable 'X' is unsafe in 'maybe'">X</error>} -> X end.
+      f9(A) -> maybe X = case A of 1 -> Y = 1; 2 -> Y = 2 end, {X, Y} else _ -> <error descr="Variable 'Y' is unsafe in 'maybe'">Y</error> end.
+      f10(A) -> maybe X = case A of 1 -> Y = 1; 2 -> Y = 2 end, {X, Y} end, <error descr="Variable 'Y' is unsafe in 'maybe'">Y</error>.
+      f11(A) -> maybe X ?= A, X else _ -> fun(X) -> X end end.
+      f12(A) -> maybe X ?= A, X else _ -> fun() -> <error descr="Variable 'X' is unsafe in 'maybe'">X</error> end end.
+      f13(A) -> maybe F = fun(X) -> X end, F(A) else {error, X} -> X end.
+      f14(A) -> <error descr="Variable 'X' is unsafe in 'maybe'">X</error> = maybe X ?= A, X end, X.
+      f15(A) -> maybe X ?= A, X end, <error descr="Variable 'X' is unsafe in 'maybe'">X</error> = 1, X.
+      f16(A) -> maybe X ?= A, X else _ -> [X || X <- [1]] end.
+      f17(A) -> maybe X ?= A, X else _ -> fun X(0) -> ok; X(N) -> X(N - 1) end end.
+      f18(A) -> maybe X ?= A, X else _ -> fun(#{<error descr="Variable 'X' is unsafe in 'maybe'">X</error> := V}) -> V end end.
+      f19(A) -> try maybe X ?= A, X end of _ -> <error descr="Variable 'X' is unsafe in 'maybe'">X</error> after ok end.
+      """);
+    myFixture.checkHighlighting(true, false, false);
+  }
 }
