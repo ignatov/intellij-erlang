@@ -84,6 +84,25 @@ public class ErlangCallerMethodsTreeStructureTest extends ErlangLightPlatformCod
     assertSameElements(callers(c, HierarchyBrowserBaseEx.SCOPE_CLASS), "a");
   }
 
+  public void testSeeInFunctionBodyIsNotACall() {
+    myFixture.configureByText("test.erl", """
+      -module(test).
+      foo() ->
+        %% @see bar/1
+        ok.
+      baz() -> bar(1).
+      bar(_) -> ok.
+      """);
+    ErlangFile file = (ErlangFile) myFixture.getFile();
+    ErlangFunction bar = file.getFunction("bar", 1);
+    assertNotNull(bar);
+    ErlangCallerMethodsTreeStructure structure =
+      new ErlangCallerMethodsTreeStructure(getProject(), bar, HierarchyBrowserBaseEx.SCOPE_ALL);
+    Object[] callers = structure.buildChildren(structure.getBaseDescriptor());
+    assertEquals(1, callers.length);
+    assertEquals(file.getFunction("baz", 0), ((HierarchyNodeDescriptor) callers[0]).getPsiElement());
+  }
+
   private List<String> callers(ErlangFunction function, String scopeType) {
     ErlangCallerMethodsTreeStructure structure = new ErlangCallerMethodsTreeStructure(getProject(), function, scopeType);
     List<String> callers = new ArrayList<>();
