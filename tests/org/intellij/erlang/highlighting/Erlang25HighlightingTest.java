@@ -17,15 +17,22 @@
 package org.intellij.erlang.highlighting;
 
 import com.intellij.openapi.projectRoots.Sdk;
+import com.intellij.psi.PsiElement;
 import com.intellij.psi.PsiFile;
 import com.intellij.psi.util.PsiTreeUtil;
 import com.intellij.testFramework.LightProjectDescriptor;
 import com.intellij.testFramework.fixtures.DefaultLightProjectDescriptor;
+import com.intellij.usageView.UsageInfo;
 import org.intellij.erlang.inspection.ErlangIllegalGuardInspection;
 import org.intellij.erlang.inspection.ErlangIllegalPatternInspection;
 import org.intellij.erlang.macrolayer.ErlangMacroLayer;
+import org.intellij.erlang.psi.ErlangMaybeMatchExprs;
+import org.intellij.erlang.psi.ErlangQVar;
 import org.intellij.erlang.sdk.ErlangSdkRelease;
 import org.intellij.erlang.sdk.ErlangSdkType;
+
+import java.util.Collection;
+import java.util.List;
 
 public class Erlang25HighlightingTest extends ErlangHighlightingTestBase {
   @Override
@@ -50,6 +57,87 @@ public class Erlang25HighlightingTest extends ErlangHighlightingTestBase {
 
   public void testMaybeInCallArgumentNested() {
     doTest();
+  }
+
+  // issue 2378
+  public void testMaybeVariableDoesNotEscape() {
+    doTest();
+  }
+
+  public void testMaybeOuterVariableStillResolves() {
+    doTest();
+  }
+
+  public void testMaybeScopeIsolation() {
+    doTest();
+  }
+
+  public void testMaybeOuterCaseAndReceiveBindings() {
+    doTest();
+  }
+
+  public void testMaybeUnsafeVariable() {
+    doTest();
+  }
+
+  public void testMaybeVariableRenameAndFindUsages() {
+    myFixture.configureByText("maybe_rename.erl", """
+      -module(maybe_rename).
+      -export([f/1]).
+      f(A) ->
+          case A of
+              1 -> maybe <caret>X ?= A, X else X -> X end;
+              _ -> maybe X ?= A, X end
+          end.
+      """);
+    PsiElement element = myFixture.getElementAtCaret();
+    ErlangQVar var = PsiTreeUtil.getParentOfType(element, ErlangQVar.class, false);
+    assertNotNull(var);
+    PsiElement maybeBody = PsiTreeUtil.getParentOfType(var, ErlangMaybeMatchExprs.class);
+    assertNotNull(maybeBody);
+    Collection<UsageInfo> usages = myFixture.findUsages(var);
+    assertFalse(usages.isEmpty());
+    for (UsageInfo usage : usages) {
+      assertTrue("Unexpected usage outside maybe body: " + usage.getElement(),
+                 PsiTreeUtil.isAncestor(maybeBody, usage.getElement(), false));
+    }
+    myFixture.renameElementAtCaret("Renamed");
+    myFixture.checkResult("""
+      -module(maybe_rename).
+      -export([f/1]).
+      f(A) ->
+          case A of
+              1 -> maybe Renamed ?= A, Renamed else X -> X end;
+              _ -> maybe X ?= A, X end
+          end.
+      """);
+  }
+
+  public void testMaybeVariableCompletionDoesNotEscape() {
+    myFixture.configureByText("maybe_comp_after.erl", """
+      -module(maybe_comp_after).
+      -export([f/1]).
+      f(OuterVar) ->
+          maybe MaybeLocal ?= OuterVar, ok end,
+          <caret>
+      """);
+    myFixture.completeBasic();
+    List<String> afterMaybe = myFixture.getLookupElementStrings();
+    assertNotNull(afterMaybe);
+    assertTrue(afterMaybe.contains("OuterVar"));
+    assertFalse(afterMaybe.contains("MaybeLocal"));
+
+    myFixture.configureByText("maybe_comp_else.erl", """
+      -module(maybe_comp_else).
+      -export([f/1]).
+      f(OuterVar) ->
+          maybe MaybeLocal ?= OuterVar, ok else _ -> <caret> end.
+      """);
+    myFixture.completeBasic();
+    List<String> inElse = myFixture.getLookupElementStrings();
+    assertNotNull(inElse);
+    assertTrue(inElse.contains("OuterVar"));
+    assertFalse(inElse.contains("MaybeLocal"));
   }
 
   public void testDeeplyNestedMaybeParsesWithoutBacktracking() {

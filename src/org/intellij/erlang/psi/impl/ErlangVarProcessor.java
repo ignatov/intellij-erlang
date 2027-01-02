@@ -17,7 +17,6 @@
 package org.intellij.erlang.psi.impl;
 
 import com.intellij.openapi.progress.ProgressManager;
-import com.intellij.openapi.util.Comparing;
 import com.intellij.openapi.util.Key;
 import com.intellij.psi.PsiElement;
 import com.intellij.psi.PsiFile;
@@ -231,7 +230,12 @@ public class ErlangVarProcessor implements PsiScopeProcessor {
                                                                                    ErlangTryClause.class,
                                                                                    ErlangFunClause.class,
                                                                                    ErlangFunctionClause.class,
-                                                                                   ErlangListComprehension.class);
+                                                                                   ErlangListComprehension.class,
+                                                                                   ErlangMaybeExpression.class);
+    if (narrowestParentScopeOwner instanceof ErlangMaybeExpression maybe) {
+      ErlangMaybeMatchExprs exprs = maybe.getMaybeMatchExprs();
+      return exprs == null || !PsiTreeUtil.isAncestor(exprs, myOrigin, false);
+    }
     if (narrowestParentScopeOwner instanceof ErlangFunClause) {
       ErlangArgumentDefinition funName = PsiTreeUtil.getParentOfType(psiElement, ErlangArgumentDefinition.class);
       if (((ErlangFunClause) narrowestParentScopeOwner).getArgumentDefinition() == funName) {
@@ -244,15 +248,24 @@ public class ErlangVarProcessor implements PsiScopeProcessor {
     }
     if (narrowestParentScopeOwner instanceof ErlangCrClause) {
       // the variables bound in the clauses of a case or a receive are visible after it
-      PsiElement clauseOwner = narrowestParentScopeOwner.getParent() instanceof ErlangReceiveExpression receive
-                               ? receive : PsiTreeUtil.getParentOfType(psiElement, ErlangCaseExpression.class);
+      PsiElement parent = narrowestParentScopeOwner.getParent();
+      PsiElement clauseOwner = parent instanceof ErlangReceiveExpression || parent instanceof ErlangCaseExpression ? parent : null;
       // inside a case or a receive, the head, the other clauses, the guards and the after part do not see the bindings of its clauses
       boolean originInClauseOwner = clauseOwner != null && PsiTreeUtil.isAncestor(clauseOwner, myOrigin, false);
-      if (!originInClauseOwner && Comparing.equal(
-        PsiTreeUtil.getParentOfType(clauseOwner, ErlangClauseBody.class),
-        PsiTreeUtil.getParentOfType(myOrigin, ErlangClauseBody.class))) return false;
+      PsiElement clauseOwnerScope = clauseOwner != null ? enclosingScope(clauseOwner) : null;
+      if (clauseOwnerScope != null && !originInClauseOwner && PsiTreeUtil.isAncestor(clauseOwnerScope, myOrigin, false)) return false;
     }
     return narrowestParentScopeOwner != null && !PsiTreeUtil.isAncestor(narrowestParentScopeOwner, myOrigin, false);
+  }
+
+  @Nullable
+  private static PsiElement enclosingScope(@NotNull PsiElement element) {
+    PsiElement parent = PsiTreeUtil.getParentOfType(element, ErlangClauseBody.class, ErlangMaybeExpression.class, ErlangListComprehension.class);
+    if (parent instanceof ErlangMaybeExpression maybe) {
+      ErlangMaybeMatchExprs exprs = maybe.getMaybeMatchExprs();
+      if (exprs != null && PsiTreeUtil.isAncestor(exprs, element, false)) return exprs;
+    }
+    return parent;
   }
 
   // a qualifier of a comprehension sees neither the pattern of its own generator nor the later qualifiers
@@ -292,7 +305,7 @@ public class ErlangVarProcessor implements PsiScopeProcessor {
 
   // a match whose right side is evaluated before its left side is bound; in a pattern, like the head of a clause or the left side
   // of a match, `=` is an alias and both of its sides are bound together
-  static boolean isEvaluatedMatch(@NotNull ErlangFakeBinaryExpression match) {
+  public static boolean isEvaluatedMatch(@NotNull ErlangFakeBinaryExpression match) {
     return (match instanceof ErlangAssignmentExpression || match instanceof ErlangMaybeMatchExpression)
            && PsiTreeUtil.getParentOfType(match, ErlangArgumentDefinition.class, true, ErlangClauseBody.class) == null
            && !inLeftPartOfAssignment(match);
