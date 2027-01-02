@@ -16,7 +16,6 @@
 
 package org.intellij.erlang.console;
 
-import com.intellij.compiler.options.CompileStepBeforeRun;
 import com.intellij.execution.BeforeRunTask;
 import com.intellij.execution.configurations.ConfigurationFactory;
 import com.intellij.execution.configurations.RunConfiguration;
@@ -35,7 +34,7 @@ final class ErlangConsoleRunConfigurationFactory extends ConfigurationFactory {
   @Override
   public void configureBeforeRunTaskDefaults(@NotNull Key<? extends BeforeRunTask> providerID,
                                              @NotNull BeforeRunTask task) {
-    if (providerID == CompileStepBeforeRun.ID) {
+    if ("Make".equals(providerID.toString())) {
       task.setEnabled(false);
     }
   }
