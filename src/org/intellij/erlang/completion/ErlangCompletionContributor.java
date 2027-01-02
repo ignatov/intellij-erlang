@@ -74,6 +74,7 @@ import static org.intellij.erlang.psi.impl.ErlangPsiImplUtil.*;
 
 public class ErlangCompletionContributor extends CompletionContributor {
   private static final int ATOM_PRIORITY               = 50;
+  private static final int FUNCTION_NAME_ATOM_PRIORITY = -6;
   public static final int TYPE_PRIORITY               = 10;
   public static final int MODULE_FUNCTIONS_PRIORITY   = -4;
   public static final int BIF_PRIORITY                = -5;
@@ -256,10 +257,15 @@ public class ErlangCompletionContributor extends CompletionContributor {
               suggestBehaviours(result, position);
             }
           }
+          Set<String> functionNames = new HashSet<>();
           if (colonQualified == null
               && grandPa instanceof ErlangExpression
               && (inFunction(position) || inConsole || PsiTreeUtil.getParentOfType(position, ErlangTypedRecordFields.class) != null)) {
-            result.addAllElements(getFunctionLookupElements(file, false, null));
+            List<LookupElement> functions = getFunctionLookupElements(file, false, null);
+            for (LookupElement function : functions) {
+              functionNames.add(function.getLookupString());
+            }
+            result.addAllElements(functions);
             result.addAllElements(getAllExportedFunctionsWithModuleLookupElements(file.getProject(), false, null));
           }
 
@@ -278,7 +284,8 @@ public class ErlangCompletionContributor extends CompletionContributor {
             for (String name : names) {
               if (name.equals(typedAtom)) continue;
               result.addElement(PrioritizedLookupElement.withPriority(
-                LookupElementBuilder.create(name).withLookupString(name.toLowerCase()).withIcon(ErlangIcons.ATOM), ATOM_PRIORITY));
+                LookupElementBuilder.create(name).withLookupString(name.toLowerCase()).withIcon(ErlangIcons.ATOM),
+                functionNames.contains(name) ? FUNCTION_NAME_ATOM_PRIORITY : ATOM_PRIORITY));
             }
           }
         }
